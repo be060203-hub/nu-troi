@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -11,6 +11,8 @@ import {
   ExternalLink,
   Eye,
   FileCheck2,
+  FileText,
+  Play,
   NotebookPen,
   Pencil,
   Plus,
@@ -20,6 +22,13 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { ExamQuizImportModal } from "@/components/ExamQuizImportModal";
+import { ExamQuizRunner } from "@/components/ExamQuizRunner";
+import {
+  loadQuizBank,
+  saveQuizBankItem,
+  type QuizBankItem,
+} from "@/types/quiz";
 import type {
   ExamPaper,
   ExamPaperStatus,
@@ -94,6 +103,16 @@ export default function ExamsPage() {
 
   // Local note drafts
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+
+  // Interactive MCQ Quiz bank & modals
+  const [quizBank, setQuizBank] = useState<Record<string, QuizBankItem>>({});
+  const [quizImportOpen, setQuizImportOpen] = useState(false);
+  const [quizImportTarget, setQuizImportTarget] = useState<ExamPaper | null>(null);
+  const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
+
+  useEffect(() => {
+    setQuizBank(loadQuizBank());
+  }, []);
 
   const displayedSubjects = useMemo(
     () => [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -389,7 +408,30 @@ export default function ExamsPage() {
             </h4>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {quizBank[paper.id] ? (
+              <button
+                type="button"
+                onClick={() => setActiveQuiz(quizBank[paper.id])}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+              >
+                <Play className="h-3 w-3" />
+                Làm đề ({quizBank[paper.id].questions.length} câu)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizImportTarget(paper);
+                  setQuizImportOpen(true);
+                }}
+                title="Import file đề Google Docs (.docx/.txt/link) để làm trắc nghiệm trực tiếp"
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              >
+                <FileText className="h-3 w-3" />
+                Nạp trắc nghiệm
+              </button>
+            )}
             {paper.fileUrl && (
               <>
                 <button
@@ -522,6 +564,17 @@ export default function ExamsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setQuizImportTarget(null);
+              setQuizImportOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Import Đề Trắc Nghiệm (Google Docs)
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -998,6 +1051,56 @@ export default function ExamsPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* Import MCQ Quiz from Google Docs */}
+      <ExamQuizImportModal
+        open={quizImportOpen}
+        onClose={() => {
+          setQuizImportOpen(false);
+          setQuizImportTarget(null);
+        }}
+        targetPaper={quizImportTarget}
+        subjects={displayedSubjects}
+        defaultSubjectId={displayedSubjects[0]?.id || "sub_ngoai"}
+        onSaveQuiz={({ quiz, createPaperMeta }) => {
+          let finalQuiz = quiz;
+          if (createPaperMeta) {
+            const created = addExamPaper({
+              title: createPaperMeta.title,
+              subjectId: createPaperMeta.subjectId,
+              examScope: createPaperMeta.examScope,
+              topicId: null,
+              topicLabel: "",
+              year: createPaperMeta.year,
+              fileUrl: createPaperMeta.fileUrl,
+              reviewDate: null,
+              reviewTime: null,
+              status: "in_progress",
+              notes: `Đã import ${quiz.questions.length} câu trắc nghiệm từ Google Docs.`,
+              track: activeTrack,
+            });
+            finalQuiz = { ...quiz, examPaperId: created.id };
+          }
+          const nextBank = saveQuizBankItem(finalQuiz);
+          setQuizBank(nextBank);
+          setActiveQuiz(finalQuiz);
+        }}
+      />
+
+      {/* Interactive MCQ Quiz Runner */}
+      {activeQuiz && (
+        <ExamQuizRunner
+          quiz={activeQuiz}
+          onClose={() => setActiveQuiz(null)}
+          onReimport={() => {
+            const paper =
+              visibleExamPapers.find((x) => x.id === activeQuiz.examPaperId) || null;
+            setActiveQuiz(null);
+            setQuizImportTarget(paper);
+            setQuizImportOpen(true);
+          }}
+        />
       )}
     </div>
   );
