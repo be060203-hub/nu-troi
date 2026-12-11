@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked,
   Check,
@@ -14,10 +14,14 @@ import {
   Flag,
   Highlighter,
   Pencil,
+  Plus,
+  Redo2,
+  RotateCcw,
   Save,
   Search,
   StickyNote,
-  Upload,
+  Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -39,11 +43,16 @@ import {
 interface ExamQuizRunnerProps {
   quiz: QuizBankItem;
   onClose: () => void;
-  onReimport?: () => void;
   onUpdateQuiz?: (updated: QuizBankItem) => void;
 }
 
+interface HistorySnapshot {
+  quiz: QuizBankItem;
+  attempt: QuizAttempt;
+}
+
 const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+const MAX_HISTORY = 60;
 
 const HIGHLIGHT_STYLES: Record<
   HighlightColor,
@@ -80,10 +89,16 @@ const COLOR_ORDER: HighlightColor[] = ["yellow", "green", "pink", "blue"];
 type FilterMode = "all" | "noted" | "flagged" | "edited" | "marked";
 
 interface QuestionEditDraft {
+  stem: string;
+  options: Record<QuizOptionKey, string>;
   correctAnswer: QuizOptionKey | null;
   explanation: string;
   referenceSource: string;
   questionSource: string;
+}
+
+function deepCloneSnapshot(snap: HistorySnapshot): HistorySnapshot {
+  return JSON.parse(JSON.stringify(snap));
 }
 
 function renderHighlightedText(
@@ -135,13 +150,22 @@ function renderHighlightedText(
 export function ExamQuizRunner({
   quiz: initialQuiz,
   onClose,
-  onReimport,
   onUpdateQuiz,
 }: ExamQuizRunnerProps) {
   const [quiz, setQuiz] = useState<QuizBankItem>(initialQuiz);
   const [attempt, setAttempt] = useState<QuizAttempt>(() =>
     loadQuizAttempt(initialQuiz.examPaperId)
   );
+
+  // Undo / Redo stacks
+  const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
+  const noteUndoCapturedRef = useRef<Record<string, boolean>>({});
+
+  // Toast feedback (save / undo / redo / reset)
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Highlight toolbar state
   const [highlightEnabled, setHighlightEnabled] = useState(true);
@@ -151,25 +175,116 @@ export function ExamQuizRunner({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
 
-  // Open note editors (even when note is still empty)
+  // Open note editors
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
 
-  // Inline answer/explanation editor state per question
+  // Inline full question + answer editor state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<QuestionEditDraft | null>(null);
 
-  // Sync if prop changes
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2200);
+  }, []);
+
+  // Sync only when switching to a different examPaperId
   useEffect(() => {
     setQuiz(initialQuiz);
     setAttempt(loadQuizAttempt(initialQuiz.examPaperId));
+    setUndoStack([]);
+    setRedoStack([]);
     setEditingId(null);
     setEditDraft(null);
-  }, [initialQuiz.examPaperId, initialQuiz]);
+  }, [initialQuiz.examPaperId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Persist attempt changes
+  // Auto-persist attempt changes
   useEffect(() => {
     saveQuizAttempt(attempt);
   }, [attempt]);
+
+  // Push current state to undo stack before mutating
+  const pushUndoSnapshot = useCallback(
+    (currentQuiz: QuizBankItem, currentAttempt: QuizAttempt) => {
+      const snap = deepCloneSnapshot({
+        quiz: currentQuiz,
+        attempt: currentAttempt,
+      });
+      setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), snap]);
+      setRedoStack([]);
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      const currentSnap = deepCloneSnapshot({ quiz, attempt });
+      setRedoStack((r) => [...r.slice(-(MAX_HISTORY - 1)), currentSnap]);
+      setQuiz(last.quiz);
+      setAttempt(last.attempt);
+      saveQuizBankItem(last.quiz);
+      saveQuizAttempt(last.attempt);
+      onUpdateQuiz?.(last.quiz);
+      setEditingId(null);
+      setEditDraft(null);
+      showToast("Đã hoàn tác (Ctrl+Z)");
+      return prev.slice(0, -1);
+    });
+  }, [quiz, attempt, onUpdateQuiz, showToast]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const nextSnap = prev[prev.length - 1];
+      const currentSnap = deepCloneSnapshot({ quiz, attempt });
+      setUndoStack((u) => [...u.slice(-(MAX_HISTORY - 1)), currentSnap]);
+      setQuiz(nextSnap.quiz);
+      setAttempt(nextSnap.attempt);
+      saveQuizBankItem(nextSnap.quiz);
+      saveQuizAttempt(nextSnap.attempt);
+      onUpdateQuiz?.(nextSnap.quiz);
+      setEditingId(null);
+      setEditDraft(null);
+      showToast("Đã khôi phục bước vừa hoàn tác");
+      return prev.slice(0, -1);
+    });
+  }, [quiz, attempt, onUpdateQuiz, showToast]);
+
+  // Global Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      // Let native text undo work while actively typing inside an input/textarea
+      if (isTextInput) return;
+
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        if (redoStack.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undoStack.length, redoStack.length, handleUndo, handleRedo]);
 
   const stats = useMemo(() => {
     let marked = 0;
@@ -228,8 +343,45 @@ export function ExamQuizRunner({
     });
   }, [quiz.questions, searchQuery, filterMode, attempt]);
 
-  // Toggle marking an option as "Ans của tôi" (pure highlight, no grading)
+  // Explicit "Lưu đề đã làm" button
+  const handleManualSave = () => {
+    saveQuizBankItem(quiz);
+    saveQuizAttempt(attempt);
+    onUpdateQuiz?.(quiz);
+    const nowStr = new Date().toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    setLastSavedTime(nowStr);
+    showToast(`Đã lưu đề đã làm lúc ${nowStr}`);
+  };
+
+  // Explicit "Làm lại đề" button (clear all highlights & marked answers, reversible via Ctrl+Z!)
+  const handleResetAttempt = () => {
+    if (
+      !window.confirm(
+        "Xóa toàn bộ highlight và đáp án bạn đã đánh dấu để làm lại từ đầu? (Các chỉnh sửa đề/lời giải và ghi chú cá nhân vẫn được giữ nguyên; nếu bấm nhầm bạn có thể nhấn Ctrl+Z để hoàn tác)."
+      )
+    ) {
+      return;
+    }
+    pushUndoSnapshot(quiz, attempt);
+    setAttempt((prev) => ({
+      ...prev,
+      selectedAnswers: {},
+      textHighlights: {},
+      highlightedPhrases: {},
+      struckOptions: {},
+      flaggedQuestionIds: [],
+      revealedQuestionIds: [],
+      updatedAt: new Date().toISOString(),
+    }));
+    showToast("Đã xóa highlight cũ — sẵn sàng làm lại (Ctrl+Z để hoàn tác)");
+  };
+
+  // Toggle marking an option as "Ans của tôi"
   const toggleMarkedOption = (qId: string, opt: QuizOptionKey) => {
+    pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const next = { ...prev.selectedAnswers };
       if (next[qId] === opt) {
@@ -251,10 +403,9 @@ export function ExamQuizRunner({
     const raw = selection?.toString() || "";
     const selected = raw.trim();
     if (!selected || selected.length < 2 || selected.length > 260) return;
-
-    // Avoid highlighting across multiple newlines
     if (selected.includes("\n")) return;
 
+    pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const allQ = prev.textHighlights || {};
       const qMap = allQ[qId] || {};
@@ -263,7 +414,6 @@ export function ExamQuizRunner({
       const existingIdx = currentList.findIndex((h) => h.text === selected);
       let nextList: TextHighlight[];
       if (existingIdx >= 0) {
-        // Update color if different, otherwise keep
         nextList = currentList.map((h, i) =>
           i === existingIdx ? { ...h, color: activeColor } : h
         );
@@ -291,6 +441,7 @@ export function ExamQuizRunner({
     zone: "stem" | QuizOptionKey,
     phrase: string
   ) => {
+    pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const allQ = prev.textHighlights || {};
       const qMap = allQ[qId] || {};
@@ -309,6 +460,7 @@ export function ExamQuizRunner({
   };
 
   const clearQuestionHighlights = (qId: string) => {
+    pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const nextHighlights = { ...(prev.textHighlights || {}) };
       delete nextHighlights[qId];
@@ -323,6 +475,10 @@ export function ExamQuizRunner({
   };
 
   const updateNote = (qId: string, value: string) => {
+    if (!noteUndoCapturedRef.current[qId]) {
+      pushUndoSnapshot(quiz, attempt);
+      noteUndoCapturedRef.current[qId] = true;
+    }
     setAttempt((prev) => ({
       ...prev,
       notes: {
@@ -333,6 +489,7 @@ export function ExamQuizRunner({
   };
 
   const toggleFlag = (qId: string) => {
+    pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const exists = prev.flaggedQuestionIds.includes(qId);
       return {
@@ -363,13 +520,12 @@ export function ExamQuizRunner({
     }));
   };
 
+  // Start editing FULL question (stem + 4 options + answer + explanation + sources)
   const startEditing = (q: QuizQuestion) => {
-    // Ensure explanation drawer is open when editing
-    if (!attempt.revealedQuestionIds.includes(q.id)) {
-      toggleReveal(q.id);
-    }
     setEditingId(q.id);
     setEditDraft({
+      stem: q.stem,
+      options: { ...q.options },
       correctAnswer: q.correctAnswer,
       explanation: q.explanation || "",
       referenceSource: q.referenceSource || "",
@@ -384,8 +540,9 @@ export function ExamQuizRunner({
 
   const saveQuestionEdit = (qId: string) => {
     if (!editDraft) return;
-    const nowIso = new Date().toISOString();
+    pushUndoSnapshot(quiz, attempt);
 
+    const nowIso = new Date().toISOString();
     const updatedQuestions = quiz.questions.map((q) => {
       if (q.id !== qId) return q;
       const originalAns =
@@ -394,6 +551,13 @@ export function ExamQuizRunner({
           : q.correctAnswer;
       return {
         ...q,
+        stem: editDraft.stem.trim() || q.stem,
+        options: {
+          A: editDraft.options.A.trim(),
+          B: editDraft.options.B.trim(),
+          C: editDraft.options.C.trim(),
+          D: editDraft.options.D.trim(),
+        },
         originalCorrectAnswer: originalAns,
         correctAnswer: editDraft.correctAnswer,
         explanation: editDraft.explanation.trim(),
@@ -413,68 +577,168 @@ export function ExamQuizRunner({
     onUpdateQuiz?.(updatedQuiz);
     setEditingId(null);
     setEditDraft(null);
+    showToast("Đã cập nhật câu hỏi & đáp án");
+  };
+
+  const handleDeleteQuestion = (qId: string) => {
+    if (quiz.questions.length <= 1) {
+      showToast("Đề thi cần giữ lại ít nhất 1 câu hỏi");
+      return;
+    }
+    pushUndoSnapshot(quiz, attempt);
+    const remaining = quiz.questions
+      .filter((q) => q.id !== qId)
+      .map((q, idx) => ({ ...q, number: idx + 1 }));
+    const updatedQuiz: QuizBankItem = { ...quiz, questions: remaining };
+    setQuiz(updatedQuiz);
+    saveQuizBankItem(updatedQuiz);
+    onUpdateQuiz?.(updatedQuiz);
+    setEditingId(null);
+    setEditDraft(null);
+    showToast("Đã xóa câu hỏi (Ctrl+Z để hoàn tác)");
+  };
+
+  const handleAddNewQuestion = () => {
+    pushUndoSnapshot(quiz, attempt);
+    const nextNum = quiz.questions.length + 1;
+    const newQ: QuizQuestion = {
+      id: `q_manual_${Date.now()}`,
+      number: nextNum,
+      stem: "",
+      options: { A: "", B: "", C: "", D: "" },
+      correctAnswer: null,
+      explanation: "",
+      questionSource: "",
+      referenceSource: "",
+    };
+    const updatedQuiz: QuizBankItem = {
+      ...quiz,
+      questions: [...quiz.questions, newQ],
+    };
+    setQuiz(updatedQuiz);
+    saveQuizBankItem(updatedQuiz);
+    onUpdateQuiz?.(updatedQuiz);
+    startEditing(newQ);
+    setTimeout(() => {
+      document
+        .getElementById(`mcq-card-${newQ.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
   };
 
   const scrollToQuestion = (qId: string) => {
-    const el = document.getElementById(`mcq-card-${qId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    document
+      .getElementById(`mcq-card-${qId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-100">
       {/* Sticky Top Header */}
       <header className="border-b border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800">
-                Ôn đề & Ghi chú
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-base font-bold text-slate-900">
                 {quiz.title}
               </h2>
+              {lastSavedTime && (
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                  Đã lưu {lastSavedTime}
+                </span>
+              )}
+              {toastMsg && (
+                <span className="rounded-md bg-slate-900 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                  {toastMsg}
+                </span>
+              )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
-              <span>{stats.total} câu hỏi</span>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+              <span>{stats.total} câu</span>
               <span>•</span>
               <span>
-                Đã đánh dấu ans:{" "}
-                <strong className="text-slate-700">{stats.marked}</strong>
+                Ans của tôi: <strong className="text-slate-700">{stats.marked}</strong>
               </span>
               <span>•</span>
               <span>
-                Có note:{" "}
-                <strong className="text-slate-700">{stats.noted}</strong>
+                Note: <strong className="text-slate-700">{stats.noted}</strong>
               </span>
               {stats.edited > 0 && (
                 <>
                   <span>•</span>
-                  <span className="text-blue-700 font-medium">
-                    Đã đính chính: {stats.edited} câu
+                  <span className="font-medium text-blue-700">
+                    Đã sửa: {stats.edited}
                   </span>
                 </>
               )}
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Undo / Redo */}
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              title="Hoàn tác thao tác vừa làm (Ctrl+Z)"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Ctrl+Z</span>
+              {undoStack.length > 0 && (
+                <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600">
+                  {undoStack.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStack.length === 0}
+              title="Làm lại bước vừa hoàn tác (Ctrl+Y)"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Save progress */}
+            <button
+              type="button"
+              onClick={handleManualSave}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              title="Lưu toàn bộ highlight, ghi chú và chỉnh sửa đề/lời giải"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Lưu đề đã làm
+            </button>
+
+            {/* Restart / Clear highlights */}
+            <button
+              type="button"
+              onClick={handleResetAttempt}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              title="Xóa hết highlight và ans cũ để làm lại từ đầu"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Làm lại đề
+            </button>
+
             <button
               type="button"
               onClick={toggleRevealAll}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               {allRevealed ? (
                 <>
                   <EyeOff className="h-3.5 w-3.5" />
-                  Ẩn hết đáp án
+                  Ẩn hết ĐA
                 </>
               ) : (
                 <>
                   <Eye className="h-3.5 w-3.5" />
-                  Mở hết đáp án
+                  Mở hết ĐA
                 </>
               )}
             </button>
@@ -482,34 +746,22 @@ export function ExamQuizRunner({
             <button
               type="button"
               onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-              title="Xuất file .doc mở trực tiếp bằng Google Docs (kèm highlight, note và lời giải đã sửa)"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              title="Xuất file .doc (Google Docs)"
             >
               <FileText className="h-3.5 w-3.5" />
-              Xuất Docs
+              Docs
             </button>
 
             <button
               type="button"
               onClick={() => exportQuizToGoogleSheetCsv(quiz, attempt)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-              title="Xuất bảng .csv mở trực tiếp bằng Google Sheets"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+              title="Xuất file .csv (Google Sheets)"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Xuất Sheets
+              Sheets
             </button>
-
-            {onReimport && (
-              <button
-                type="button"
-                onClick={onReimport}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                title="Import lại đề từ Google Docs / file"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Nạp lại
-              </button>
-            )}
 
             <button
               type="button"
@@ -524,7 +776,6 @@ export function ExamQuizRunner({
 
         {/* Second row: Highlighter Controls + Search + Filters */}
         <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-          {/* Highlighter tool */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -534,7 +785,6 @@ export function ExamQuizRunner({
                   ? "border-amber-300 bg-amber-50 text-amber-900"
                   : "border-slate-200 bg-slate-50 text-slate-500"
               }`}
-              title="Khi bật, chỉ cần bôi đen chữ bất kỳ trong đề hoặc 4 đáp án để tô màu ngay"
             >
               <Highlighter className="h-3.5 w-3.5" />
               Bút Highlight: {highlightEnabled ? "BẬT" : "TẮT"}
@@ -558,13 +808,12 @@ export function ExamQuizRunner({
                   />
                 ))}
                 <span className="ml-1 hidden text-[11px] text-slate-500 sm:inline">
-                  Quét chữ để tô · Bấm chữ tô để xóa
+                  Quét chữ để tô · Bấm chữ tô để xóa · Ctrl+Z để quay lại
                 </span>
               </div>
             )}
           </div>
 
-          {/* Search & Filter pills */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -572,8 +821,8 @@ export function ExamQuizRunner({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm câu hỏi, từ khóa, note..."
-                className="w-48 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none sm:w-56"
+                placeholder="Tìm câu hỏi, từ khóa..."
+                className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none sm:w-52"
               />
             </div>
 
@@ -584,7 +833,7 @@ export function ExamQuizRunner({
                   { id: "marked", label: `Ans (${stats.marked})` },
                   { id: "noted", label: `Note (${stats.noted})` },
                   { id: "flagged", label: `Cờ (${stats.flagged})` },
-                  { id: "edited", label: `Đã sửa (${stats.edited})` },
+                  { id: "edited", label: `Sửa (${stats.edited})` },
                 ] as Array<{ id: FilterMode; label: string }>
               ).map((tab) => (
                 <button
@@ -605,10 +854,10 @@ export function ExamQuizRunner({
         </div>
       </header>
 
-      {/* Main Content Area: Full List + Compact Jump Navigator */}
+      {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
-        {/* Scrollable Question Cards List */}
-        <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-16">
+        {/* Scrollable Question Cards */}
+        <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
           {filteredQuestions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
@@ -632,352 +881,410 @@ export function ExamQuizRunner({
                   id={`mcq-card-${q.id}`}
                   className="scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
                 >
-                  {/* Unified Box: Question Header + Stem + All 4 Options together */}
-                  <div className="p-4 sm:p-5">
-                    {/* Top meta bar of the question */}
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
-                          Câu {q.number}
+                  {isEditingThis && editDraft ? (
+                    /* FULL INLINE EDITOR: Question Stem + 4 Options + Answer + Explanation + Sources */
+                    <div className="space-y-3 bg-blue-50/35 p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                          <Pencil className="h-3.5 w-3.5" />
+                          Chỉnh sửa Câu {q.number} (Đề bài, 4 đáp án &amp; lời giải)
                         </span>
-                        {q.questionSource && (
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                            {q.questionSource}
-                          </span>
-                        )}
-                        {q.editedAt && (
-                          <span
-                            className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
-                            title={`Chỉnh sửa lần cuối: ${new Date(
-                              q.editedAt
-                            ).toLocaleString("vi-VN")}`}
-                          >
-                            Đã sửa lời giải
-                          </span>
-                        )}
-                        {markedOpt && (
-                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                            Ans của tôi: {markedOpt}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Quick tools on card */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenNotes((prev) => ({
-                              ...prev,
-                              [q.id]: !isNoteVisible,
-                            }))
-                          }
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
-                            noteValue.trim()
-                              ? "border-amber-300 bg-amber-50 text-amber-800"
-                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                          }`}
-                          title="Thêm / xem ghi chú cá nhân cho câu này"
-                        >
-                          <StickyNote className="h-3.5 w-3.5" />
-                          Note
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleFlag(q.id)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
-                            isFlagged
-                              ? "border-orange-300 bg-orange-50 text-orange-700"
-                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                          }`}
-                          title="Gắn cờ xem lại"
-                        >
-                          <Flag className="h-3.5 w-3.5" />
-                        </button>
-
-                        {hasAnyHighlight && (
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => clearQuestionHighlights(q.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800"
-                            title="Xóa toàn bộ highlight của câu này"
+                            onClick={() => handleDeleteQuestion(q.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
                           >
-                            <Eraser className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Xóa câu
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={cancelEditing}
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveQuestionEdit(q.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            Lưu câu này
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Question Stem + 4 Options inside ONE clean block */}
-                    <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-3.5 sm:p-4">
-                      {/* Stem */}
-                      <p
-                        onMouseUp={() => handleMouseUpHighlight(q.id, "stem")}
-                        className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 select-text"
-                      >
-                        {renderHighlightedText(
-                          q.stem,
-                          qHighlights.stem || [],
-                          (phrase) =>
-                            removeTextHighlight(q.id, "stem", phrase)
-                        )}
-                      </p>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Nội dung câu hỏi:
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={editDraft.stem}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, stem: e.target.value })
+                          }
+                          placeholder="Nhập nội dung câu hỏi..."
+                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
 
-                      {/* 4 Options directly inside the same box — no grading ticks, just click letter to highlight your answer or select text to highlight */}
-                      <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3">
-                        {OPTION_KEYS.map((key) => {
-                          const isMarked = markedOpt === key;
-                          const optHighlights = qHighlights[key] || [];
-                          return (
-                            <div
-                              key={key}
-                              className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${
-                                isMarked
-                                  ? HIGHLIGHT_STYLES.yellow.rowClass
-                                  : "hover:bg-slate-100/80"
+                      <div className="space-y-2">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          4 phương án A, B, C, D:
+                        </label>
+                        {OPTION_KEYS.map((key) => (
+                          <div key={key} className="flex items-center gap-2">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-bold text-slate-800">
+                              {key}
+                            </span>
+                            <input
+                              type="text"
+                              value={editDraft.options[key]}
+                              onChange={(e) =>
+                                setEditDraft({
+                                  ...editDraft,
+                                  options: {
+                                    ...editDraft.options,
+                                    [key]: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder={`Nội dung phương án ${key}...`}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                          Đáp án đúng chuẩn nhất:
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {OPTION_KEYS.map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() =>
+                                setEditDraft({
+                                  ...editDraft,
+                                  correctAnswer: opt,
+                                })
+                              }
+                              className={`flex h-8 w-10 items-center justify-center rounded-lg border text-xs font-bold transition ${
+                                editDraft.correctAnswer === opt
+                                  ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400"
                               }`}
                             >
-                              <button
-                                type="button"
-                                onClick={() => toggleMarkedOption(q.id, key)}
-                                title={
-                                  isMarked
-                                    ? "Bấm để bỏ đánh dấu ans của tôi"
-                                    : "Bấm để highlight phương án này là ans của tôi"
-                                }
-                                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
-                                  isMarked
-                                    ? "bg-amber-400 text-slate-950 shadow-sm"
-                                    : "border border-slate-300 bg-white text-slate-700 group-hover:border-amber-400 group-hover:bg-amber-50"
-                                }`}
-                              >
-                                {key}
-                              </button>
+                              {opt}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditDraft({
+                                ...editDraft,
+                                correctAnswer: null,
+                              })
+                            }
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                              editDraft.correctAnswer === null
+                                ? "border-slate-700 bg-slate-700 text-white"
+                                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            Chưa chốt
+                          </button>
+                        </div>
+                      </div>
 
-                              <div
-                                onMouseUp={() =>
-                                  handleMouseUpHighlight(q.id, key)
-                                }
-                                className="flex-1 text-sm leading-relaxed text-slate-800 select-text"
-                              >
-                                {renderHighlightedText(
-                                  q.options[key] || "(Trống)",
-                                  optHighlights,
-                                  (phrase) =>
-                                    removeTextHighlight(q.id, key, phrase)
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Giải thích chi tiết:
+                        </label>
+                        <textarea
+                          rows={4}
+                          value={editDraft.explanation}
+                          onChange={(e) =>
+                            setEditDraft({
+                              ...editDraft,
+                              explanation: e.target.value,
+                            })
+                          }
+                          placeholder="Nhập lời giải chi tiết..."
+                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Nguồn tài liệu đối chiếu:
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.referenceSource}
+                            onChange={(e) =>
+                              setEditDraft({
+                                ...editDraft,
+                                referenceSource: e.target.value,
+                              })
+                            }
+                            placeholder="VD: Giáo trình Ngoại TQ PNT 2025, trang 42"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Nguồn đề gốc:
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.questionSource}
+                            onChange={(e) =>
+                              setEditDraft({
+                                ...editDraft,
+                                questionSource: e.target.value,
+                              })
+                            }
+                            placeholder="VD: Câu 15 (Trang 3) - Đề BSNT 2024"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
                       </div>
                     </div>
+                  ) : (
+                    <>
+                      {/* Unified Study Card: Question + 4 Options in ONE box */}
+                      <div className="p-4 sm:p-5">
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
+                              Câu {q.number}
+                            </span>
+                            {q.questionSource && (
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                                {q.questionSource}
+                              </span>
+                            )}
+                            {q.editedAt && (
+                              <span
+                                className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
+                                title={`Sửa lần cuối: ${new Date(
+                                  q.editedAt
+                                ).toLocaleString("vi-VN")}`}
+                              >
+                                Đã sửa
+                              </span>
+                            )}
+                            {markedOpt && (
+                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                                Ans của tôi: {markedOpt}
+                              </span>
+                            )}
+                          </div>
 
-                    {/* Personal Note Box (collapsible or auto-shown when non-empty) */}
-                    {isNoteVisible && (
-                      <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-                            <StickyNote className="h-3.5 w-3.5" />
-                            Ghi chú của tôi (tự động lưu)
-                          </label>
-                          {!noteValue.trim() && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditing(q)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                              title="Chỉnh sửa nội dung câu hỏi, 4 đáp án hoặc lời giải"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Sửa câu
+                            </button>
+
                             <button
                               type="button"
                               onClick={() =>
                                 setOpenNotes((prev) => ({
                                   ...prev,
-                                  [q.id]: false,
+                                  [q.id]: !isNoteVisible,
                                 }))
                               }
-                              className="text-[11px] text-amber-700 hover:underline"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                                noteValue.trim()
+                                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              }`}
+                              title="Ghi chú cá nhân"
                             >
-                              Thu gọn
+                              <StickyNote className="h-3.5 w-3.5" />
+                              Note
                             </button>
-                          )}
+
+                            <button
+                              type="button"
+                              onClick={() => toggleFlag(q.id)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                                isFlagged
+                                  ? "border-orange-300 bg-orange-50 text-orange-700"
+                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              }`}
+                              title="Gắn cờ xem lại"
+                            >
+                              <Flag className="h-3.5 w-3.5" />
+                            </button>
+
+                            {hasAnyHighlight && (
+                              <button
+                                type="button"
+                                onClick={() => clearQuestionHighlights(q.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                                title="Xóa highlight của câu này"
+                              >
+                                <Eraser className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <textarea
-                          rows={2}
-                          value={noteValue}
-                          onChange={(e) => updateNote(q.id, e.target.value)}
-                          placeholder="Ghi nhanh lý do chọn ans, từ khóa phân biệt, mẹo nhớ hoặc điểm cần đối chiếu lại..."
-                          className="w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
-                        />
-                      </div>
-                    )}
-                  </div>
 
-                  {/* Bottom Toggle Bar for Answer & Detailed Explanation */}
-                  <div className="border-t border-slate-200 bg-slate-50/80">
-                    <div className="flex items-center justify-between px-4 py-2.5 sm:px-5">
-                      <button
-                        type="button"
-                        onClick={() => toggleReveal(q.id)}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900"
-                      >
-                        {isRevealed ? (
-                          <>
-                            <ChevronUp className="h-4 w-4" />
-                            Ẩn đáp án & giải thích
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown className="h-4 w-4" />
-                            Mở đáp án đúng & giải thích chi tiết
-                          </>
-                        )}
-                      </button>
+                        {/* Unified Question + 4 Options Block */}
+                        <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-3.5 sm:p-4">
+                          <p
+                            onMouseUp={() =>
+                              handleMouseUpHighlight(q.id, "stem")
+                            }
+                            className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 select-text"
+                          >
+                            {renderHighlightedText(
+                              q.stem || "(Chưa có nội dung câu hỏi)",
+                              qHighlights.stem || [],
+                              (phrase) =>
+                                removeTextHighlight(q.id, "stem", phrase)
+                            )}
+                          </p>
 
-                      {isRevealed && !isEditingThis && (
-                        <button
-                          type="button"
-                          onClick={() => startEditing(q)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Sửa đáp án / lời giải
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Revealed Answer + Explanation OR Inline Edit Form */}
-                    {isRevealed && (
-                      <div className="border-t border-slate-200/80 bg-white px-4 py-4 sm:px-5">
-                        {isEditingThis && editDraft ? (
-                          /* Inline Editor */
-                          <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-blue-900">
-                                Chỉnh sửa đáp án chuẩn & lời giải (Câu {q.number})
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={cancelEditing}
-                                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3">
+                            {OPTION_KEYS.map((key) => {
+                              const isMarked = markedOpt === key;
+                              const optHighlights = qHighlights[key] || [];
+                              return (
+                                <div
+                                  key={key}
+                                  className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${
+                                    isMarked
+                                      ? HIGHLIGHT_STYLES.yellow.rowClass
+                                      : "hover:bg-slate-100/80"
+                                  }`}
                                 >
-                                  Hủy
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => saveQuestionEdit(q.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
-                                >
-                                  <Save className="h-3.5 w-3.5" />
-                                  Lưu thay đổi
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Correct Answer Selector */}
-                            <div>
-                              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                                Đáp án đúng chuẩn nhất:
-                              </label>
-                              <div className="flex flex-wrap items-center gap-2">
-                                {OPTION_KEYS.map((opt) => (
                                   <button
-                                    key={opt}
                                     type="button"
-                                    onClick={() =>
-                                      setEditDraft({
-                                        ...editDraft,
-                                        correctAnswer: opt,
-                                      })
+                                    onClick={() => toggleMarkedOption(q.id, key)}
+                                    title={
+                                      isMarked
+                                        ? "Bấm để bỏ đánh dấu ans của tôi"
+                                        : "Bấm để highlight phương án này là ans của tôi"
                                     }
-                                    className={`flex h-8 w-10 items-center justify-center rounded-lg border text-xs font-bold transition ${
-                                      editDraft.correctAnswer === opt
-                                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400"
+                                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
+                                      isMarked
+                                        ? "bg-amber-400 text-slate-950 shadow-sm"
+                                        : "border border-slate-300 bg-white text-slate-700 group-hover:border-amber-400 group-hover:bg-amber-50"
                                     }`}
                                   >
-                                    {opt}
+                                    {key}
                                   </button>
-                                ))}
+
+                                  <div
+                                    onMouseUp={() =>
+                                      handleMouseUpHighlight(q.id, key)
+                                    }
+                                    className="flex-1 text-sm leading-relaxed text-slate-800 select-text"
+                                  >
+                                    {renderHighlightedText(
+                                      q.options[key] || "(Trống)",
+                                      optHighlights,
+                                      (phrase) =>
+                                        removeTextHighlight(q.id, key, phrase)
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Personal Note Box */}
+                        {isNoteVisible && (
+                          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                                <StickyNote className="h-3.5 w-3.5" />
+                                Ghi chú của tôi
+                              </label>
+                              {!noteValue.trim() && (
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setEditDraft({
-                                      ...editDraft,
-                                      correctAnswer: null,
-                                    })
+                                    setOpenNotes((prev) => ({
+                                      ...prev,
+                                      [q.id]: false,
+                                    }))
                                   }
-                                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                                    editDraft.correctAnswer === null
-                                      ? "border-slate-700 bg-slate-700 text-white"
-                                      : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-                                  }`}
+                                  className="text-[11px] text-amber-700 hover:underline"
                                 >
-                                  Chưa chốt
+                                  Thu gọn
                                 </button>
-                              </div>
+                              )}
                             </div>
-
-                            {/* Explanation textarea */}
-                            <div>
-                              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                Giải thích chi tiết:
-                              </label>
-                              <textarea
-                                rows={5}
-                                value={editDraft.explanation}
-                                onChange={(e) =>
-                                  setEditDraft({
-                                    ...editDraft,
-                                    explanation: e.target.value,
-                                  })
-                                }
-                                placeholder="Nhập lời giải chi tiết, lý do chọn đáp án đúng và loại trừ các phương án sai..."
-                                className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
-                              />
-                            </div>
-
-                            {/* Sources */}
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                  Nguồn tài liệu đối chiếu (Giáo trình / Slide / Guideline):
-                                </label>
-                                <input
-                                  type="text"
-                                  value={editDraft.referenceSource}
-                                  onChange={(e) =>
-                                    setEditDraft({
-                                      ...editDraft,
-                                      referenceSource: e.target.value,
-                                    })
-                                  }
-                                  placeholder="VD: Bài giảng Ngoại TQ PNT 2025, trang 42"
-                                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                  Nguồn đề gốc:
-                                </label>
-                                <input
-                                  type="text"
-                                  value={editDraft.questionSource}
-                                  onChange={(e) =>
-                                    setEditDraft({
-                                      ...editDraft,
-                                      questionSource: e.target.value,
-                                    })
-                                  }
-                                  placeholder="VD: Câu 15 (Trang 3) - Đề BSNT 2024"
-                                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                                />
-                              </div>
-                            </div>
+                            <textarea
+                              rows={2}
+                              value={noteValue}
+                              onChange={(e) => updateNote(q.id, e.target.value)}
+                              onBlur={() => {
+                                noteUndoCapturedRef.current[q.id] = false;
+                              }}
+                              placeholder="Ghi nhanh lý do chọn ans, mẹo nhớ hoặc điểm cần lưu ý..."
+                              className="w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                            />
                           </div>
-                        ) : (
-                          /* Read-only View of Answer & Explanation */
-                          <div className="space-y-2.5">
+                        )}
+                      </div>
+
+                      {/* Bottom Expandable Answer & Explanation */}
+                      <div className="border-t border-slate-200 bg-slate-50/80">
+                        <div className="flex items-center justify-between px-4 py-2.5 sm:px-5">
+                          <button
+                            type="button"
+                            onClick={() => toggleReveal(q.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900"
+                          >
+                            {isRevealed ? (
+                              <>
+                                <ChevronUp className="h-4 w-4" />
+                                Ẩn đáp án &amp; giải thích
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="h-4 w-4" />
+                                Mở đáp án đúng &amp; giải thích chi tiết
+                              </>
+                            )}
+                          </button>
+
+                          {isRevealed && (
+                            <button
+                              type="button"
+                              onClick={() => startEditing(q)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Sửa đáp án / lời giải
+                            </button>
+                          )}
+                        </div>
+
+                        {isRevealed && (
+                          <div className="space-y-2.5 border-t border-slate-200/80 bg-white px-4 py-4 sm:px-5">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
                                 <Check className="h-3.5 w-3.5" />
-                                Đáp án đúng: {q.correctAnswer || "Chưa có"}
+                                Đáp án đúng: {q.correctAnswer || "Chưa chốt"}
                               </span>
 
                               {q.editedAt &&
@@ -1005,7 +1312,7 @@ export function ExamQuizRunner({
                               </div>
                             ) : (
                               <p className="text-xs italic text-slate-400">
-                                Chưa có giải thích chi tiết. Bấm &ldquo;Sửa đáp án / lời giải&rdquo; để bổ sung.
+                                Chưa có giải thích chi tiết. Bấm &ldquo;Sửa đáp án / lời giải&rdquo; để thêm.
                               </p>
                             )}
 
@@ -1023,15 +1330,25 @@ export function ExamQuizRunner({
                           </div>
                         )}
                       </div>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </article>
               );
             })
           )}
+
+          {/* Quick Add Question button at the bottom */}
+          <button
+            type="button"
+            onClick={handleAddNewQuestion}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            Thêm câu hỏi mới vào đề này
+          </button>
         </main>
 
-        {/* Right Sticky Quick Jump Palette (Desktop) */}
+        {/* Right Sticky Quick Jump Palette */}
         <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:flex">
           <div className="border-b border-slate-100 px-3.5 py-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
@@ -1058,7 +1375,7 @@ export function ExamQuizRunner({
                     title={`Câu ${q.number}${
                       hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
                     }${hasNote ? " · Có note" : ""}${
-                      isEdited ? " · Đã sửa lời giải" : ""
+                      isEdited ? " · Đã sửa" : ""
                     }`}
                     className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
                       hasMarked
@@ -1082,7 +1399,7 @@ export function ExamQuizRunner({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2.5 text-[11px] text-slate-500 space-y-1">
+          <div className="space-y-1 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5 text-[11px] text-slate-500">
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded border border-amber-400 bg-amber-100" />
               <span>Đã highlight ans</span>
@@ -1093,7 +1410,7 @@ export function ExamQuizRunner({
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-blue-500" />
-              <span>Đã đính chính lời giải</span>
+              <span>Đã chỉnh sửa</span>
             </div>
           </div>
         </aside>

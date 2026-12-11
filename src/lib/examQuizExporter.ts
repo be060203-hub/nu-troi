@@ -279,7 +279,17 @@ export function exportQuizToGoogleSheetCsv(
 }
 
 /**
- * Tải file mẫu chuẩn Chuẩn Nụ Trối (.doc) để người dùng mở trực tiếp trên Google Docs.
+ * Tải file mẫu chuẩn Chuẩn Nụ Trối (.txt UTF-8).
+ */
+export function downloadSampleTxtTemplate(templateText: string): void {
+  const blob = new Blob(["\uFEFF", templateText], {
+    type: "text/plain;charset=utf-8",
+  });
+  triggerDownload(blob, "mau-de-thi-chuan-nu-troi.txt");
+}
+
+/**
+ * Tải file mẫu chuẩn Chuẩn Nụ Trối (.doc) để tương thích ngược.
  */
 export function downloadSampleGoogleDoc(templateText: string): void {
   const html = `<!DOCTYPE html>
