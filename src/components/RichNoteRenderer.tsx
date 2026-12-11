@@ -1,0 +1,217 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import { normalizeNoteHtml } from "@/lib/noteImporter";
+import { resolveNoteImageUpload } from "@/components/editorExtensions";
+
+interface RichNoteRendererProps {
+  html: string;
+  sectionId?: string;
+  className?: string;
+  onReplaceImage?: (oldSrc: string, newSrc: string) => void;
+}
+
+function escapeAttr(val: string): string {
+  return val
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function buildAttachmentRecoveryHtml(
+  src: string,
+  filename: string,
+  alt: string
+): string {
+  return `<div class="notion-img-recovery" data-recovery-src="${escapeAttr(src)}">
+    <div class="notion-img-recovery-info">
+      <strong>Ảnh nội bộ từ Notion: ${escapeAttr(filename || "Chưa có URL công khai")}</strong>
+      ${alt ? `<span class="notion-img-recovery-alt">${escapeAttr(alt)}</span>` : ""}
+      <span class="notion-img-recovery-hint">Bấm nút bên phải để tải ảnh lên (hoặc dùng Import → Notion Export .zip)</span>
+    </div>
+    <button type="button" data-replace-img-src="${escapeAttr(src)}" class="notion-img-recovery-btn">Chọn ảnh thay thế</button>
+  </div>`;
+}
+
+function RichNoteRendererInner({
+  html,
+  sectionId,
+  className,
+  onReplaceImage,
+}: RichNoteRendererProps) {
+  const [mounted, setMounted] = useState(false);
+  const [pendingReplaceSrc, setPendingReplaceSrc] = useState<string | null>(
+    null
+  );
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const renderedHtml = useMemo(() => {
+    if (!html) return "";
+    if (!mounted || typeof window === "undefined" || typeof DOMParser === "undefined") {
+      return html;
+    }
+
+    const normalized = normalizeNoteHtml(html);
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(normalized, "text/html");
+
+    // 1. Render all math nodes via KaTeX
+    doc
+      .querySelectorAll("[data-math-inline], [data-math-block]")
+      .forEach((el) => {
+        const isBlock = el.hasAttribute("data-math-block");
+        const tex = (
+          el.getAttribute("data-latex") ||
+          el.textContent ||
+          ""
+        ).trim();
+        if (!tex) return;
+        try {
+          el.innerHTML = katex.renderToString(tex, {
+            displayMode: isBlock,
+            throwOnError: false,
+            strict: false,
+          });
+        } catch {
+          el.textContent = tex;
+        }
+      });
+
+    // 1b. Assign deterministic IDs to headings for Document Outline navigation
+    if (sectionId) {
+      doc.querySelectorAll("h1, h2, h3").forEach((heading, idx) => {
+        heading.setAttribute("id", `sec-${sectionId}-h-${idx}`);
+      });
+    }
+
+    // 2. Harden images & replace private Notion attachment: / blob: images with recovery card
+    doc.querySelectorAll("img").forEach((img) => {
+      const src = (img.getAttribute("src") || "").trim();
+      const alt = img.getAttribute("alt") || "";
+      const filename = img.getAttribute("data-filename") || "";
+      const align = img.getAttribute("data-align");
+      const width = img.getAttribute("data-width");
+      img.setAttribute("referrerpolicy", "no-referrer");
+
+      const isAttachment =
+        !src ||
+        img.getAttribute("data-notion-attachment") === "true" ||
+        src.startsWith("attachment:") ||
+        src.startsWith("notion-file-block://") ||
+        src.startsWith("blob:");
+
+      if (isAttachment) {
+        const wrapper = doc.createElement("div");
+        wrapper.innerHTML = buildAttachmentRecoveryHtml(src, filename, alt);
+        const card = wrapper.firstElementChild;
+        if (card) img.replaceWith(card);
+        return;
+      }
+
+      if (width) {
+        img.setAttribute("data-width", width);
+        img.setAttribute("style", `width: ${width};`);
+      }
+
+      if (alt || align) {
+        const figure = doc.createElement("figure");
+        figure.className = "notion-img-figure";
+        figure.setAttribute(
+          "data-align",
+          align === "left" || align === "right" ? align : "center"
+        );
+        const clonedImg = img.cloneNode(true) as HTMLImageElement;
+        figure.appendChild(clonedImg);
+        if (alt.trim()) {
+          const caption = doc.createElement("figcaption");
+          caption.className = "notion-img-caption";
+          caption.textContent = alt.trim();
+          figure.appendChild(caption);
+        }
+        img.replaceWith(figure);
+      }
+    });
+
+    // 3. Ensure task list checkboxes are read-only in Read mode
+    doc.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+      checkbox.setAttribute("disabled", "true");
+    });
+
+    return doc.body.innerHTML;
+  }, [html, sectionId, mounted]);
+
+  // Runtime image error fallback (e.g. expired Notion signed URL)
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+
+    const handleImgError = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement)) return;
+      const src = target.getAttribute("src") || "";
+      const alt = target.getAttribute("alt") || "";
+      const filename =
+        target.getAttribute("data-filename") ||
+        src.split("?")[0].split("/").pop() ||
+        "image.png";
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = buildAttachmentRecoveryHtml(src, filename, alt);
+      const card = wrapper.firstElementChild;
+      if (card) target.replaceWith(card);
+    };
+
+    root.addEventListener("error", handleImgError, true);
+    return () => root.removeEventListener("error", handleImgError, true);
+  }, [renderedHtml]);
+
+  const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const btn = (e.target as HTMLElement).closest(
+      "[data-replace-img-src]"
+    ) as HTMLElement | null;
+    if (!btn || !onReplaceImage) return;
+    const oldSrc = btn.getAttribute("data-replace-img-src") || "";
+    setPendingReplaceSrc(oldSrc);
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || pendingReplaceSrc === null || !onReplaceImage) return;
+    try {
+      const url = await resolveNoteImageUpload(file);
+      if (url) {
+        onReplaceImage(pendingReplaceSrc, url);
+      }
+    } finally {
+      setPendingReplaceSrc(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  return (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+      <div
+        ref={containerRef}
+        onClick={handleContainerClick}
+        className={className}
+        dangerouslySetInnerHTML={{ __html: renderedHtml }}
+      />
+    </>
+  );
+}
+
+export const RichNoteRenderer = React.memo(RichNoteRendererInner);

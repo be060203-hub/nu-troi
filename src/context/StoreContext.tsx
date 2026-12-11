@@ -1,0 +1,2323 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import type {
+  AppState,
+  ClinicQuestion,
+  ExamPaper,
+  GroupSession,
+  MemberProfile,
+  MemberRole,
+  MemberSyncPrefs,
+  NoteSection,
+  NoteSectionRevision,
+  ProgressStatus,
+  ReferenceTier,
+  Resource,
+  ResourceTrack,
+  ResourceType,
+  Section,
+  StudyNote,
+  StudyPhase,
+  StudyTrack,
+  Subject,
+  SyncStatus,
+  TimelineEvent,
+  Topic,
+  TopicPriority,
+  UserTopicProgress,
+  WeeklySprint,
+  WorkspaceSettings,
+} from "@/types";
+import { createSeedState } from "@/data/seed";
+import {
+  calculateNextReview,
+  DEFAULT_MEDICAL_NOTE_SECTIONS,
+  getTodayISO,
+  isProgressCompleted,
+  normalizeSyllabusPrefs,
+  normalizeSyncPrefs,
+  parseExamImport,
+  parseSyllabusImport,
+  SUBJECT_PRESETS,
+} from "@/lib/utils";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  createInvitedMemberAccount,
+  deleteClinicQuestionRow,
+  deleteExamPaperRow,
+  deletePhaseRow,
+  deleteProfileRow,
+  deleteResourceRow,
+  deleteSectionRow,
+  deleteSessionRow,
+  deleteSprintRow,
+  deleteTimelineEventRow,
+  deleteTopicResourceRow,
+  deleteTopicRow,
+  fetchWorkspaceFromSupabase,
+  insertClinicQuestionRow,
+  insertExamPaperRows,
+  insertResourceRow,
+  insertSectionRow,
+  insertSprintRow,
+  insertTopicRow,
+  insertTopicRows,
+  seedWorkspaceToSupabase,
+  subscribeWorkspaceRealtime,
+  updateClinicQuestionRow,
+  updateProfileRow,
+  updateSectionRow,
+  updateSprintRow,
+  updateTopicRow,
+  updateTopicSprintRow,
+  updateResourceRow,
+  upsertExamPaperRow,
+  upsertPhaseRow,
+  upsertProgressRow,
+  upsertSessionRow,
+  upsertSettingsRow,
+  upsertStudyNoteRow,
+  upsertTimelineEventRow,
+  upsertTopicResourceRow,
+} from "@/lib/supabaseSync";
+
+const STORAGE_KEY = "nu-troi-store-v5";
+const LEGACY_STORAGE_KEY = "nu-troi-store-v4";
+const ACTIVE_MEMBER_KEY = "nu-troi-active-member";
+const THEME_KEY = "nu-troi-theme";
+
+function translateAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes("invalid login credentials")) {
+    return "Email hoặc mật khẩu không đúng.";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "Email chưa được xác nhận trong Supabase Auth.";
+  }
+  if (lower.includes("at least 6 characters")) {
+    return "Mật khẩu phải có ít nhất 6 ký tự.";
+  }
+  if (lower.includes("too many requests")) {
+    return "Thử quá nhiều lần. Vui lòng đợi một lát rồi thử lại.";
+  }
+  return message;
+}
+
+export interface StoreContextValue {
+  state: AppState;
+  isHydrated: boolean;
+  isSupabaseReady: boolean;
+  localPreviewMode: boolean;
+  enterLocalPreview: () => void;
+  exitLocalPreview: () => void;
+  authUser: User | null;
+  authLoading: boolean;
+  profileMissing: boolean;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  isCloudEmpty: boolean;
+  activeMemberId: string;
+  activeMember: MemberProfile;
+  setActiveMemberId: (id: string) => void;
+  activeTrack: StudyTrack;
+  setActiveTrack: (track: StudyTrack) => void;
+  isSuperAdmin: boolean;
+  isTrackAdmin: boolean;
+  canManageTrackMembers: boolean;
+  trackMembers: MemberProfile[];
+  mySubjects: Subject[];
+  mySections: Section[];
+  myTopics: Topic[];
+  visibleExamPapers: ExamPaper[];
+  visibleTimelineEvents: TimelineEvent[];
+  visiblePhases: StudyPhase[];
+  visibleSprints: WeeklySprint[];
+  visibleSessions: GroupSession[];
+  visibleResources: Resource[];
+  trackStudyNotes: StudyNote[];
+  updateMySyllabusSubjects: (subjectIds: string[]) => void;
+  resetMySyllabusCustomizations: () => void;
+  updateMemberSyncPrefs: (memberId: string, prefs: MemberSyncPrefs) => void;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  commandOpen: boolean;
+  setCommandOpen: (open: boolean) => void;
+  previewResource: Resource | null;
+  setPreviewResource: (res: Resource | null) => void;
+
+  // Auth & Cloud Sync
+  signIn: (
+    email: string,
+    password: string
+  ) => Promise<{ error: string | null }>;
+  signOut: () => Promise<void>;
+  changePassword: (
+    newPassword: string
+  ) => Promise<{ error: string | null }>;
+  syncSeedToCloud: () => Promise<{ error: string | null }>;
+  refreshCloudState: () => Promise<void>;
+  addLocalMember: () => void;
+
+  // Progress & Spaced Repetition
+  getProgress: (userId: string, topicId: string) => UserTopicProgress;
+  updateTopicStatus: (
+    topicId: string,
+    status: ProgressStatus,
+    userId?: string
+  ) => void;
+  markTopicReviewed: (
+    topicId: string,
+    manualDays?: number,
+    userId?: string
+  ) => void;
+  updatePersonalNote: (topicId: string, note: string, userId?: string) => void;
+
+  // Topics & Sections
+  addTopic: (input: {
+    sectionId: string;
+    title: string;
+    priority: TopicPriority;
+    lecturerTag?: string;
+    sprintId?: string | null;
+    studyTip?: string;
+  }) => Topic;
+  updateTopic: (
+    topicId: string,
+    patch: Partial<
+      Pick<
+        Topic,
+        "title" | "sectionId" | "priority" | "lecturerTag" | "studyTip" | "sprintId"
+      >
+    >
+  ) => void;
+  importTopicsToSection: (sectionId: string, rawText: string) => number;
+  assignTopicToSprint: (topicId: string, sprintId: string | null) => void;
+  deleteTopic: (topicId: string) => void;
+  addSection: (subjectId: string, name: string) => Section;
+  updateSection: (sectionId: string, name: string) => void;
+  deleteSection: (sectionId: string) => void;
+
+  // Resources
+  addResource: (input: {
+    title: string;
+    resourceType: ResourceType;
+    driveUrl: string;
+    subjectId: string | null;
+    examYear?: number | null;
+    sourceLabel: string;
+    track?: ResourceTrack;
+    referenceTier?: ReferenceTier;
+    topicLinks?: Array<{ topicId: string; pageHint: string }>;
+  }) => Resource;
+  linkResourceToTopic: (
+    topicId: string,
+    resourceId: string,
+    pageHint: string
+  ) => void;
+  unlinkResourceFromTopic: (topicId: string, resourceId: string) => void;
+  updateResource: (resource: Resource) => void;
+  deleteResource: (resourceId: string) => void;
+
+  // Phases, Sprints & Sessions
+  addPhase: (input: Omit<StudyPhase, "id" | "sortOrder">) => StudyPhase;
+  updatePhase: (phase: StudyPhase) => void;
+  deletePhase: (phaseId: string) => void;
+  addSprint: (input: Omit<WeeklySprint, "id">) => WeeklySprint;
+  updateSprint: (sprint: WeeklySprint) => void;
+  deleteSprint: (sprintId: string) => void;
+  upsertSession: (session: Omit<GroupSession, "id"> & { id?: string }) => void;
+  deleteSession: (sessionId: string) => void;
+
+  // Exam Papers & Timeline Events
+  addExamPaper: (
+    input: Omit<ExamPaper, "id" | "createdBy" | "createdAt">
+  ) => ExamPaper;
+  importExamPapers: (rawText: string) => number;
+  updateExamPaper: (paper: ExamPaper) => void;
+  deleteExamPaper: (id: string) => void;
+  addTimelineEvent: (input: Omit<TimelineEvent, "id">) => TimelineEvent;
+  updateTimelineEvent: (event: TimelineEvent) => void;
+  deleteTimelineEvent: (id: string) => void;
+
+  // Clinic Q&A
+  addClinicQuestion: (input: {
+    topicId: string | null;
+    subjectId: string | null;
+    question: string;
+    targetLecturer: string;
+  }) => void;
+  resolveClinicQuestion: (id: string, answer: string) => void;
+  reopenClinicQuestion: (id: string) => void;
+  deleteClinicQuestion: (id: string) => void;
+
+  // Study Notes (Notion-style per track)
+  getStudyNote: (topicId: string, track?: StudyTrack) => StudyNote | undefined;
+  upsertStudyNote: (note: StudyNote) => void;
+  createInitialStudyNote: (topicId: string, track?: StudyTrack) => StudyNote;
+  updateStudyNoteSection: (
+    topicId: string,
+    sectionId: string,
+    contentHtml: string,
+    summary?: string,
+    title?: string
+  ) => void;
+  addStudyNoteSection: (topicId: string, title: string) => void;
+  deleteStudyNoteSection: (topicId: string, sectionId: string) => void;
+  reorderStudyNoteSection: (
+    topicId: string,
+    sectionId: string,
+    direction: "up" | "down"
+  ) => void;
+  replaceStudyNoteSections: (topicId: string, sections: NoteSection[]) => void;
+  setStudyNoteAssignee: (topicId: string, assigneeId: string | null) => void;
+
+  // Settings & Members
+  updateMemberProfile: (member: MemberProfile) => void;
+  removeMember: (memberId: string) => Promise<{ error: string | null }>;
+  createMemberAccount: (input: {
+    email: string;
+    password: string;
+    fullName: string;
+    shortName: string;
+    role: MemberRole;
+    track: StudyTrack;
+    avatarColor: string;
+  }) => Promise<{ error: string | null }>;
+  updateSettings: (settings: WorkspaceSettings) => void;
+  exportJsonBackup: () => string;
+  importJsonBackup: (jsonStr: string) => boolean;
+  resetDemoData: () => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<AppState>(() => createSeedState());
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [activeMemberIdState, setActiveMemberIdState] = useState("m1");
+  const [darkMode, setDarkMode] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [previewResource, setPreviewResource] = useState<Resource | null>(null);
+
+  const isSupabaseReady = isSupabaseConfigured();
+  const [localPreviewMode, setLocalPreviewMode] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseReady);
+  const [profileMissing, setProfileMissing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [isCloudEmpty, setIsCloudEmpty] = useState(false);
+
+  const isCloudActive =
+    isSupabaseReady && !localPreviewMode && Boolean(authUser) && !profileMissing;
+
+  // Hydrate theme + localStorage (Local Demo or Local Preview mode)
+  useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === "dark") {
+        setDarkMode(true);
+        document.documentElement.classList.add("dark");
+      }
+
+      if (!isSupabaseReady || localPreviewMode) {
+        const saved =
+          localStorage.getItem(STORAGE_KEY) ||
+          localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as AppState;
+          if (parsed?.members?.length && parsed?.subjects?.length) {
+            const seed = createSeedState();
+            const existingSubIds = new Set(parsed.subjects.map((s) => s.id));
+            const mergedSubjects = [
+              ...parsed.subjects,
+              ...seed.subjects.filter((s) => !existingSubIds.has(s.id)),
+            ];
+            const existingSecIds = new Set(parsed.sections.map((s) => s.id));
+            const mergedSections = [
+              ...parsed.sections,
+              ...seed.sections.filter((s) => !existingSecIds.has(s.id)),
+            ];
+            const existingTopIds = new Set(parsed.topics.map((t) => t.id));
+            const mergedTopics = [
+              ...parsed.topics,
+              ...seed.topics.filter((t) => !existingTopIds.has(t.id)),
+            ];
+            setState({
+              ...seed,
+              ...parsed,
+              members: parsed.members.map((m) => ({
+                ...m,
+                syllabusPrefs: normalizeSyllabusPrefs(m.syllabusPrefs),
+                syncPrefs: normalizeSyncPrefs(m.syncPrefs),
+              })),
+              subjects: mergedSubjects,
+              sections: mergedSections,
+              topics: mergedTopics,
+              examPapers: (parsed.examPapers || seed.examPapers).map((ep) => ({
+                ...ep,
+                examScope: ep.examScope || "full",
+                topicId: ep.topicId || null,
+                topicLabel: ep.topicLabel || "",
+              })),
+              timelineEvents: parsed.timelineEvents || seed.timelineEvents,
+              studyNotes: parsed.studyNotes || seed.studyNotes,
+            });
+          }
+        }
+        const savedMember = localStorage.getItem(ACTIVE_MEMBER_KEY);
+        if (savedMember) {
+          setActiveMemberIdState(savedMember);
+        }
+      }
+    } catch {
+      // Fallback to seed state
+    } finally {
+      setIsHydrated(true);
+    }
+  }, [isSupabaseReady, localPreviewMode]);
+
+  // Persist to localStorage in Local Demo or Local Preview mode
+  useEffect(() => {
+    if (!isHydrated || (isSupabaseReady && !localPreviewMode)) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [state, isHydrated, isSupabaseReady, localPreviewMode]);
+
+  // Global Cmd/Ctrl + K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Supabase Auth session listener
+  useEffect(() => {
+    if (!isSupabaseReady) {
+      setAuthLoading(false);
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    client.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setAuthUser(data.session?.user ?? null);
+        setAuthLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setAuthLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setAuthUser(session?.user ?? null);
+      if (session?.user) {
+        setLocalPreviewMode(false);
+      } else {
+        setProfileMissing(false);
+        setIsCloudEmpty(false);
+        setSyncStatus("idle");
+        setSyncError(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [isSupabaseReady]);
+
+  const enterLocalPreview = useCallback(() => {
+    if (isSupabaseReady) return;
+    setLocalPreviewMode(true);
+  }, [isSupabaseReady]);
+
+  const exitLocalPreview = useCallback(() => {
+    setLocalPreviewMode(false);
+  }, []);
+
+  const refreshCloudState = useCallback(async () => {
+    if (!isSupabaseReady || localPreviewMode || !authUser) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    setSyncStatus("syncing");
+    setSyncError(null);
+    try {
+      const cloud = await fetchWorkspaceFromSupabase(client);
+      const missing = !cloud.members.some((m) => m.id === authUser.id);
+      setProfileMissing(missing);
+      setIsCloudEmpty(cloud.isEmpty);
+
+      if (!missing) {
+        if (cloud.isEmpty) {
+          setState((prev) => ({
+            ...prev,
+            members: cloud.members.length > 0 ? cloud.members : prev.members,
+            progress: cloud.progress,
+          }));
+        } else {
+          setState((prev) => ({
+            members: cloud.members,
+            subjects: cloud.subjects,
+            sections: cloud.sections,
+            topics: cloud.topics,
+            progress: cloud.progress,
+            resources: cloud.resources,
+            topicResources: cloud.topicResources,
+            phases: cloud.phases,
+            sprints: cloud.sprints,
+            sessions: cloud.sessions,
+            clinicQuestions: cloud.clinicQuestions,
+            examPapers: cloud.examPapers,
+            timelineEvents: cloud.timelineEvents,
+            studyNotes: cloud.studyNotes,
+            settings: cloud.settings ?? prev.settings,
+          }));
+        }
+      }
+      setSyncStatus("synced");
+    } catch (err) {
+      setSyncStatus("error");
+      setSyncError(err instanceof Error ? err.message : "Lỗi đồng bộ dữ liệu");
+    }
+  }, [isSupabaseReady, localPreviewMode, authUser]);
+
+  // Initial cloud fetch & Realtime subscription
+  useEffect(() => {
+    if (!isSupabaseReady || localPreviewMode || !authUser) return;
+    void refreshCloudState();
+  }, [isSupabaseReady, localPreviewMode, authUser, refreshCloudState]);
+
+  useEffect(() => {
+    if (!isCloudActive) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    return subscribeWorkspaceRealtime(client, () => {
+      void refreshCloudState();
+    });
+  }, [isCloudActive, refreshCloudState]);
+
+  const persistToCloud = useCallback(
+    async (fn: (client: SupabaseClient, userId: string) => Promise<void>) => {
+      if (!isCloudActive || !authUser) return;
+      const client = getSupabaseClient();
+      if (!client) return;
+      setSyncStatus("syncing");
+      setSyncError(null);
+      try {
+        await fn(client, authUser.id);
+        setSyncStatus("synced");
+      } catch (err) {
+        setSyncStatus("error");
+        setSyncError(
+          err instanceof Error ? err.message : "Không thể lưu thay đổi lên Cloud"
+        );
+      }
+    },
+    [isCloudActive, authUser]
+  );
+
+  const activeMemberId = useMemo(() => {
+    if (isSupabaseReady && !localPreviewMode && authUser) {
+      return authUser.id;
+    }
+    return activeMemberIdState;
+  }, [isSupabaseReady, localPreviewMode, authUser, activeMemberIdState]);
+
+  const setActiveMemberId = useCallback(
+    (id: string) => {
+      if (isSupabaseReady && !localPreviewMode && authUser) return;
+      setActiveMemberIdState(id);
+      try {
+        localStorage.setItem(ACTIVE_MEMBER_KEY, id);
+      } catch {
+        // ignore
+      }
+    },
+    [isSupabaseReady, localPreviewMode, authUser]
+  );
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      if (next) {
+        document.documentElement.classList.add("dark");
+      } else {
+        document.documentElement.classList.remove("dark");
+      }
+      try {
+        localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const activeMember = useMemo(() => {
+    return (
+      state.members.find((m) => m.id === activeMemberId) || state.members[0]
+    );
+  }, [state.members, activeMemberId]);
+
+  const isSuperAdmin = activeMember?.role === "super_admin";
+  const isTrackAdmin = activeMember?.role === "track_admin";
+  const canManageTrackMembers = isSuperAdmin || isTrackAdmin;
+
+  const [superAdminTrackOverride, setSuperAdminTrackOverride] =
+    useState<StudyTrack | null>(null);
+
+  const activeTrack: StudyTrack = useMemo(() => {
+    if (isSuperAdmin && superAdminTrackOverride) {
+      return superAdminTrackOverride;
+    }
+    return activeMember?.track === "noi" ? "noi" : "ngoai";
+  }, [isSuperAdmin, superAdminTrackOverride, activeMember?.track]);
+
+  const setActiveTrack = useCallback(
+    (track: StudyTrack) => {
+      if (!isSuperAdmin) return;
+      setSuperAdminTrackOverride(track);
+    },
+    [isSuperAdmin]
+  );
+
+  const trackMembers = useMemo(
+    () => state.members.filter((m) => (m.track || "ngoai") === activeTrack),
+    [state.members, activeTrack]
+  );
+
+  const mySyllabusPrefs = useMemo(
+    () => normalizeSyllabusPrefs(activeMember?.syllabusPrefs),
+    [activeMember]
+  );
+
+  const mySyncPrefs = useMemo(
+    () => normalizeSyncPrefs(activeMember?.syncPrefs),
+    [activeMember]
+  );
+
+  const mySubjects = useMemo(() => {
+    const trackPresetIds = new Set<string>(
+      SUBJECT_PRESETS[activeTrack].subjectIds
+    );
+    const selectedInTrack = mySyllabusPrefs.selectedSubjectIds.filter((id) =>
+      trackPresetIds.has(id)
+    );
+    const effectiveSet =
+      selectedInTrack.length > 0 ? new Set(selectedInTrack) : trackPresetIds;
+    return state.subjects
+      .filter((s) => effectiveSet.has(s.id))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [state.subjects, mySyllabusPrefs.selectedSubjectIds, activeTrack]);
+
+  const mySections = useMemo(() => {
+    const allowedSubIds = new Set(mySubjects.map((s) => s.id));
+    const hiddenSet = new Set(mySyllabusPrefs.hiddenSectionIds);
+    return state.sections
+      .filter(
+        (sec) =>
+          allowedSubIds.has(sec.subjectId) &&
+          (!sec.track || sec.track === "both" || sec.track === activeTrack) &&
+          (!sec.ownerId || sec.ownerId === activeMemberId) &&
+          !hiddenSet.has(sec.id)
+      )
+      .map((sec) => {
+        const customName = mySyllabusPrefs.sectionOverrides[sec.id];
+        return customName ? { ...sec, name: customName } : sec;
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [
+    state.sections,
+    mySubjects,
+    mySyllabusPrefs.hiddenSectionIds,
+    mySyllabusPrefs.sectionOverrides,
+    activeMemberId,
+    activeTrack,
+  ]);
+
+  const myTopics = useMemo(() => {
+    const allowedSecIds = new Set(mySections.map((s) => s.id));
+    const hiddenSet = new Set(mySyllabusPrefs.hiddenTopicIds);
+    return state.topics
+      .filter(
+        (t) =>
+          allowedSecIds.has(t.sectionId) &&
+          (!t.track || t.track === "both" || t.track === activeTrack) &&
+          (!t.ownerId || t.ownerId === activeMemberId) &&
+          !hiddenSet.has(t.id)
+      )
+      .map((t) => {
+        const ov = mySyllabusPrefs.topicOverrides[t.id];
+        return ov ? { ...t, ...ov } : t;
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [
+    state.topics,
+    mySections,
+    mySyllabusPrefs.hiddenTopicIds,
+    mySyllabusPrefs.topicOverrides,
+    activeMemberId,
+    activeTrack,
+  ]);
+
+  const canSeeSyncedItem = useCallback(
+    (createdBy: string | null | undefined, moduleSyncOn: boolean) => {
+      if (!createdBy || createdBy === activeMemberId) return true;
+      if (!moduleSyncOn) return false;
+      if (mySyncPrefs.syncAllMembers) return true;
+      return mySyncPrefs.syncedMemberIds.includes(createdBy);
+    },
+    [activeMemberId, mySyncPrefs]
+  );
+
+  const visibleExamPapers = useMemo(
+    () =>
+      state.examPapers.filter(
+        (ep) =>
+          (ep.track || "ngoai") === activeTrack &&
+          canSeeSyncedItem(ep.createdBy, mySyncPrefs.syncExams)
+      ),
+    [state.examPapers, activeTrack, canSeeSyncedItem, mySyncPrefs.syncExams]
+  );
+
+  const visibleTimelineEvents = useMemo(
+    () =>
+      state.timelineEvents.filter(
+        (ev) =>
+          (ev.track || "ngoai") === activeTrack &&
+          canSeeSyncedItem(ev.createdBy, mySyncPrefs.syncTimeline)
+      ),
+    [
+      state.timelineEvents,
+      activeTrack,
+      canSeeSyncedItem,
+      mySyncPrefs.syncTimeline,
+    ]
+  );
+
+  const visiblePhases = useMemo(
+    () =>
+      state.phases
+        .filter((p) => (p.track || "ngoai") === activeTrack)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [state.phases, activeTrack]
+  );
+
+  const visibleSprints = useMemo(
+    () => state.sprints.filter((sp) => (sp.track || "ngoai") === activeTrack),
+    [state.sprints, activeTrack]
+  );
+
+  const visibleSessions = useMemo(
+    () =>
+      state.sessions.filter(
+        (ses) =>
+          (ses.track || "ngoai") === activeTrack &&
+          canSeeSyncedItem(ses.hostId, mySyncPrefs.syncTimeline)
+      ),
+    [state.sessions, activeTrack, canSeeSyncedItem, mySyncPrefs.syncTimeline]
+  );
+
+  const visibleResources = useMemo(
+    () =>
+      state.resources.filter(
+        (res) =>
+          (!res.track || res.track === "both" || res.track === activeTrack) &&
+          canSeeSyncedItem(res.createdBy, mySyncPrefs.syncLibrary)
+      ),
+    [state.resources, activeTrack, canSeeSyncedItem, mySyncPrefs.syncLibrary]
+  );
+
+  const trackStudyNotes = useMemo(
+    () => state.studyNotes.filter((n) => n.track === activeTrack),
+    [state.studyNotes, activeTrack]
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<{ error: string | null }> => {
+      const client = getSupabaseClient();
+      if (!client) {
+        return { error: "Chưa cấu hình kết nối Supabase." };
+      }
+      const { error } = await client.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        return { error: translateAuthError(error.message) };
+      }
+      return { error: null };
+    },
+    []
+  );
+
+  const signOut = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    await client.auth.signOut();
+  }, []);
+
+  const changePassword = useCallback(
+    async (newPassword: string): Promise<{ error: string | null }> => {
+      const client = getSupabaseClient();
+      if (!client) {
+        return { error: "Chỉ hỗ trợ đổi mật khẩu khi kết nối Supabase." };
+      }
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      if (error) {
+        return { error: translateAuthError(error.message) };
+      }
+      return { error: null };
+    },
+    []
+  );
+
+  const syncSeedToCloud = useCallback(async (): Promise<{
+    error: string | null;
+  }> => {
+    if (!isSupabaseReady || !authUser) {
+      return { error: "Bạn cần đăng nhập Supabase để đồng bộ." };
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      return { error: "Không tìm thấy Supabase client." };
+    }
+    setSyncStatus("syncing");
+    setSyncError(null);
+    try {
+      const seed = createSeedState();
+      await seedWorkspaceToSupabase(client, seed, authUser.id);
+      setIsCloudEmpty(false);
+      await refreshCloudState();
+      return { error: null };
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Lỗi đồng bộ dữ liệu mẫu lên Cloud";
+      setSyncStatus("error");
+      setSyncError(msg);
+      return { error: msg };
+    }
+  }, [isSupabaseReady, authUser, refreshCloudState]);
+
+  const addLocalMember = useCallback(() => {
+    if (isSupabaseReady && !localPreviewMode) return;
+    setState((prev) => {
+      if (prev.members.length >= 4) return prev;
+      const newMember: MemberProfile = {
+        id: "m4",
+        fullName: "Thành viên 4",
+        shortName: "Bạn 4",
+        avatarColor: "#d97706",
+        role: "member",
+        track: activeTrack,
+        targetSpecialty: "Ngoại Tiết Niệu",
+      };
+      return { ...prev, members: [...prev.members, newMember] };
+    });
+  }, [isSupabaseReady, localPreviewMode, activeTrack]);
+
+  const getProgress = useCallback(
+    (userId: string, topicId: string): UserTopicProgress => {
+      const found = state.progress.find(
+        (p) => p.userId === userId && p.topicId === topicId
+      );
+      if (found) return found;
+      return {
+        userId,
+        topicId,
+        status: "not_started",
+        reviewCount: 0,
+        lastReviewedAt: null,
+        nextReviewAt: null,
+        personalNote: "",
+      };
+    },
+    [state.progress]
+  );
+
+  const updateTopicStatus = useCallback(
+    (topicId: string, status: ProgressStatus, userId?: string) => {
+      const targetUser = userId || activeMemberId;
+      const today = getTodayISO();
+      const prev = stateRef.current;
+      const idx = prev.progress.findIndex(
+        (p) => p.userId === targetUser && p.topicId === topicId
+      );
+      const existing =
+        idx >= 0
+          ? prev.progress[idx]
+          : {
+              userId: targetUser,
+              topicId,
+              status: "not_started" as ProgressStatus,
+              reviewCount: 0,
+              lastReviewedAt: null,
+              nextReviewAt: null,
+              personalNote: "",
+            };
+
+      let nextReviewAt = existing.nextReviewAt ?? null;
+      let reviewCount = existing.reviewCount;
+      let lastReviewedAt = existing.lastReviewedAt ?? null;
+
+      if (isProgressCompleted(status)) {
+        reviewCount = Math.max(1, existing.reviewCount);
+        lastReviewedAt = today;
+        if (!nextReviewAt) {
+          nextReviewAt = calculateNextReview(
+            reviewCount - 1,
+            prev.settings.srIntervals
+          );
+        }
+      } else if (status === "not_started") {
+        nextReviewAt = null;
+      }
+
+      const updated: UserTopicProgress = {
+        ...existing,
+        status,
+        reviewCount,
+        lastReviewedAt,
+        nextReviewAt,
+      };
+
+      setState((curr) => {
+        const i = curr.progress.findIndex(
+          (p) => p.userId === targetUser && p.topicId === topicId
+        );
+        const nextProgress = [...curr.progress];
+        if (i >= 0) nextProgress[i] = updated;
+        else nextProgress.push(updated);
+        return { ...curr, progress: nextProgress };
+      });
+
+      void persistToCloud((client) => upsertProgressRow(client, updated));
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const markTopicReviewed = useCallback(
+    (topicId: string, manualDays?: number, userId?: string) => {
+      const targetUser = userId || activeMemberId;
+      const today = getTodayISO();
+      const prev = stateRef.current;
+      const idx = prev.progress.findIndex(
+        (p) => p.userId === targetUser && p.topicId === topicId
+      );
+      const existing =
+        idx >= 0
+          ? prev.progress[idx]
+          : {
+              userId: targetUser,
+              topicId,
+              status: "not_started" as ProgressStatus,
+              reviewCount: 0,
+              lastReviewedAt: null,
+              nextReviewAt: null,
+              personalNote: "",
+            };
+
+      const nextCount = existing.reviewCount + 1;
+      let nextStatus: ProgressStatus = existing.status;
+      if (
+        existing.status === "not_started" ||
+        existing.status === "in_progress" ||
+        existing.status === "needs_review"
+      ) {
+        nextStatus = "round_1";
+      } else if (existing.status === "round_1" && nextCount >= 2) {
+        nextStatus = "round_2";
+      }
+
+      const nextReviewAt = calculateNextReview(
+        existing.reviewCount,
+        prev.settings.srIntervals,
+        manualDays
+      );
+
+      const updated: UserTopicProgress = {
+        ...existing,
+        status: nextStatus,
+        reviewCount: nextCount,
+        lastReviewedAt: today,
+        nextReviewAt,
+      };
+
+      setState((curr) => {
+        const i = curr.progress.findIndex(
+          (p) => p.userId === targetUser && p.topicId === topicId
+        );
+        const nextProgress = [...curr.progress];
+        if (i >= 0) nextProgress[i] = updated;
+        else nextProgress.push(updated);
+        return { ...curr, progress: nextProgress };
+      });
+
+      void persistToCloud((client) => upsertProgressRow(client, updated));
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const updatePersonalNote = useCallback(
+    (topicId: string, note: string, userId?: string) => {
+      const targetUser = userId || activeMemberId;
+      const prev = stateRef.current;
+      const idx = prev.progress.findIndex(
+        (p) => p.userId === targetUser && p.topicId === topicId
+      );
+      const existing =
+        idx >= 0
+          ? prev.progress[idx]
+          : {
+              userId: targetUser,
+              topicId,
+              status: "not_started" as ProgressStatus,
+              reviewCount: 0,
+              lastReviewedAt: null,
+              nextReviewAt: null,
+              personalNote: "",
+            };
+      const updated: UserTopicProgress = { ...existing, personalNote: note };
+
+      setState((curr) => {
+        const i = curr.progress.findIndex(
+          (p) => p.userId === targetUser && p.topicId === topicId
+        );
+        const nextProgress = [...curr.progress];
+        if (i >= 0) nextProgress[i] = updated;
+        else nextProgress.push(updated);
+        return { ...curr, progress: nextProgress };
+      });
+
+      void persistToCloud((client) => upsertProgressRow(client, updated));
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const updateMemberProfile = useCallback(
+    (member: MemberProfile) => {
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => (m.id === member.id ? member : m)),
+      }));
+      void persistToCloud((client) => updateProfileRow(client, member));
+    },
+    [persistToCloud]
+  );
+
+  const updateMySyllabusSubjects = useCallback(
+    (subjectIds: string[]) => {
+      const target = stateRef.current.members.find(
+        (m) => m.id === activeMemberId
+      );
+      if (!target) return;
+      const nextPrefs = {
+        ...normalizeSyllabusPrefs(target.syllabusPrefs),
+        selectedSubjectIds:
+          subjectIds.length > 0 ? subjectIds : ["sub_ngoai"],
+      };
+      updateMemberProfile({ ...target, syllabusPrefs: nextPrefs });
+    },
+    [activeMemberId, updateMemberProfile]
+  );
+
+  const resetMySyllabusCustomizations = useCallback(() => {
+    const target = stateRef.current.members.find(
+      (m) => m.id === activeMemberId
+    );
+    if (!target) return;
+    const curr = normalizeSyllabusPrefs(target.syllabusPrefs);
+    updateMemberProfile({
+      ...target,
+      syllabusPrefs: {
+        selectedSubjectIds: curr.selectedSubjectIds,
+        hiddenSectionIds: [],
+        hiddenTopicIds: [],
+        topicOverrides: {},
+        sectionOverrides: {},
+      },
+    });
+  }, [activeMemberId, updateMemberProfile]);
+
+  const updateMemberSyncPrefs = useCallback(
+    (memberId: string, prefs: MemberSyncPrefs) => {
+      const target = stateRef.current.members.find((m) => m.id === memberId);
+      if (!target) return;
+      updateMemberProfile({ ...target, syncPrefs: prefs });
+    },
+    [updateMemberProfile]
+  );
+
+  const addTopic = useCallback(
+    (input: {
+      sectionId: string;
+      title: string;
+      priority: TopicPriority;
+      lecturerTag?: string;
+      sprintId?: string | null;
+      studyTip?: string;
+    }): Topic => {
+      const newTopic: Topic = {
+        id: `top_${Date.now()}`,
+        sectionId: input.sectionId,
+        title: input.title.trim(),
+        priority: input.priority,
+        lecturerTag: input.lecturerTag?.trim() || undefined,
+        sprintId: input.sprintId || null,
+        studyTip: input.studyTip?.trim() || undefined,
+        ownerId: activeMemberId,
+        sortOrder: 999,
+      };
+      setState((prev) => ({
+        ...prev,
+        topics: [...prev.topics, newTopic],
+      }));
+      void persistToCloud((client) => insertTopicRow(client, newTopic));
+      return newTopic;
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const updateTopic = useCallback(
+    (
+      topicId: string,
+      patch: Partial<
+        Pick<
+          Topic,
+          | "title"
+          | "sectionId"
+          | "priority"
+          | "lecturerTag"
+          | "studyTip"
+          | "sprintId"
+        >
+      >
+    ) => {
+      const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
+      if (!targetTopic) return;
+
+      // Personal topic owned by current user -> edit directly in topics table
+      if (targetTopic.ownerId === activeMemberId) {
+        setState((prev) => ({
+          ...prev,
+          topics: prev.topics.map((t) =>
+            t.id === topicId ? { ...t, ...patch } : t
+          ),
+        }));
+        void persistToCloud((client) => updateTopicRow(client, topicId, patch));
+        return;
+      }
+
+      // Shared base syllabus topic -> store personal overrides in profile
+      const { sprintId, sectionId, ...overrideFields } = patch;
+      if (sprintId !== undefined || sectionId !== undefined) {
+        const directPatch: Partial<Topic> = {};
+        if (sprintId !== undefined) directPatch.sprintId = sprintId;
+        if (sectionId !== undefined) directPatch.sectionId = sectionId;
+        setState((prev) => ({
+          ...prev,
+          topics: prev.topics.map((t) =>
+            t.id === topicId ? { ...t, ...directPatch } : t
+          ),
+        }));
+        void persistToCloud((client) =>
+          updateTopicRow(client, topicId, directPatch)
+        );
+      }
+
+      if (Object.keys(overrideFields).length > 0) {
+        const targetMember = stateRef.current.members.find(
+          (m) => m.id === activeMemberId
+        );
+        if (targetMember) {
+          const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
+          const nextOverrides = {
+            ...curr.topicOverrides,
+            [topicId]: {
+              ...(curr.topicOverrides[topicId] || {}),
+              ...overrideFields,
+            },
+          };
+          updateMemberProfile({
+            ...targetMember,
+            syllabusPrefs: { ...curr, topicOverrides: nextOverrides },
+          });
+        }
+      }
+    },
+    [activeMemberId, persistToCloud, updateMemberProfile]
+  );
+
+  const importTopicsToSection = useCallback(
+    (sectionId: string, rawText: string): number => {
+      const parsed = parseSyllabusImport(rawText);
+      if (parsed.length === 0) return 0;
+      const now = Date.now();
+      const newTopics: Topic[] = parsed.map((item, i) => ({
+        id: `top_${now}_${i}`,
+        sectionId,
+        title: item.title,
+        priority: item.priority,
+        lecturerTag: item.lecturerTag,
+        sprintId: null,
+        ownerId: activeMemberId,
+        sortOrder: 100 + i,
+      }));
+      setState((prev) => ({
+        ...prev,
+        topics: [...prev.topics, ...newTopics],
+      }));
+      void persistToCloud((client) => insertTopicRows(client, newTopics));
+      return newTopics.length;
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const assignTopicToSprint = useCallback(
+    (topicId: string, sprintId: string | null) => {
+      setState((prev) => ({
+        ...prev,
+        topics: prev.topics.map((t) =>
+          t.id === topicId ? { ...t, sprintId } : t
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateTopicSprintRow(client, topicId, sprintId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const deleteTopic = useCallback(
+    (topicId: string) => {
+      const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
+      if (!targetTopic) return;
+
+      if (targetTopic.ownerId === activeMemberId) {
+        setState((prev) => ({
+          ...prev,
+          topics: prev.topics.filter((t) => t.id !== topicId),
+          progress: prev.progress.filter((p) => p.topicId !== topicId),
+          topicResources: prev.topicResources.filter(
+            (tr) => tr.topicId !== topicId
+          ),
+        }));
+        void persistToCloud((client) => deleteTopicRow(client, topicId));
+        return;
+      }
+
+      const targetMember = stateRef.current.members.find(
+        (m) => m.id === activeMemberId
+      );
+      if (targetMember) {
+        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
+        if (!curr.hiddenTopicIds.includes(topicId)) {
+          updateMemberProfile({
+            ...targetMember,
+            syllabusPrefs: {
+              ...curr,
+              hiddenTopicIds: [...curr.hiddenTopicIds, topicId],
+            },
+          });
+        }
+      }
+    },
+    [activeMemberId, persistToCloud, updateMemberProfile]
+  );
+
+  const addSection = useCallback(
+    (subjectId: string, name: string): Section => {
+      const maxOrder = stateRef.current.sections
+        .filter((s) => s.subjectId === subjectId)
+        .reduce((max, s) => Math.max(max, s.sortOrder), 0);
+      const newSection: Section = {
+        id: `sec_${Date.now()}`,
+        subjectId,
+        name: name.trim(),
+        ownerId: activeMemberId,
+        sortOrder: maxOrder + 1,
+      };
+      setState((prev) => ({
+        ...prev,
+        sections: [...prev.sections, newSection],
+      }));
+      void persistToCloud((client) => insertSectionRow(client, newSection));
+      return newSection;
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const updateSection = useCallback(
+    (sectionId: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const targetSec = stateRef.current.sections.find(
+        (s) => s.id === sectionId
+      );
+      if (!targetSec) return;
+
+      if (targetSec.ownerId === activeMemberId) {
+        setState((prev) => ({
+          ...prev,
+          sections: prev.sections.map((s) =>
+            s.id === sectionId ? { ...s, name: trimmed } : s
+          ),
+        }));
+        void persistToCloud((client) =>
+          updateSectionRow(client, sectionId, trimmed)
+        );
+        return;
+      }
+
+      const targetMember = stateRef.current.members.find(
+        (m) => m.id === activeMemberId
+      );
+      if (targetMember) {
+        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
+        updateMemberProfile({
+          ...targetMember,
+          syllabusPrefs: {
+            ...curr,
+            sectionOverrides: {
+              ...curr.sectionOverrides,
+              [sectionId]: trimmed,
+            },
+          },
+        });
+      }
+    },
+    [activeMemberId, persistToCloud, updateMemberProfile]
+  );
+
+  const deleteSection = useCallback(
+    (sectionId: string) => {
+      const targetSec = stateRef.current.sections.find(
+        (s) => s.id === sectionId
+      );
+      if (!targetSec) return;
+
+      if (targetSec.ownerId === activeMemberId) {
+        const removedTopicIds = new Set(
+          stateRef.current.topics
+            .filter((t) => t.sectionId === sectionId)
+            .map((t) => t.id)
+        );
+        setState((prev) => ({
+          ...prev,
+          sections: prev.sections.filter((s) => s.id !== sectionId),
+          topics: prev.topics.filter((t) => t.sectionId !== sectionId),
+          progress: prev.progress.filter((p) => !removedTopicIds.has(p.topicId)),
+          topicResources: prev.topicResources.filter(
+            (tr) => !removedTopicIds.has(tr.topicId)
+          ),
+        }));
+        void persistToCloud((client) => deleteSectionRow(client, sectionId));
+        return;
+      }
+
+      const targetMember = stateRef.current.members.find(
+        (m) => m.id === activeMemberId
+      );
+      if (targetMember) {
+        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
+        if (!curr.hiddenSectionIds.includes(sectionId)) {
+          updateMemberProfile({
+            ...targetMember,
+            syllabusPrefs: {
+              ...curr,
+              hiddenSectionIds: [...curr.hiddenSectionIds, sectionId],
+            },
+          });
+        }
+      }
+    },
+    [activeMemberId, persistToCloud, updateMemberProfile]
+  );
+
+  const addResource = useCallback(
+    (input: {
+      title: string;
+      resourceType: ResourceType;
+      driveUrl: string;
+      subjectId: string | null;
+      examYear?: number | null;
+      sourceLabel: string;
+      track?: ResourceTrack;
+      referenceTier?: ReferenceTier;
+      topicLinks?: Array<{ topicId: string; pageHint: string }>;
+    }): Resource => {
+      const newRes: Resource = {
+        id: `res_${Date.now()}`,
+        title: input.title.trim(),
+        resourceType: input.resourceType,
+        driveUrl: input.driveUrl.trim(),
+        subjectId: input.subjectId,
+        examYear: input.examYear || null,
+        sourceLabel: input.sourceLabel.trim(),
+        track: input.track || "both",
+        referenceTier: input.referenceTier || "primary",
+        createdBy: activeMemberId,
+        createdAt: getTodayISO(),
+      };
+      const links = (input.topicLinks || []).map((link) => ({
+        topicId: link.topicId,
+        resourceId: newRes.id,
+        pageHint: link.pageHint.trim(),
+      }));
+      setState((prev) => ({
+        ...prev,
+        resources: [newRes, ...prev.resources],
+        topicResources: [...prev.topicResources, ...links],
+      }));
+      void persistToCloud(async (client, userId) => {
+        await insertResourceRow(client, newRes, userId);
+        if (links.length > 0) {
+          await Promise.all(
+            links.map((l) => upsertTopicResourceRow(client, l))
+          );
+        }
+      });
+      return newRes;
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const linkResourceToTopic = useCallback(
+    (topicId: string, resourceId: string, pageHint: string) => {
+      setState((prev) => {
+        const exists = prev.topicResources.some(
+          (tr) => tr.topicId === topicId && tr.resourceId === resourceId
+        );
+        if (exists) {
+          return {
+            ...prev,
+            topicResources: prev.topicResources.map((tr) =>
+              tr.topicId === topicId && tr.resourceId === resourceId
+                ? { ...tr, pageHint }
+                : tr
+            ),
+          };
+        }
+        return {
+          ...prev,
+          topicResources: [
+            ...prev.topicResources,
+            { topicId, resourceId, pageHint },
+          ],
+        };
+      });
+      void persistToCloud((client) =>
+        upsertTopicResourceRow(client, { topicId, resourceId, pageHint })
+      );
+    },
+    [persistToCloud]
+  );
+
+  const unlinkResourceFromTopic = useCallback(
+    (topicId: string, resourceId: string) => {
+      setState((prev) => ({
+        ...prev,
+        topicResources: prev.topicResources.filter(
+          (tr) => !(tr.topicId === topicId && tr.resourceId === resourceId)
+        ),
+      }));
+      void persistToCloud((client) =>
+        deleteTopicResourceRow(client, topicId, resourceId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const updateResource = useCallback(
+    (resource: Resource) => {
+      setState((prev) => ({
+        ...prev,
+        resources: prev.resources.map((r) =>
+          r.id === resource.id ? resource : r
+        ),
+      }));
+      void persistToCloud((client) => updateResourceRow(client, resource));
+    },
+    [persistToCloud]
+  );
+
+  const deleteResource = useCallback(
+    (resourceId: string) => {
+      setState((prev) => ({
+        ...prev,
+        resources: prev.resources.filter((r) => r.id !== resourceId),
+        topicResources: prev.topicResources.filter(
+          (tr) => tr.resourceId !== resourceId
+        ),
+      }));
+      void persistToCloud((client) => deleteResourceRow(client, resourceId));
+    },
+    [persistToCloud]
+  );
+
+  const addPhase = useCallback(
+    (input: Omit<StudyPhase, "id" | "sortOrder">): StudyPhase => {
+      const maxOrder = stateRef.current.phases.reduce(
+        (max, p) => Math.max(max, p.sortOrder),
+        0
+      );
+      const newPhase: StudyPhase = {
+        ...input,
+        id: `ph_${Date.now()}`,
+        track: input.track || activeTrack,
+        sortOrder: maxOrder + 1,
+      };
+      setState((prev) => ({ ...prev, phases: [...prev.phases, newPhase] }));
+      void persistToCloud((client) => upsertPhaseRow(client, newPhase));
+      return newPhase;
+    },
+    [activeTrack, persistToCloud]
+  );
+
+  const updatePhase = useCallback(
+    (phase: StudyPhase) => {
+      setState((prev) => ({
+        ...prev,
+        phases: prev.phases.map((p) => (p.id === phase.id ? phase : p)),
+      }));
+      void persistToCloud((client) => upsertPhaseRow(client, phase));
+    },
+    [persistToCloud]
+  );
+
+  const deletePhase = useCallback(
+    (phaseId: string) => {
+      const removedSprintIds = new Set(
+        stateRef.current.sprints
+          .filter((s) => s.phaseId === phaseId)
+          .map((s) => s.id)
+      );
+      setState((prev) => ({
+        ...prev,
+        phases: prev.phases.filter((p) => p.id !== phaseId),
+        sprints: prev.sprints.filter((s) => s.phaseId !== phaseId),
+        sessions: prev.sessions.filter(
+          (ses) => !removedSprintIds.has(ses.sprintId)
+        ),
+        topics: prev.topics.map((t) =>
+          t.sprintId && removedSprintIds.has(t.sprintId)
+            ? { ...t, sprintId: null }
+            : t
+        ),
+      }));
+      void persistToCloud((client) => deletePhaseRow(client, phaseId));
+    },
+    [persistToCloud]
+  );
+
+  const addSprint = useCallback(
+    (input: Omit<WeeklySprint, "id">): WeeklySprint => {
+      const sprint: WeeklySprint = {
+        ...input,
+        id: `sp_${Date.now()}`,
+        track: input.track || activeTrack,
+      };
+      setState((prev) => ({ ...prev, sprints: [...prev.sprints, sprint] }));
+      void persistToCloud((client) => insertSprintRow(client, sprint));
+      return sprint;
+    },
+    [activeTrack, persistToCloud]
+  );
+
+  const updateSprint = useCallback(
+    (sprint: WeeklySprint) => {
+      setState((prev) => ({
+        ...prev,
+        sprints: prev.sprints.map((s) => (s.id === sprint.id ? sprint : s)),
+      }));
+      void persistToCloud((client) => updateSprintRow(client, sprint));
+    },
+    [persistToCloud]
+  );
+
+  const deleteSprint = useCallback(
+    (sprintId: string) => {
+      setState((prev) => ({
+        ...prev,
+        sprints: prev.sprints.filter((s) => s.id !== sprintId),
+        sessions: prev.sessions.filter((ses) => ses.sprintId !== sprintId),
+        topics: prev.topics.map((t) =>
+          t.sprintId === sprintId ? { ...t, sprintId: null } : t
+        ),
+      }));
+      void persistToCloud((client) => deleteSprintRow(client, sprintId));
+    },
+    [persistToCloud]
+  );
+
+  const upsertSession = useCallback(
+    (session: Omit<GroupSession, "id"> & { id?: string }) => {
+      const resolved: GroupSession = session.id
+        ? ({
+            ...stateRef.current.sessions.find((s) => s.id === session.id),
+            ...session,
+          } as GroupSession)
+        : {
+            ...session,
+            id: `ses_${Date.now()}`,
+            track: session.track || activeTrack,
+          };
+
+      setState((prev) => {
+        if (session.id) {
+          return {
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === session.id ? resolved : s
+            ),
+          };
+        }
+        return { ...prev, sessions: [...prev.sessions, resolved] };
+      });
+      void persistToCloud((client, userId) =>
+        upsertSessionRow(client, resolved, userId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const deleteSession = useCallback(
+    (sessionId: string) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.filter((s) => s.id !== sessionId),
+      }));
+      void persistToCloud((client) => deleteSessionRow(client, sessionId));
+    },
+    [persistToCloud]
+  );
+
+  const addExamPaper = useCallback(
+    (
+      input: Omit<ExamPaper, "id" | "createdBy" | "createdAt">
+    ): ExamPaper => {
+      const newPaper: ExamPaper = {
+        ...input,
+        id: `ep_${Date.now()}`,
+        track: input.track || activeTrack,
+        createdBy: activeMemberId,
+        createdAt: getTodayISO(),
+      };
+      setState((prev) => ({
+        ...prev,
+        examPapers: [newPaper, ...prev.examPapers],
+      }));
+      void persistToCloud((client, userId) =>
+        upsertExamPaperRow(client, newPaper, userId)
+      );
+      return newPaper;
+    },
+    [activeMemberId, activeTrack, persistToCloud]
+  );
+
+  const importExamPapers = useCallback(
+    (rawText: string): number => {
+      const parsed = parseExamImport(rawText);
+      if (parsed.length === 0) return 0;
+      const now = Date.now();
+      const today = getTodayISO();
+      const newPapers: ExamPaper[] = parsed.map((item, i) => ({
+        id: `ep_${now}_${i}`,
+        title: item.title,
+        subjectId: item.subjectId,
+        year: item.year,
+        fileUrl: item.fileUrl,
+        reviewDate: item.reviewDate,
+        reviewTime: null,
+        status: "upcoming",
+        examScope: item.examScope,
+        topicId: null,
+        topicLabel: item.topicLabel,
+        notes: "",
+        track: activeTrack,
+        createdBy: activeMemberId,
+        createdAt: today,
+      }));
+      setState((prev) => ({
+        ...prev,
+        examPapers: [...newPapers, ...prev.examPapers],
+      }));
+      void persistToCloud((client, userId) =>
+        insertExamPaperRows(client, newPapers, userId)
+      );
+      return newPapers.length;
+    },
+    [activeMemberId, activeTrack, persistToCloud]
+  );
+
+  const updateExamPaper = useCallback(
+    (paper: ExamPaper) => {
+      setState((prev) => ({
+        ...prev,
+        examPapers: prev.examPapers.map((p) =>
+          p.id === paper.id ? paper : p
+        ),
+      }));
+      void persistToCloud((client, userId) =>
+        upsertExamPaperRow(client, paper, userId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const deleteExamPaper = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        examPapers: prev.examPapers.filter((p) => p.id !== id),
+      }));
+      void persistToCloud((client) => deleteExamPaperRow(client, id));
+    },
+    [persistToCloud]
+  );
+
+  const addTimelineEvent = useCallback(
+    (input: Omit<TimelineEvent, "id">): TimelineEvent => {
+      const newEvent: TimelineEvent = {
+        ...input,
+        id: `te_${Date.now()}`,
+        track: input.track || activeTrack,
+        createdBy: input.createdBy ?? activeMemberId,
+      };
+      setState((prev) => ({
+        ...prev,
+        timelineEvents: [...prev.timelineEvents, newEvent],
+      }));
+      void persistToCloud((client, userId) =>
+        upsertTimelineEventRow(client, newEvent, userId)
+      );
+      return newEvent;
+    },
+    [activeMemberId, activeTrack, persistToCloud]
+  );
+
+  const updateTimelineEvent = useCallback(
+    (event: TimelineEvent) => {
+      setState((prev) => ({
+        ...prev,
+        timelineEvents: prev.timelineEvents.map((e) =>
+          e.id === event.id ? event : e
+        ),
+      }));
+      void persistToCloud((client, userId) =>
+        upsertTimelineEventRow(client, event, userId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const deleteTimelineEvent = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        timelineEvents: prev.timelineEvents.filter((e) => e.id !== id),
+      }));
+      void persistToCloud((client) => deleteTimelineEventRow(client, id));
+    },
+    [persistToCloud]
+  );
+
+  const addClinicQuestion = useCallback(
+    (input: {
+      topicId: string | null;
+      subjectId: string | null;
+      question: string;
+      targetLecturer: string;
+    }) => {
+      const newQ: ClinicQuestion = {
+        id: `cq_${Date.now()}`,
+        topicId: input.topicId,
+        subjectId: input.subjectId,
+        question: input.question.trim(),
+        targetLecturer: input.targetLecturer.trim(),
+        status: "pending",
+        answer: "",
+        askedBy: activeMemberId,
+        createdAt: getTodayISO(),
+        resolvedAt: null,
+      };
+      setState((prev) => ({
+        ...prev,
+        clinicQuestions: [newQ, ...prev.clinicQuestions],
+      }));
+      void persistToCloud((client, userId) =>
+        insertClinicQuestionRow(client, newQ, userId)
+      );
+    },
+    [activeMemberId, persistToCloud]
+  );
+
+  const resolveClinicQuestion = useCallback(
+    (id: string, answer: string) => {
+      const resolvedAt = getTodayISO();
+      const trimmed = answer.trim();
+      setState((prev) => ({
+        ...prev,
+        clinicQuestions: prev.clinicQuestions.map((q) =>
+          q.id === id
+            ? {
+                ...q,
+                status: "resolved",
+                answer: trimmed,
+                resolvedAt,
+              }
+            : q
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateClinicQuestionRow(client, id, {
+          status: "resolved",
+          answer: trimmed,
+          resolvedAt,
+        })
+      );
+    },
+    [persistToCloud]
+  );
+
+  const reopenClinicQuestion = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        clinicQuestions: prev.clinicQuestions.map((q) =>
+          q.id === id ? { ...q, status: "pending", resolvedAt: null } : q
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateClinicQuestionRow(client, id, {
+          status: "pending",
+          resolvedAt: null,
+        })
+      );
+    },
+    [persistToCloud]
+  );
+
+  const deleteClinicQuestion = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        clinicQuestions: prev.clinicQuestions.filter((q) => q.id !== id),
+      }));
+      void persistToCloud((client) => deleteClinicQuestionRow(client, id));
+    },
+    [persistToCloud]
+  );
+
+  const getStudyNote = useCallback(
+    (topicId: string, track?: StudyTrack): StudyNote | undefined => {
+      const targetTrack = track ?? activeTrack;
+      return state.studyNotes.find(
+        (n) => n.topicId === topicId && n.track === targetTrack
+      );
+    },
+    [state.studyNotes, activeTrack]
+  );
+
+  const upsertStudyNote = useCallback(
+    (note: StudyNote) => {
+      setState((prev) => {
+        const exists = prev.studyNotes.some(
+          (n) => n.topicId === note.topicId && n.track === note.track
+        );
+        if (exists) {
+          return {
+            ...prev,
+            studyNotes: prev.studyNotes.map((n) =>
+              n.topicId === note.topicId && n.track === note.track ? note : n
+            ),
+          };
+        }
+        return { ...prev, studyNotes: [note, ...prev.studyNotes] };
+      });
+      void persistToCloud((client, userId) =>
+        upsertStudyNoteRow(client, note, userId)
+      );
+    },
+    [persistToCloud]
+  );
+
+  const createInitialStudyNote = useCallback(
+    (topicId: string, track?: StudyTrack): StudyNote => {
+      const targetTrack = track ?? activeTrack;
+      const existing = stateRef.current.studyNotes.find(
+        (n) => n.topicId === topicId && n.track === targetTrack
+      );
+      if (existing) return existing;
+
+      const now = new Date().toISOString();
+      const newNote: StudyNote = {
+        id: `sn_${targetTrack}_${topicId}`,
+        topicId,
+        track: targetTrack,
+        assigneeId: null,
+        sections: DEFAULT_MEDICAL_NOTE_SECTIONS.map((s) => ({
+          id: s.id,
+          title: s.title,
+          contentHtml: "",
+          updatedBy: activeMemberId,
+          updatedAt: now,
+          revisions: [],
+        })),
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      };
+      upsertStudyNote(newNote);
+      return newNote;
+    },
+    [activeTrack, activeMemberId, upsertStudyNote]
+  );
+
+  const updateStudyNoteSection = useCallback(
+    (
+      topicId: string,
+      sectionId: string,
+      contentHtml: string,
+      summary?: string,
+      title?: string
+    ) => {
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+
+      const now = new Date().toISOString();
+      const nextSections: NoteSection[] = base.sections.map((sec) => {
+        if (sec.id !== sectionId) return sec;
+        const contentChanged = sec.contentHtml !== contentHtml;
+        const nextRevisions: NoteSectionRevision[] = contentChanged
+          ? [
+              {
+                id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                memberId: activeMemberId,
+                memberName:
+                  activeMember?.shortName ||
+                  activeMember?.fullName ||
+                  "Thành viên",
+                memberColor: activeMember?.avatarColor || "#0f766e",
+                editedAt: now,
+                summary: summary?.trim() || "Cập nhật nội dung",
+                previousHtml: sec.contentHtml,
+              },
+              ...(sec.revisions || []),
+            ].slice(0, 25)
+          : sec.revisions || [];
+
+        return {
+          ...sec,
+          title: title !== undefined ? title : sec.title,
+          contentHtml,
+          updatedBy: activeMemberId,
+          updatedAt: now,
+          revisions: nextRevisions,
+        };
+      });
+
+      upsertStudyNote({
+        ...base,
+        sections: nextSections,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [
+      activeTrack,
+      activeMemberId,
+      activeMember,
+      createInitialStudyNote,
+      upsertStudyNote,
+    ]
+  );
+
+  const addStudyNoteSection = useCallback(
+    (topicId: string, title: string) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+      const now = new Date().toISOString();
+      const newSec: NoteSection = {
+        id: `sec_${Date.now()}`,
+        title: trimmed,
+        contentHtml: "",
+        updatedBy: activeMemberId,
+        updatedAt: now,
+        revisions: [],
+      };
+      upsertStudyNote({
+        ...base,
+        sections: [...base.sections, newSec],
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  const deleteStudyNoteSection = useCallback(
+    (topicId: string, sectionId: string) => {
+      const base = stateRef.current.studyNotes.find(
+        (n) => n.topicId === topicId && n.track === activeTrack
+      );
+      if (!base) return;
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        sections: base.sections.filter((s) => s.id !== sectionId),
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, upsertStudyNote]
+  );
+
+  const reorderStudyNoteSection = useCallback(
+    (topicId: string, sectionId: string, direction: "up" | "down") => {
+      const base = stateRef.current.studyNotes.find(
+        (n) => n.topicId === topicId && n.track === activeTrack
+      );
+      if (!base) return;
+      const idx = base.sections.findIndex((s) => s.id === sectionId);
+      if (idx < 0) return;
+      const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= base.sections.length) return;
+      const nextSections = [...base.sections];
+      const [moved] = nextSections.splice(idx, 1);
+      nextSections.splice(targetIdx, 0, moved);
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        sections: nextSections,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, upsertStudyNote]
+  );
+
+  const replaceStudyNoteSections = useCallback(
+    (topicId: string, sections: NoteSection[]) => {
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        sections,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  const setStudyNoteAssignee = useCallback(
+    (topicId: string, assigneeId: string | null) => {
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        assigneeId,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  const removeMember = useCallback(
+    async (memberId: string): Promise<{ error: string | null }> => {
+      if (memberId === activeMemberId) {
+        return { error: "Không thể tự xóa tài khoản đang đăng nhập." };
+      }
+      const target = stateRef.current.members.find((m) => m.id === memberId);
+      if (!target) {
+        return { error: "Không tìm thấy thành viên." };
+      }
+      if (target.role === "super_admin") {
+        const superCount = stateRef.current.members.filter(
+          (m) => m.role === "super_admin"
+        ).length;
+        if (superCount <= 1) {
+          return { error: "Không thể xóa Quản trị tối cao duy nhất của nhóm." };
+        }
+      }
+      const adminCount = stateRef.current.members.filter(
+        (m) => m.role === "super_admin" || m.role === "track_admin"
+      ).length;
+      if (
+        (target.role === "super_admin" || target.role === "track_admin") &&
+        adminCount <= 1
+      ) {
+        return { error: "Nhóm phải có ít nhất 1 Quản trị viên (Admin)." };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.filter((m) => m.id !== memberId),
+        progress: prev.progress.filter((p) => p.userId !== memberId),
+      }));
+
+      if (isCloudActive) {
+        const client = getSupabaseClient();
+        if (!client) {
+          return { error: "Không tìm thấy Supabase client." };
+        }
+        try {
+          await deleteProfileRow(client, memberId);
+        } catch (err) {
+          await refreshCloudState();
+          return {
+            error:
+              err instanceof Error ? err.message : "Không thể xóa thành viên.",
+          };
+        }
+      }
+      return { error: null };
+    },
+    [activeMemberId, isCloudActive, refreshCloudState]
+  );
+
+  const createMemberAccount = useCallback(
+    async (input: {
+      email: string;
+      password: string;
+      fullName: string;
+      shortName: string;
+      role: MemberRole;
+      track: StudyTrack;
+      avatarColor: string;
+    }): Promise<{ error: string | null }> => {
+      if (isCloudActive) {
+        const client = getSupabaseClient();
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+        const supabaseAnonKey =
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+        if (!client || !supabaseUrl || !supabaseAnonKey) {
+          return { error: "Chưa cấu hình đầy đủ Supabase." };
+        }
+        const res = await createInvitedMemberAccount(
+          client,
+          supabaseUrl,
+          supabaseAnonKey,
+          input
+        );
+        if (!res.error) {
+          await refreshCloudState();
+        }
+        return res;
+      }
+
+      const newMember: MemberProfile = {
+        id: `m_${Date.now()}`,
+        fullName: input.fullName.trim(),
+        shortName: input.shortName.trim(),
+        avatarColor: input.avatarColor,
+        role: input.role,
+        track: input.track,
+        targetSpecialty: "",
+      };
+      setState((prev) => ({
+        ...prev,
+        members: [...prev.members, newMember],
+      }));
+      return { error: null };
+    },
+    [isCloudActive, refreshCloudState]
+  );
+
+  const updateSettings = useCallback(
+    (settings: WorkspaceSettings) => {
+      setState((prev) => ({ ...prev, settings }));
+      void persistToCloud((client) => upsertSettingsRow(client, settings));
+    },
+    [persistToCloud]
+  );
+
+  const exportJsonBackup = useCallback(() => {
+    return JSON.stringify(state, null, 2);
+  }, [state]);
+
+  const importJsonBackup = useCallback((jsonStr: string): boolean => {
+    try {
+      const parsed = JSON.parse(jsonStr) as AppState;
+      if (!parsed?.members || !parsed?.subjects || !parsed?.topics) {
+        return false;
+      }
+      setState({
+        ...createSeedState(),
+        ...parsed,
+        examPapers: parsed.examPapers || [],
+        timelineEvents: parsed.timelineEvents || [],
+        studyNotes: parsed.studyNotes || [],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const resetDemoData = useCallback(() => {
+    if (isCloudActive) return;
+    const fresh = createSeedState();
+    setState(fresh);
+  }, [isCloudActive]);
+
+  const value: StoreContextValue = {
+    state,
+    isHydrated,
+    isSupabaseReady,
+    localPreviewMode,
+    enterLocalPreview,
+    exitLocalPreview,
+    authUser,
+    authLoading,
+    profileMissing,
+    syncStatus,
+    syncError,
+    isCloudEmpty,
+    activeMemberId,
+    activeMember,
+    setActiveMemberId,
+    activeTrack,
+    setActiveTrack,
+    isSuperAdmin,
+    isTrackAdmin,
+    canManageTrackMembers,
+    trackMembers,
+    mySubjects,
+    mySections,
+    myTopics,
+    visibleExamPapers,
+    visibleTimelineEvents,
+    visiblePhases,
+    visibleSprints,
+    visibleSessions,
+    visibleResources,
+    trackStudyNotes,
+    updateMySyllabusSubjects,
+    resetMySyllabusCustomizations,
+    updateMemberSyncPrefs,
+    darkMode,
+    toggleDarkMode,
+    commandOpen,
+    setCommandOpen,
+    previewResource,
+    setPreviewResource,
+    signIn,
+    signOut,
+    changePassword,
+    syncSeedToCloud,
+    refreshCloudState,
+    addLocalMember,
+    getProgress,
+    updateTopicStatus,
+    markTopicReviewed,
+    updatePersonalNote,
+    addTopic,
+    updateTopic,
+    importTopicsToSection,
+    assignTopicToSprint,
+    deleteTopic,
+    addSection,
+    updateSection,
+    deleteSection,
+    addResource,
+    linkResourceToTopic,
+    unlinkResourceFromTopic,
+    updateResource,
+    deleteResource,
+    addPhase,
+    updatePhase,
+    deletePhase,
+    addSprint,
+    updateSprint,
+    deleteSprint,
+    upsertSession,
+    deleteSession,
+    addExamPaper,
+    importExamPapers,
+    updateExamPaper,
+    deleteExamPaper,
+    addTimelineEvent,
+    updateTimelineEvent,
+    deleteTimelineEvent,
+    addClinicQuestion,
+    resolveClinicQuestion,
+    reopenClinicQuestion,
+    deleteClinicQuestion,
+    getStudyNote,
+    upsertStudyNote,
+    createInitialStudyNote,
+    updateStudyNoteSection,
+    addStudyNoteSection,
+    deleteStudyNoteSection,
+    reorderStudyNoteSection,
+    replaceStudyNoteSections,
+    setStudyNoteAssignee,
+    updateMemberProfile,
+    removeMember,
+    createMemberAccount,
+    updateSettings,
+    exportJsonBackup,
+    importJsonBackup,
+    resetDemoData,
+  };
+
+  return (
+    <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+  );
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext);
+  if (!ctx) {
+    throw new Error("useStore must be used inside StoreProvider");
+  }
+  return ctx;
+}

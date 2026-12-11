@@ -1,0 +1,1880 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Underline from "@tiptap/extension-underline";
+import TextStyle from "@tiptap/extension-text-style";
+import Color from "@tiptap/extension-color";
+import Highlight from "@tiptap/extension-highlight";
+import Link from "@tiptap/extension-link";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import Table from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableHeader from "@tiptap/extension-table-header";
+import TableCell from "@tiptap/extension-table-cell";
+import Placeholder from "@tiptap/extension-placeholder";
+import katex from "katex";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  CheckSquare,
+  ChevronDown,
+  Code,
+  Columns2,
+  Columns3,
+  Copy,
+  GripVertical,
+  Heading2,
+  Heading3,
+  Highlighter,
+  ImagePlus,
+  Italic,
+  Link2,
+  List,
+  ListCollapse,
+  ListOrdered,
+  Loader2,
+  Palette,
+  Plus,
+  Redo2,
+  Sigma,
+  Strikethrough,
+  Table2,
+  Trash2,
+  Underline as UnderlineIcon,
+  Undo2,
+  Unlink,
+  Upload,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getSupabaseClient } from "@/lib/supabase";
+import {
+  HIGHLIGHT_PALETTE,
+  markdownToHtml,
+  mirrorAndUploadImagesInHtml,
+  sanitizePastedHtml,
+} from "@/lib/noteImporter";
+import {
+  CalloutExtension,
+  ColumnGroupExtension,
+  ColumnItemExtension,
+  MathBlockExtension,
+  MathInlineExtension,
+  NotionImageExtension,
+  ToggleBlockExtension,
+  ToggleContentExtension,
+  ToggleSummaryExtension,
+  resolveNoteImageUpload,
+} from "@/components/editorExtensions";
+import {
+  SlashCommandMenu,
+  filterSlashCommands,
+  type SlashCommandHelpers,
+  type SlashCommandItem,
+} from "@/components/SlashCommandMenu";
+import { Tooltip } from "@/components/Tooltip";
+import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
+
+export { RICH_NOTE_PROSE_CLASS };
+
+const CLINICAL_TEXT_COLORS = [
+  { label: "Mặc định", value: "" },
+  { label: "Đỏ lâm sàng", value: "#DC2626" },
+  { label: "Xanh dương", value: "#2563EB" },
+  { label: "Xanh lá", value: "#16A34A" },
+  { label: "Xanh ngọc", value: "#0D9488" },
+  { label: "Tím", value: "#7C3AED" },
+  { label: "Cam", value: "#D97706" },
+  { label: "Hồng", value: "#DB2777" },
+  { label: "Xám", value: "#64748B" },
+];
+
+const QUICK_MATH_SNIPPETS = [
+  { label: "≥", tex: "\\ge " },
+  { label: "≤", tex: "\\le " },
+  { label: "→", tex: "\\rightarrow " },
+  { label: "±", tex: "\\pm " },
+  { label: "Phân số", tex: "\\frac{a}{b}" },
+  { label: "eGFR", tex: "\\text{mL/phút/1,73 m}^2" },
+];
+
+interface NotionSectionEditorProps {
+  initialHtml: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+}
+
+export function NotionSectionEditor({
+  initialHtml,
+  onChange,
+  placeholder = "Gõ / để chèn nhanh khối, hoặc dán từ Notion / Google Docs / ảnh...",
+}: NotionSectionEditorProps) {
+  const [colorMenuOpen, setColorMenuOpen] = useState(false);
+  const [highlightMenuOpen, setHighlightMenuOpen] = useState(false);
+  const [calloutMenuOpen, setCalloutMenuOpen] = useState(false);
+  const [imageMenuOpen, setImageMenuOpen] = useState(false);
+  const [mathMenuOpen, setMathMenuOpen] = useState(false);
+  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState("");
+  const [mathMode, setMathMode] = useState<"inline" | "block">("inline");
+  const [mathLatexInput, setMathLatexInput] = useState("");
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [mirroringNotice, setMirroringNotice] = useState<string | null>(null);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+
+  // Slash Command Menu state
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashQuery, setSlashQuery] = useState("");
+  const [slashPos, setSlashPos] = useState<{
+    top: number;
+    left: number;
+    caretTop?: number;
+  }>({ top: 120, left: 40 });
+  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const slashRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const slashOpenRef = useRef(false);
+  slashOpenRef.current = slashOpen;
+
+  // Floating Selection Toolbar state
+  const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [bubblePos, setBubblePos] = useState({ top: 0, left: 0 });
+  const [bubbleTurnOpen, setBubbleTurnOpen] = useState(false);
+  const [bubbleColorOpen, setBubbleColorOpen] = useState(false);
+  const [bubbleHighlightOpen, setBubbleHighlightOpen] = useState(false);
+  const [bubbleLinkOpen, setBubbleLinkOpen] = useState(false);
+  const [bubbleLinkUrl, setBubbleLinkUrl] = useState("");
+
+  // Block Action Handle (+ and ⋮⋮) state
+  const [blockHandle, setBlockHandle] = useState<{
+    top: number;
+    blockPos: number;
+    blockIndex: number;
+  } | null>(null);
+  const [blockMenuOpen, setBlockMenuOpen] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const editorContainerRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const lastBlockHandleRef = useRef<{
+    blockIndex: number;
+    blockPos: number;
+    top: number;
+  } | null>(null);
+  const mouseRafRef = useRef<number | null>(null);
+  const bubbleOpenRef = useRef(false);
+  bubbleOpenRef.current = bubbleOpen;
+  const lastBubblePosRef = useRef({ top: 0, left: 0 });
+  const lastSlashPosRef = useRef<{ top: number; left: number; caretTop?: number }>({
+    top: 120,
+    left: 40,
+  });
+
+  const closeAllMenus = useCallback(() => {
+    setColorMenuOpen(false);
+    setHighlightMenuOpen(false);
+    setCalloutMenuOpen(false);
+    setImageMenuOpen(false);
+    setMathMenuOpen(false);
+    setLinkMenuOpen(false);
+    setBlockMenuOpen(false);
+  }, []);
+
+  const slashHelpers: SlashCommandHelpers = useMemo(
+    () => ({
+      openImagePicker: () => {
+        closeAllMenus();
+        setImageMenuOpen(true);
+      },
+      openMathModal: (mode) => {
+        closeAllMenus();
+        setMathMode(mode);
+        setMathMenuOpen(true);
+      },
+    }),
+    [closeAllMenus]
+  );
+
+  const filteredSlashItems = useMemo(
+    () => filterSlashCommands(slashQuery),
+    [slashQuery]
+  );
+  const filteredSlashItemsRef = useRef<SlashCommandItem[]>(filteredSlashItems);
+  filteredSlashItemsRef.current = filteredSlashItems;
+  const slashSelectedIndexRef = useRef(slashSelectedIndex);
+  slashSelectedIndexRef.current = slashSelectedIndex;
+
+  const executeSlashItem = useCallback(
+    (item: SlashCommandItem) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+      const range = slashRangeRef.current;
+      if (range) {
+        ed.chain().focus().deleteRange(range).run();
+      }
+      item.run(ed, slashHelpers);
+      setSlashOpen(false);
+      setSlashQuery("");
+      slashRangeRef.current = null;
+    },
+    [slashHelpers]
+  );
+
+  const updateSlashAndBubble = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { state, view } = ed;
+    const { selection } = state;
+    const { from, to, empty, $from } = selection;
+
+    // 1. Slash trigger check
+    if (empty && $from.parent.isTextblock) {
+      const textBefore = $from.parent.textBetween(
+        0,
+        $from.parentOffset,
+        undefined,
+        "\ufffc"
+      );
+      const match = textBefore.match(/(?:^|\s)\/([^\s/]*)$/);
+      if (match) {
+        const query = match[1] ?? "";
+        const slashLen = 1 + query.length;
+        slashRangeRef.current = { from: from - slashLen, to: from };
+        const coords = view.coordsAtPos(from);
+        const nextSlash = {
+          top: coords.bottom + 8,
+          left: coords.left,
+          caretTop: coords.top,
+        };
+        if (
+          Math.abs(nextSlash.top - lastSlashPosRef.current.top) >= 2 ||
+          Math.abs(nextSlash.left - lastSlashPosRef.current.left) >= 2
+        ) {
+          lastSlashPosRef.current = nextSlash;
+          setSlashPos(nextSlash);
+        }
+        setSlashQuery((prev) => {
+          if (prev !== query) setSlashSelectedIndex(0);
+          return query;
+        });
+        setSlashOpen(true);
+      } else if (slashOpenRef.current) {
+        setSlashOpen(false);
+        slashRangeRef.current = null;
+      }
+    } else if (slashOpenRef.current) {
+      setSlashOpen(false);
+      slashRangeRef.current = null;
+    }
+
+    // 2. Floating selection toolbar check
+    if (
+      !empty &&
+      !ed.isActive("image") &&
+      !ed.isActive("mathInline") &&
+      !ed.isActive("mathBlock")
+    ) {
+      try {
+        const start = view.coordsAtPos(from);
+        const end = view.coordsAtPos(to);
+        const midX = (start.left + end.left) / 2;
+        const topY = Math.min(start.top, end.top);
+        const clampedLeft = Math.min(
+          window.innerWidth - 370,
+          Math.max(12, midX - 180)
+        );
+        const clampedTop = Math.max(8, topY - 48);
+        if (
+          Math.abs(clampedTop - lastBubblePosRef.current.top) >= 2 ||
+          Math.abs(clampedLeft - lastBubblePosRef.current.left) >= 2
+        ) {
+          lastBubblePosRef.current = { top: clampedTop, left: clampedLeft };
+          setBubblePos({ top: clampedTop, left: clampedLeft });
+        }
+        if (!bubbleOpenRef.current) setBubbleOpen(true);
+      } catch {
+        if (bubbleOpenRef.current) setBubbleOpen(false);
+      }
+    } else if (bubbleOpenRef.current) {
+      setBubbleOpen(false);
+      setBubbleTurnOpen(false);
+      setBubbleColorOpen(false);
+      setBubbleHighlightOpen(false);
+      setBubbleLinkOpen(false);
+    }
+  }, []);
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3, 4] },
+      }),
+      Underline,
+      TextStyle,
+      Color,
+      Highlight.configure({ multicolor: true }),
+      Link.configure({
+        openOnClick: false,
+        autolink: true,
+        HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" },
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      NotionImageExtension.configure({ inline: false, allowBase64: true }),
+      Table.configure({ resizable: false }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Placeholder.configure({ placeholder }),
+      CalloutExtension,
+      ColumnItemExtension,
+      ColumnGroupExtension,
+      ToggleSummaryExtension,
+      ToggleContentExtension,
+      ToggleBlockExtension,
+      MathInlineExtension,
+      MathBlockExtension,
+    ],
+    content: initialHtml || "",
+    onUpdate: ({ editor: ed }) => {
+      onChange(ed.getHTML());
+      updateSlashAndBubble();
+    },
+    onSelectionUpdate: () => {
+      updateSlashAndBubble();
+    },
+    editorProps: {
+      attributes: {
+        class: cn(
+          "min-h-[180px] pr-3.5 py-3 focus:outline-none",
+          RICH_NOTE_PROSE_CLASS
+        ),
+      },
+      handleKeyDown: (_view, event) => {
+        if (!slashOpenRef.current) return false;
+        const items = filteredSlashItemsRef.current;
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setSlashOpen(false);
+          slashRangeRef.current = null;
+          return true;
+        }
+        if (items.length === 0) return false;
+
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setSlashSelectedIndex((i) => (i + 1) % items.length);
+          return true;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setSlashSelectedIndex((i) => (i - 1 + items.length) % items.length);
+          return true;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          const chosen = items[slashSelectedIndexRef.current] || items[0];
+          if (chosen) executeSlashItem(chosen);
+          return true;
+        }
+        return false;
+      },
+      handlePaste: (_view, event) => {
+        const html = event.clipboardData?.getData("text/html") || "";
+        const plain = event.clipboardData?.getData("text/plain") || "";
+        const files = event.clipboardData?.files;
+        const ed = editorRef.current;
+
+        // 1. Direct image paste (no HTML wrapper)
+        if (files && files.length > 0 && !html.trim()) {
+          const imgFiles = Array.from(files).filter((f) =>
+            f.type.startsWith("image/")
+          );
+          if (imgFiles.length > 0) {
+            event.preventDefault();
+            setUploadingImg(true);
+            Promise.all(imgFiles.map((f) => resolveNoteImageUpload(f)))
+              .then((urls) => {
+                if (!ed) return;
+                for (const url of urls) {
+                  if (url) ed.chain().focus().setImage({ src: url }).run();
+                }
+              })
+              .finally(() => setUploadingImg(false));
+            return true;
+          }
+        }
+
+        // 2. Rich HTML paste from Notion / Google Docs
+        if (html.trim() && ed) {
+          event.preventDefault();
+          const cleaned = sanitizePastedHtml(html);
+          ed.chain().focus().insertContent(cleaned).run();
+
+          if (/<img\b/i.test(cleaned)) {
+            setMirroringNotice("Đang đồng bộ ảnh từ Notion lên Cloud...");
+            mirrorAndUploadImagesInHtml(cleaned, getSupabaseClient())
+              .then((res) => {
+                if (res.replacements.length > 0 && editorRef.current) {
+                  const repMap = new Map(
+                    res.replacements.map((r) => [r.oldSrc, r.newSrc])
+                  );
+                  const { state, dispatch } = editorRef.current.view;
+                  const tr = state.tr;
+                  let updated = false;
+                  state.doc.descendants((node, pos) => {
+                    if (node.type.name === "image") {
+                      const nextSrc = repMap.get(String(node.attrs.src || ""));
+                      if (nextSrc) {
+                        tr.setNodeMarkup(pos, undefined, {
+                          ...node.attrs,
+                          src: nextSrc,
+                          dataNotionAttachment: null,
+                        });
+                        updated = true;
+                      }
+                    }
+                  });
+                  if (updated) dispatch(tr);
+                }
+                if (res.attachmentCount > 0 || res.failedCount > 0) {
+                  setAttachmentNotice(
+                    `Có ${res.attachmentCount + res.failedCount} ảnh riêng tư từ Notion chưa copy trực tiếp được — bấm vào khung ảnh bên dưới để Chọn ảnh / Ctrl+V dán ảnh, hoặc dùng Import → Notion Export (.zip).`
+                  );
+                }
+              })
+              .finally(() => setMirroringNotice(null));
+          }
+          return true;
+        }
+
+        // 3. Plain text containing LaTeX, <aside>/<callout>, or Markdown
+        if (
+          plain.trim() &&
+          ed &&
+          (/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$[^\s$][^$\n]*?\$|<(?:aside|callout|details)\b|^#{1,4}\s+|^\|.+\||^-\s+\[[ xX]\])/m.test(
+            plain
+          ))
+        ) {
+          event.preventDefault();
+          const converted = sanitizePastedHtml(markdownToHtml(plain));
+          ed.chain().focus().insertContent(converted).run();
+          return true;
+        }
+
+        return false;
+      },
+      handleDrop: (_view, event) => {
+        const files = event.dataTransfer?.files;
+        if (files && files.length > 0) {
+          const imgFile = Array.from(files).find((f) =>
+            f.type.startsWith("image/")
+          );
+          if (imgFile) {
+            event.preventDefault();
+            setUploadingImg(true);
+            resolveNoteImageUpload(imgFile)
+              .then((url) => {
+                if (url && editorRef.current) {
+                  editorRef.current.chain().focus().setImage({ src: url }).run();
+                }
+              })
+              .finally(() => setUploadingImg(false));
+            return true;
+          }
+        }
+        return false;
+      },
+    },
+  });
+
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  useEffect(() => {
+    if (!editor) return;
+    if (editor.getHTML() !== (initialHtml || "") && !editor.isFocused) {
+      editor.commands.setContent(initialHtml || "", false);
+    }
+  }, [initialHtml, editor]);
+
+  // Keep floating SlashMenu & Selection BubbleMenu aligned on scroll/resize
+  useEffect(() => {
+    if (!slashOpen && !bubbleOpen) return;
+    const handleReposition = () => {
+      updateSlashAndBubble();
+    };
+    window.addEventListener("scroll", handleReposition, true);
+    window.addEventListener("resize", handleReposition);
+    return () => {
+      window.removeEventListener("scroll", handleReposition, true);
+      window.removeEventListener("resize", handleReposition);
+    };
+  }, [slashOpen, bubbleOpen, updateSlashAndBubble]);
+
+  // Close toolbar dropdowns and block menu when clicking outside
+  useEffect(() => {
+    const handleDocMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        toolbarRef.current &&
+        !toolbarRef.current.contains(target) &&
+        editorContainerRef.current &&
+        !editorContainerRef.current.contains(target)
+      ) {
+        closeAllMenus();
+      } else if (
+        toolbarRef.current &&
+        !toolbarRef.current.contains(target)
+      ) {
+        setColorMenuOpen(false);
+        setHighlightMenuOpen(false);
+        setCalloutMenuOpen(false);
+        setImageMenuOpen(false);
+        setMathMenuOpen(false);
+        setLinkMenuOpen(false);
+      }
+      if (
+        editorContainerRef.current &&
+        !editorContainerRef.current.contains(target)
+      ) {
+        setBlockMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleDocMouseDown);
+    return () => document.removeEventListener("mousedown", handleDocMouseDown);
+  }, [closeAllMenus]);
+
+  // Track hovered top-level block for AppFlowy `+` & `⋮⋮` gutter handles (RAF-throttled)
+  useEffect(() => {
+    return () => {
+      if (mouseRafRef.current !== null) {
+        cancelAnimationFrame(mouseRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleEditorMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!editor || blockMenuOpen) return;
+      const mouseY = e.clientY;
+      if (mouseRafRef.current !== null) return;
+
+      mouseRafRef.current = requestAnimationFrame(() => {
+        mouseRafRef.current = null;
+        const container = editorContainerRef.current;
+        if (!container) return;
+        const prose = container.querySelector(".ProseMirror");
+        if (!prose) return;
+
+        const children = Array.from(prose.children) as HTMLElement[];
+        const containerRect = container.getBoundingClientRect();
+
+        let matchedIndex = -1;
+        let matchedEl: HTMLElement | null = null;
+        for (let i = 0; i < children.length; i += 1) {
+          const rect = children[i].getBoundingClientRect();
+          if (mouseY >= rect.top - 4 && mouseY <= rect.bottom + 4) {
+            matchedIndex = i;
+            matchedEl = children[i];
+            break;
+          }
+        }
+
+        if (!matchedEl || matchedIndex < 0) return;
+
+        let blockPos = 0;
+        const { doc } = editor.state;
+        if (matchedIndex < doc.childCount) {
+          for (let i = 0; i < matchedIndex; i += 1) {
+            blockPos += doc.child(i).nodeSize;
+          }
+          const rect = matchedEl.getBoundingClientRect();
+          const nextTop = Math.round(Math.max(6, rect.top - containerRect.top + 3));
+          const prev = lastBlockHandleRef.current;
+          if (
+            prev &&
+            prev.blockIndex === matchedIndex &&
+            prev.blockPos === blockPos &&
+            Math.abs(prev.top - nextTop) < 2
+          ) {
+            return;
+          }
+          const next = {
+            top: nextTop,
+            blockPos,
+            blockIndex: matchedIndex,
+          };
+          lastBlockHandleRef.current = next;
+          setBlockHandle(next);
+        }
+      });
+    },
+    [editor, blockMenuOpen]
+  );
+
+  if (!editor) {
+    return (
+      <div className="min-h-[180px] rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-400 dark:border-slate-700 dark:bg-slate-900/50">
+        Đang khởi tạo trình soạn thảo...
+      </div>
+    );
+  }
+
+  const toggleTaskListSafe = () => {
+    (
+      editor.chain().focus() as unknown as {
+        toggleTaskList: () => { run: () => boolean };
+      }
+    )
+      .toggleTaskList()
+      .run();
+  };
+
+  const applyLink = (url: string) => {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      editor.chain().focus().unsetLink().run();
+    } else {
+      const normalized = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://${trimmed}`;
+      editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
+    }
+    setLinkUrlInput("");
+    setLinkMenuOpen(false);
+    setBubbleLinkUrl("");
+    setBubbleLinkOpen(false);
+  };
+
+  const handleImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImg(true);
+    try {
+      const url = await resolveNoteImageUpload(file);
+      if (url) {
+        editor.chain().focus().setImage({ src: url }).run();
+      }
+      setImageMenuOpen(false);
+    } finally {
+      setUploadingImg(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleInsertImageUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) return;
+    editor.chain().focus().setImage({ src: trimmed }).run();
+    setImageUrlInput("");
+    setImageMenuOpen(false);
+  };
+
+  const handleInsertMath = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = mathLatexInput.trim();
+    if (!trimmed) return;
+    if (mathMode === "block") {
+      editor
+        .chain()
+        .focus()
+        .insertContent({ type: "mathBlock", attrs: { latex: trimmed } })
+        .run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .insertContent({ type: "mathInline", attrs: { latex: trimmed } })
+        .run();
+    }
+    setMathLatexInput("");
+    setMathMenuOpen(false);
+  };
+
+  const insertToggleBlock = () => {
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "toggleBlock",
+        attrs: { open: true },
+        content: [
+          {
+            type: "toggleSummary",
+            content: [{ type: "text", text: "Tiêu đề mục thu gọn..." }],
+          },
+          {
+            type: "toggleContent",
+            content: [{ type: "paragraph" }],
+          },
+        ],
+      })
+      .run();
+  };
+
+  const insertColumns = (count: 2 | 3) => {
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "columnGroup",
+        attrs: { columns: count },
+        content: Array.from({ length: count }, () => ({
+          type: "columnItem",
+          content: [{ type: "paragraph" }],
+        })),
+      })
+      .run();
+  };
+
+  const insertCallout = (kind: "info" | "warning" | "danger" | "tip") => {
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "callout",
+        attrs: { type: kind },
+        content: [{ type: "paragraph" }],
+      })
+      .run();
+    setCalloutMenuOpen(false);
+  };
+
+  // Block gutter actions
+  const handleGutterPlus = () => {
+    if (!blockHandle) return;
+    const { doc } = editor.state;
+    const node = doc.nodeAt(blockHandle.blockPos);
+    if (!node) return;
+    const insertPos = blockHandle.blockPos + node.nodeSize;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(insertPos, {
+        type: "paragraph",
+        content: [{ type: "text", text: "/" }],
+      })
+      .setTextSelection(insertPos + 2)
+      .run();
+  };
+
+  const handleDuplicateBlock = () => {
+    if (!blockHandle) return;
+    const node = editor.state.doc.nodeAt(blockHandle.blockPos);
+    if (!node) return;
+    const insertPos = blockHandle.blockPos + node.nodeSize;
+    editor.chain().focus().insertContentAt(insertPos, node.toJSON()).run();
+    setBlockMenuOpen(false);
+  };
+
+  const handleDeleteBlock = () => {
+    if (!blockHandle) return;
+    const node = editor.state.doc.nodeAt(blockHandle.blockPos);
+    if (!node) return;
+    editor
+      .chain()
+      .focus()
+      .deleteRange({
+        from: blockHandle.blockPos,
+        to: blockHandle.blockPos + node.nodeSize,
+      })
+      .run();
+    setBlockMenuOpen(false);
+    setBlockHandle(null);
+  };
+
+  const handleMoveBlock = (dir: "up" | "down") => {
+    if (!blockHandle) return;
+    const { doc, tr } = editor.state;
+    const idx = blockHandle.blockIndex;
+    if (dir === "up" && idx <= 0) return;
+    if (dir === "down" && idx >= doc.childCount - 1) return;
+
+    const currentNode = doc.child(idx);
+    const currentPos = blockHandle.blockPos;
+
+    if (dir === "up") {
+      const prevNode = doc.child(idx - 1);
+      const prevPos = currentPos - prevNode.nodeSize;
+      tr.delete(currentPos, currentPos + currentNode.nodeSize);
+      tr.insert(prevPos, currentNode);
+      editor.view.dispatch(tr);
+    } else {
+      const nextNode = doc.child(idx + 1);
+      const nextPos = currentPos + currentNode.nodeSize;
+      tr.delete(nextPos, nextPos + nextNode.nodeSize);
+      tr.insert(currentPos, nextNode);
+      editor.view.dispatch(tr);
+    }
+    setBlockMenuOpen(false);
+  };
+
+  const handleTransformBlock = (
+    target: "paragraph" | "h2" | "h3" | "taskList" | "toggle" | "callout"
+  ) => {
+    if (!blockHandle) return;
+    const node = editor.state.doc.nodeAt(blockHandle.blockPos);
+    if (!node) return;
+    const innerPos = blockHandle.blockPos + 1;
+    editor.chain().focus().setTextSelection(innerPos).run();
+
+    if (target === "paragraph") {
+      editor.chain().focus().setParagraph().run();
+    } else if (target === "h2") {
+      editor.chain().focus().setHeading({ level: 2 }).run();
+    } else if (target === "h3") {
+      editor.chain().focus().setHeading({ level: 3 }).run();
+    } else if (target === "taskList") {
+      toggleTaskListSafe();
+    } else if (target === "toggle") {
+      const text = node.textContent || "Mục thu gọn...";
+      editor
+        .chain()
+        .focus()
+        .deleteRange({
+          from: blockHandle.blockPos,
+          to: blockHandle.blockPos + node.nodeSize,
+        })
+        .insertContentAt(blockHandle.blockPos, {
+          type: "toggleBlock",
+          attrs: { open: true },
+          content: [
+            {
+              type: "toggleSummary",
+              content: [{ type: "text", text }],
+            },
+            {
+              type: "toggleContent",
+              content: [{ type: "paragraph" }],
+            },
+          ],
+        })
+        .run();
+    } else if (target === "callout") {
+      const text = node.textContent || "";
+      editor
+        .chain()
+        .focus()
+        .deleteRange({
+          from: blockHandle.blockPos,
+          to: blockHandle.blockPos + node.nodeSize,
+        })
+        .insertContentAt(blockHandle.blockPos, {
+          type: "callout",
+          attrs: { type: "info" },
+          content: [
+            {
+              type: "paragraph",
+              content: text ? [{ type: "text", text }] : [],
+            },
+          ],
+        })
+        .run();
+    }
+    setBlockMenuOpen(false);
+  };
+
+  const btnClass = (active?: boolean) =>
+    cn(
+      "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors",
+      active
+        ? "bg-surgical-600 text-white shadow-sm"
+        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+    );
+
+  const mathPreviewHtml = (() => {
+    try {
+      return katex.renderToString(mathLatexInput.trim() || "\\text{x = ...}", {
+        displayMode: mathMode === "block",
+        throwOnError: false,
+        strict: false,
+      });
+    } catch {
+      return mathLatexInput;
+    }
+  })();
+
+  return (
+    <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-950/70">
+      {/* Top Toolbar */}
+      <div
+        ref={toolbarRef}
+        className="relative z-30 flex flex-wrap items-center gap-1 overflow-visible rounded-t-xl border-b border-slate-200 bg-slate-50/90 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900/90"
+      >
+        <Tooltip label="Tiêu đề lớn (H2)">
+          <button
+            type="button"
+            onClick={() =>
+              editor.chain().focus().toggleHeading({ level: 2 }).run()
+            }
+            className={btnClass(editor.isActive("heading", { level: 2 }))}
+          >
+            <Heading2 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Tiêu đề nhỏ (H3)">
+          <button
+            type="button"
+            onClick={() =>
+              editor.chain().focus().toggleHeading({ level: 3 }).run()
+            }
+            className={btnClass(editor.isActive("heading", { level: 3 }))}
+          >
+            <Heading3 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        <Tooltip label="In đậm" shortcut="Ctrl+B">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            className={btnClass(editor.isActive("bold"))}
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="In nghiêng" shortcut="Ctrl+I">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            className={btnClass(editor.isActive("italic"))}
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Gạch chân" shortcut="Ctrl+U">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleUnderline().run()}
+            className={btnClass(editor.isActive("underline"))}
+          >
+            <UnderlineIcon className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+
+        {/* Link */}
+        <div className="relative">
+          <Tooltip label="Chèn / sửa liên kết">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !linkMenuOpen;
+                closeAllMenus();
+                setLinkUrlInput(
+                  String(editor.getAttributes("link").href || "")
+                );
+                setLinkMenuOpen(next);
+              }}
+              className={btnClass(editor.isActive("link") || linkMenuOpen)}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          {linkMenuOpen && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                applyLink(linkUrlInput);
+              }}
+              className="absolute left-0 top-full z-40 mt-1.5 flex w-64 items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              <input
+                type="text"
+                value={linkUrlInput}
+                onChange={(e) => setLinkUrlInput(e.target.value)}
+                placeholder="https://..."
+                autoFocus
+                className="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-surgical-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-surgical-700"
+              >
+                Lưu
+              </button>
+              {editor.isActive("link") && (
+                <button
+                  type="button"
+                  onClick={() => applyLink("")}
+                  className="rounded-lg p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  title="Gỡ liên kết"
+                >
+                  <Unlink className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </form>
+          )}
+        </div>
+
+        {/* Text Color */}
+        <div className="relative">
+          <Tooltip label="Đổi màu chữ">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !colorMenuOpen;
+                closeAllMenus();
+                setColorMenuOpen(next);
+              }}
+              className={btnClass(colorMenuOpen)}
+            >
+              <Palette className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          {colorMenuOpen && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 flex w-48 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              {CLINICAL_TEXT_COLORS.map((c) => (
+                <Tooltip key={c.label} label={c.label} side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!c.value) {
+                        editor.chain().focus().unsetColor().run();
+                      } else {
+                        editor.chain().focus().setColor(c.value).run();
+                      }
+                      setColorMenuOpen(false);
+                    }}
+                    className="h-5 w-5 rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600"
+                    style={{ backgroundColor: c.value || "#1e293b" }}
+                  />
+                </Tooltip>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Highlight */}
+        <div className="relative">
+          <Tooltip label="Tô sáng (Highlight)">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !highlightMenuOpen;
+                closeAllMenus();
+                setHighlightMenuOpen(next);
+              }}
+              className={btnClass(editor.isActive("highlight"))}
+            >
+              <Highlighter className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          {highlightMenuOpen && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="grid grid-cols-5 gap-1.5">
+                {HIGHLIGHT_PALETTE.map((c) => (
+                  <Tooltip key={c.value} label={c.label} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        editor
+                          .chain()
+                          .focus()
+                          .toggleHighlight({ color: c.value })
+                          .run();
+                        setHighlightMenuOpen(false);
+                      }}
+                      className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-300 text-[10px] font-bold text-slate-900 transition hover:scale-105"
+                      style={{ backgroundColor: c.value }}
+                    >
+                      A
+                    </button>
+                  </Tooltip>
+                ))}
+                <Tooltip label="Bỏ highlight" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      editor.chain().focus().unsetHighlight().run();
+                      setHighlightMenuOpen(false);
+                    }}
+                    className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-200 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        <Tooltip label="Danh sách gạch đầu dòng">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+            className={btnClass(editor.isActive("bulletList"))}
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Danh sách đánh số">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+            className={btnClass(editor.isActive("orderedList"))}
+          >
+            <ListOrdered className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Checklist / To-do">
+          <button
+            type="button"
+            onClick={toggleTaskListSafe}
+            className={btnClass(editor.isActive("taskList"))}
+          >
+            <CheckSquare className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Thêm mục Toggle thu gọn">
+          <button
+            type="button"
+            onClick={insertToggleBlock}
+            className={btnClass(editor.isActive("toggleBlock"))}
+          >
+            <ListCollapse className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Toggle</span>
+          </button>
+        </Tooltip>
+
+        {/* LaTeX / Formula */}
+        <div className="relative">
+          <Tooltip label="Chèn công thức toán / LaTeX">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !mathMenuOpen;
+                closeAllMenus();
+                setMathMenuOpen(next);
+              }}
+              className={btnClass(mathMenuOpen)}
+            >
+              <Sigma className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">LaTeX</span>
+            </button>
+          </Tooltip>
+          {mathMenuOpen && (
+            <form
+              onSubmit={handleInsertMath}
+              className="absolute left-0 top-full z-40 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Chèn công thức LaTeX
+                </span>
+                <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-[10px] dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setMathMode("inline")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 font-semibold",
+                      mathMode === "inline"
+                        ? "bg-surgical-600 text-white"
+                        : "text-slate-500"
+                    )}
+                  >
+                    Trong dòng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMathMode("block")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 font-semibold",
+                      mathMode === "block"
+                        ? "bg-surgical-600 text-white"
+                        : "text-slate-500"
+                    )}
+                  >
+                    Khối riêng
+                  </button>
+                </div>
+              </div>
+              <input
+                type="text"
+                value={mathLatexInput}
+                onChange={(e) => setMathLatexInput(e.target.value)}
+                placeholder="VD: \text{HbA1c} \ge 6.5\%"
+                autoFocus
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {QUICK_MATH_SNIPPETS.map((s) => (
+                  <button
+                    key={s.label}
+                    type="button"
+                    onClick={() => setMathLatexInput((v) => v + s.tex)}
+                    className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div
+                className="mt-2 min-h-[28px] overflow-x-auto rounded-lg bg-slate-50 px-2 py-1.5 text-center text-xs dark:bg-slate-950"
+                dangerouslySetInnerHTML={{ __html: mathPreviewHtml }}
+              />
+              <div className="mt-2 flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMathMenuOpen(false)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:bg-slate-50 dark:border-slate-700"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-surgical-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-surgical-700"
+                >
+                  Chèn
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        {/* Table controls */}
+        <Tooltip label="Chèn bảng 3×3">
+          <button
+            type="button"
+            onClick={() =>
+              editor
+                .chain()
+                .focus()
+                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                .run()
+            }
+            className={btnClass(editor.isActive("table"))}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Bảng</span>
+          </button>
+        </Tooltip>
+        {editor.isActive("table") && (
+          <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+            <Tooltip label="Thêm dòng bên dưới">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().addRowAfter().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                +Dòng
+              </button>
+            </Tooltip>
+            <Tooltip label="Thêm cột bên phải">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().addColumnAfter().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                +Cột
+              </button>
+            </Tooltip>
+            <Tooltip label="Xóa dòng hiện tại">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().deleteRow().run()}
+                className="rounded px-1.5 py-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              >
+                -Dòng
+              </button>
+            </Tooltip>
+            <Tooltip label="Xóa cột hiện tại">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().deleteColumn().run()}
+                className="rounded px-1.5 py-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              >
+                -Cột
+              </button>
+            </Tooltip>
+            <Tooltip label="Xóa toàn bộ bảng">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().deleteTable().run()}
+                className="rounded p-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </Tooltip>
+          </div>
+        )}
+
+        {/* Callout */}
+        <div className="relative">
+          <Tooltip label="Chèn hộp ghi chú (Callout)">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !calloutMenuOpen;
+                closeAllMenus();
+                setCalloutMenuOpen(next);
+              }}
+              className={btnClass(editor.isActive("callout"))}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Callout</span>
+            </button>
+          </Tooltip>
+          {calloutMenuOpen && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => insertCallout("info")}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/50"
+              >
+                Ghi chú (Info)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertCallout("tip")}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+              >
+                Mẹo nhớ (Tip)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertCallout("warning")}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/50"
+              >
+                Lưu ý (Warning)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertCallout("danger")}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/50"
+              >
+                Bẫy đề (Danger)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Columns */}
+        <Tooltip label="Chia 2 cột">
+          <button
+            type="button"
+            onClick={() => insertColumns(2)}
+            className={btnClass(false)}
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Chia 3 cột">
+          <button
+            type="button"
+            onClick={() => insertColumns(3)}
+            className={btnClass(false)}
+          >
+            <Columns3 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+
+        {/* Image */}
+        <div className="relative">
+          <Tooltip label="Chèn hình ảnh">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !imageMenuOpen;
+                closeAllMenus();
+                setImageMenuOpen(next);
+              }}
+              className={btnClass(imageMenuOpen)}
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {uploadingImg ? "Đang tải..." : "Ảnh"}
+              </span>
+            </button>
+          </Tooltip>
+          {imageMenuOpen && (
+            <div className="absolute right-0 top-full z-40 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingImg}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-surgical-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 disabled:opacity-60"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploadingImg ? "Đang tải ảnh lên..." : "Tải ảnh từ máy"}
+              </button>
+              <form onSubmit={handleInsertImageUrl} className="mt-2 flex gap-1">
+                <input
+                  type="url"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  placeholder="Hoặc dán URL ảnh..."
+                  className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        <Tooltip label="Hoàn tác" shortcut="Ctrl+Z">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().undo().run()}
+            disabled={!editor.can().undo()}
+            className={cn(btnClass(false), "disabled:opacity-40")}
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Làm lại" shortcut="Ctrl+Y">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().redo().run()}
+            disabled={!editor.can().redo()}
+            className={cn(btnClass(false), "disabled:opacity-40")}
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+      </div>
+
+      {/* Sync / Attachment Helper Notices */}
+      {mirroringNotice && (
+        <div className="flex items-center gap-2 border-b border-sky-200 bg-sky-50/80 px-3 py-1.5 text-[11px] font-medium text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          {mirroringNotice}
+        </div>
+      )}
+      {attachmentNotice && (
+        <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>{attachmentNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAttachmentNotice(null)}
+            className="shrink-0 rounded p-0.5 hover:bg-amber-200/60 dark:hover:bg-amber-900/50"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Editor Surface with AppFlowy Block Gutter Handle (+ & ⋮⋮) */}
+      <div
+        ref={editorContainerRef}
+        onMouseMove={handleEditorMouseMove}
+        onMouseLeave={() => {
+          if (!blockMenuOpen) setBlockHandle(null);
+        }}
+        className="relative z-10 pl-9 sm:pl-10"
+      >
+        {blockHandle && (
+          <div
+            style={{ top: blockHandle.top }}
+            className="appflowy-block-handle absolute left-1 z-20 flex items-center gap-0.5"
+          >
+            <Tooltip label="Chèn khối bên dưới" side="top">
+              <button
+                type="button"
+                onClick={handleGutterPlus}
+                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-surgical-600 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            <div className="relative">
+              <Tooltip label="Thao tác khối" side="top">
+                <button
+                  type="button"
+                  onClick={() => setBlockMenuOpen((v) => !v)}
+                  className="flex h-5 w-4 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <GripVertical className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+              {blockMenuOpen && (
+                <div className="absolute left-0 top-full z-40 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Chuyển đổi khối
+                  </p>
+                  <div className="grid grid-cols-2 gap-0.5 pb-1">
+                    {(
+                      [
+                        ["paragraph", "Văn bản"],
+                        ["h2", "Tiêu đề H2"],
+                        ["h3", "Tiêu đề H3"],
+                        ["taskList", "Checklist"],
+                        ["toggle", "Toggle"],
+                        ["callout", "Callout"],
+                      ] as const
+                    ).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => handleTransformBlock(kind)}
+                        className="rounded-lg px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={handleDuplicateBlock}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Nhân đôi khối
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveBlock("up")}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" /> Di chuyển lên
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveBlock("down")}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" /> Di chuyển xuống
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteBlock}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Xóa khối
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <EditorContent editor={editor} />
+      </div>
+
+      {/* AppFlowy Floating Selection Toolbar (Portaled to body) */}
+      {bubbleOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ top: bubblePos.top, left: bubblePos.left }}
+            onMouseDown={(e) => e.preventDefault()}
+            className="fixed z-[115] flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 px-1.5 py-1 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
+          >
+          {/* Turn Into Dropdown */}
+          <div className="relative">
+            <Tooltip label="Đổi loại khối">
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleTurnOpen((v) => !v);
+                  setBubbleColorOpen(false);
+                  setBubbleHighlightOpen(false);
+                  setBubbleLinkOpen(false);
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <span>Khối</span>
+                <ChevronDown className="h-3 w-3" />
+              </button>
+            </Tooltip>
+            {bubbleTurnOpen && (
+              <div className="absolute left-0 top-full z-50 mt-1 w-36 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().setParagraph().run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Văn bản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 2 }).run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Tiêu đề H2
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 3 }).run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Tiêu đề H3
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().toggleBulletList().run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Danh sách
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleTaskListSafe();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Checklist
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().toggleBlockquote().run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Trích dẫn
+                </button>
+              </div>
+            )}
+          </div>
+
+          <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+          <Tooltip label="In đậm">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={btnClass(editor.isActive("bold"))}
+            >
+              <Bold className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="In nghiêng">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={btnClass(editor.isActive("italic"))}
+            >
+              <Italic className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Gạch chân">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              className={btnClass(editor.isActive("underline"))}
+            >
+              <UnderlineIcon className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Gạch ngang">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              className={btnClass(editor.isActive("strike"))}
+            >
+              <Strikethrough className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Mã nội tuyến">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCode().run()}
+              className={btnClass(editor.isActive("code"))}
+            >
+              <Code className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+
+          {/* Bubble Link */}
+          <div className="relative">
+            <Tooltip label="Gắn liên kết">
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleLinkUrl(
+                    String(editor.getAttributes("link").href || "")
+                  );
+                  setBubbleLinkOpen((v) => !v);
+                  setBubbleTurnOpen(false);
+                  setBubbleColorOpen(false);
+                  setBubbleHighlightOpen(false);
+                }}
+                className={btnClass(editor.isActive("link") || bubbleLinkOpen)}
+              >
+                <Link2 className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            {bubbleLinkOpen && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  applyLink(bubbleLinkUrl);
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute left-0 top-full z-50 mt-1 flex w-60 items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+              >
+                <input
+                  type="text"
+                  value={bubbleLinkUrl}
+                  onChange={(e) => setBubbleLinkUrl(e.target.value)}
+                  placeholder="https://..."
+                  autoFocus
+                  className="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-surgical-600 px-2 py-1 text-[11px] font-semibold text-white"
+                >
+                  Lưu
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Bubble Text Color */}
+          <div className="relative">
+            <Tooltip label="Màu chữ">
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleColorOpen((v) => !v);
+                  setBubbleTurnOpen(false);
+                  setBubbleHighlightOpen(false);
+                  setBubbleLinkOpen(false);
+                }}
+                className={btnClass(bubbleColorOpen)}
+              >
+                <Palette className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            {bubbleColorOpen && (
+              <div className="absolute right-0 top-full z-50 mt-1 flex w-44 flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                {CLINICAL_TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    title={c.label}
+                    onClick={() => {
+                      if (!c.value) editor.chain().focus().unsetColor().run();
+                      else editor.chain().focus().setColor(c.value).run();
+                      setBubbleColorOpen(false);
+                    }}
+                    className="h-5 w-5 rounded-full border border-slate-300 dark:border-slate-600"
+                    style={{ backgroundColor: c.value || "#1e293b" }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Bubble 9-Color Highlight */}
+          <div className="relative">
+            <Tooltip label="Tô sáng">
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleHighlightOpen((v) => !v);
+                  setBubbleTurnOpen(false);
+                  setBubbleColorOpen(false);
+                  setBubbleLinkOpen(false);
+                }}
+                className={btnClass(
+                  editor.isActive("highlight") || bubbleHighlightOpen
+                )}
+              >
+                <Highlighter className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            {bubbleHighlightOpen && (
+              <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="grid grid-cols-5 gap-1.5">
+                  {HIGHLIGHT_PALETTE.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      title={c.label}
+                      onClick={() => {
+                        editor
+                          .chain()
+                          .focus()
+                          .toggleHighlight({ color: c.value })
+                          .run();
+                        setBubbleHighlightOpen(false);
+                      }}
+                      className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-300 text-[10px] font-bold text-slate-900"
+                      style={{ backgroundColor: c.value }}
+                    >
+                      A
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    title="Bỏ highlight"
+                    onClick={() => {
+                      editor.chain().focus().unsetHighlight().run();
+                      setBubbleHighlightOpen(false);
+                    }}
+                    className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>,
+          document.body
+        )}
+
+      {/* Slash Command Menu */}
+      <SlashCommandMenu
+        open={slashOpen}
+        items={filteredSlashItems}
+        position={slashPos}
+        selectedIndex={slashSelectedIndex}
+        onSelectIndex={setSlashSelectedIndex}
+        onSelect={executeSlashItem}
+        onClose={() => {
+          setSlashOpen(false);
+          slashRangeRef.current = null;
+        }}
+      />
+    </div>
+  );
+}

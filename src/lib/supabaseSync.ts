@@ -1,0 +1,1259 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type {
+  AppState,
+  ClinicQuestion,
+  ExamPaper,
+  ExamPaperStatus,
+  ExamScope,
+  GroupSession,
+  MemberProfile,
+  MemberRole,
+  NoteSection,
+  ProgressStatus,
+  ReferenceTier,
+  Resource,
+  ResourceTrack,
+  ResourceType,
+  Section,
+  StudyNote,
+  StudyPhase,
+  StudyTrack,
+  Subject,
+  SubjectCategory,
+  TimelineEvent,
+  TimelineEventCategory,
+  TimelineTimeSlot,
+  Topic,
+  TopicPriority,
+  TopicResource,
+  UserTopicProgress,
+  WeeklySprint,
+  WorkspaceSettings,
+} from "@/types";
+import { normalizeSyllabusPrefs, normalizeSyncPrefs } from "@/lib/utils";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function safeUuid(val?: string | null, fallback?: string | null): string | null {
+  if (val && UUID_REGEX.test(val)) return val;
+  if (fallback && UUID_REGEX.test(fallback)) return fallback;
+  return null;
+}
+
+function throwIfError(error: { message: string } | null, context: string) {
+  if (error) {
+    throw new Error(`[Supabase ${context}] ${error.message}`);
+  }
+}
+
+function normalizeRole(raw?: string | null): MemberRole {
+  if (raw === "super_admin") return "super_admin";
+  if (raw === "track_admin" || raw === "admin") return "track_admin";
+  return "member";
+}
+
+function normalizeStudyTrack(raw?: string | null): StudyTrack {
+  return raw === "noi" ? "noi" : "ngoai";
+}
+
+function normalizeResourceTrack(raw?: string | null): ResourceTrack {
+  if (raw === "noi" || raw === "ngoai") return raw;
+  return "both";
+}
+
+export interface CloudWorkspaceResult {
+  members: MemberProfile[];
+  subjects: Subject[];
+  sections: Section[];
+  topics: Topic[];
+  progress: UserTopicProgress[];
+  resources: Resource[];
+  topicResources: TopicResource[];
+  phases: StudyPhase[];
+  sprints: WeeklySprint[];
+  sessions: GroupSession[];
+  clinicQuestions: ClinicQuestion[];
+  examPapers: ExamPaper[];
+  timelineEvents: TimelineEvent[];
+  studyNotes: StudyNote[];
+  settings: WorkspaceSettings | null;
+  isEmpty: boolean;
+}
+
+export async function fetchWorkspaceFromSupabase(
+  client: SupabaseClient
+): Promise<CloudWorkspaceResult> {
+  const [
+    profilesRes,
+    subjectsRes,
+    sectionsRes,
+    topicsRes,
+    progressRes,
+    resourcesRes,
+    topicResourcesRes,
+    phasesRes,
+    sprintsRes,
+    sessionsRes,
+    clinicRes,
+    examPapersRes,
+    timelineEventsRes,
+    studyNotesRes,
+    settingsRes,
+  ] = await Promise.all([
+    client.from("profiles").select("*").order("created_at", { ascending: true }),
+    client.from("subjects").select("*").order("sort_order", { ascending: true }),
+    client.from("sections").select("*").order("sort_order", { ascending: true }),
+    client.from("topics").select("*").order("sort_order", { ascending: true }),
+    client.from("user_topic_progress").select("*"),
+    client.from("resources").select("*").order("created_at", { ascending: false }),
+    client.from("topic_resources").select("*"),
+    client.from("study_phases").select("*").order("sort_order", { ascending: true }),
+    client.from("weekly_sprints").select("*").order("week_number", { ascending: true }),
+    client.from("group_sessions").select("*").order("scheduled_at", { ascending: true }),
+    client.from("clinic_questions").select("*").order("created_at", { ascending: false }),
+    client.from("exam_papers").select("*").order("created_at", { ascending: false }),
+    client.from("timeline_events").select("*").order("start_date", { ascending: true }),
+    client.from("study_notes").select("*").order("updated_at", { ascending: false }),
+    client.from("workspace_settings").select("*").eq("id", 1).maybeSingle(),
+  ]);
+
+  throwIfError(profilesRes.error, "profiles");
+  throwIfError(subjectsRes.error, "subjects");
+  throwIfError(sectionsRes.error, "sections");
+  throwIfError(topicsRes.error, "topics");
+  throwIfError(progressRes.error, "user_topic_progress");
+  throwIfError(resourcesRes.error, "resources");
+  throwIfError(topicResourcesRes.error, "topic_resources");
+  throwIfError(phasesRes.error, "study_phases");
+  throwIfError(sprintsRes.error, "weekly_sprints");
+  throwIfError(sessionsRes.error, "group_sessions");
+  throwIfError(clinicRes.error, "clinic_questions");
+  throwIfError(examPapersRes.error, "exam_papers");
+  throwIfError(timelineEventsRes.error, "timeline_events");
+  throwIfError(studyNotesRes.error, "study_notes");
+  throwIfError(settingsRes.error, "workspace_settings");
+
+  const members: MemberProfile[] = (profilesRes.data || []).map((r) => ({
+    id: r.id,
+    fullName: r.full_name,
+    shortName: r.short_name,
+    avatarColor: r.avatar_color || "#0f766e",
+    role: normalizeRole(r.role),
+    track: normalizeStudyTrack(r.track),
+    targetSpecialty: r.target_specialty || "",
+    syllabusPrefs: normalizeSyllabusPrefs(r.syllabus_prefs),
+    syncPrefs: normalizeSyncPrefs(r.sync_prefs),
+  }));
+
+  const subjects: Subject[] = (subjectsRes.data || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: r.category as SubjectCategory,
+    description: r.description || "",
+    sortOrder: r.sort_order ?? 0,
+  }));
+
+  const sections: Section[] = (sectionsRes.data || []).map((r) => ({
+    id: r.id,
+    subjectId: r.subject_id,
+    name: r.name,
+    track: normalizeResourceTrack(r.track),
+    ownerId: r.owner_id || null,
+    sortOrder: r.sort_order ?? 0,
+  }));
+
+  const topics: Topic[] = (topicsRes.data || []).map((r) => ({
+    id: r.id,
+    sectionId: r.section_id,
+    title: r.title,
+    priority: (r.priority || "medium") as TopicPriority,
+    lecturerTag: r.lecturer_tag || undefined,
+    sprintId: r.sprint_id || null,
+    studyTip: r.study_tip || undefined,
+    track: normalizeResourceTrack(r.track),
+    ownerId: r.owner_id || null,
+    sortOrder: r.sort_order ?? 0,
+  }));
+
+  const progress: UserTopicProgress[] = (progressRes.data || []).map((r) => ({
+    userId: r.user_id,
+    topicId: r.topic_id,
+    status: (r.status || "not_started") as ProgressStatus,
+    reviewCount: r.review_count ?? 0,
+    lastReviewedAt: r.last_reviewed_at ? String(r.last_reviewed_at).slice(0, 10) : null,
+    nextReviewAt: r.next_review_at ? String(r.next_review_at).slice(0, 10) : null,
+    personalNote: r.personal_note || "",
+  }));
+
+  const resources: Resource[] = (resourcesRes.data || []).map((r) => ({
+    id: r.id,
+    title: r.title,
+    resourceType: r.resource_type as ResourceType,
+    driveUrl: r.drive_url,
+    subjectId: r.subject_id || null,
+    examYear: r.exam_year ?? null,
+    sourceLabel: r.source_label || "",
+    track: normalizeResourceTrack(r.track),
+    referenceTier: (r.reference_tier === "secondary"
+      ? "secondary"
+      : "primary") as ReferenceTier,
+    createdBy: r.created_by || "",
+    createdAt: r.created_at ? String(r.created_at).slice(0, 10) : "",
+  }));
+
+  const topicResources: TopicResource[] = (topicResourcesRes.data || []).map((r) => ({
+    topicId: r.topic_id,
+    resourceId: r.resource_id,
+    pageHint: r.page_hint || "",
+  }));
+
+  const phases: StudyPhase[] = (phasesRes.data || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    startDate: String(r.start_date).slice(0, 10),
+    endDate: String(r.end_date).slice(0, 10),
+    description: r.description || "",
+    track: normalizeStudyTrack(r.track),
+    sortOrder: r.sort_order ?? 0,
+  }));
+
+  const sprints: WeeklySprint[] = (sprintsRes.data || []).map((r) => ({
+    id: r.id,
+    phaseId: r.phase_id,
+    weekNumber: r.week_number ?? 1,
+    title: r.title,
+    startDate: String(r.start_date).slice(0, 10),
+    endDate: String(r.end_date).slice(0, 10),
+    goal: r.goal || "",
+    track: normalizeStudyTrack(r.track),
+  }));
+
+  const sessions: GroupSession[] = (sessionsRes.data || []).map((r) => ({
+    id: r.id,
+    sprintId: r.sprint_id,
+    title: r.title,
+    scheduledAt: r.scheduled_at,
+    hostId: r.host_id || "",
+    agenda: r.agenda || "",
+    meetingNotes: r.meeting_notes || "",
+    track: normalizeStudyTrack(r.track),
+  }));
+
+  const clinicQuestions: ClinicQuestion[] = (clinicRes.data || []).map((r) => ({
+    id: r.id,
+    topicId: r.topic_id || null,
+    subjectId: r.subject_id || null,
+    question: r.question,
+    targetLecturer: r.target_lecturer,
+    status: (r.status === "resolved" ? "resolved" : "pending") as "pending" | "resolved",
+    answer: r.answer || "",
+    askedBy: r.asked_by || "",
+    createdAt: r.created_at ? String(r.created_at).slice(0, 10) : "",
+    resolvedAt: r.resolved_at ? String(r.resolved_at).slice(0, 10) : null,
+  }));
+
+  const examPapers: ExamPaper[] = (examPapersRes.data || []).map((r) => ({
+    id: r.id,
+    title: r.title,
+    subjectId: r.subject_id || null,
+    year: r.year ?? null,
+    fileUrl: r.file_url || "",
+    reviewDate: r.review_date ? String(r.review_date).slice(0, 10) : null,
+    reviewTime: r.review_time || null,
+    status: (r.status || "upcoming") as ExamPaperStatus,
+    examScope: (r.exam_scope === "topic" ? "topic" : "full") as ExamScope,
+    topicId: r.topic_id || null,
+    topicLabel: r.topic_label || "",
+    notes: r.notes || "",
+    track: normalizeStudyTrack(r.track),
+    createdBy: r.created_by || "",
+    createdAt: r.created_at ? String(r.created_at).slice(0, 10) : "",
+  }));
+
+  const timelineEvents: TimelineEvent[] = (timelineEventsRes.data || []).map((r) => ({
+    id: r.id,
+    title: r.title,
+    category: (r.category || "milestone") as TimelineEventCategory,
+    startDate: String(r.start_date).slice(0, 10),
+    endDate: String(r.end_date).slice(0, 10),
+    timeSlot: (r.time_slot || "all_day") as TimelineTimeSlot,
+    note: r.note || "",
+    subjectId: r.subject_id || null,
+    track: normalizeStudyTrack(r.track),
+    createdBy: r.created_by || null,
+  }));
+
+  const studyNotes: StudyNote[] = (studyNotesRes.data || []).map((r) => ({
+    id: r.id,
+    topicId: r.topic_id,
+    track: normalizeStudyTrack(r.track),
+    assigneeId: r.assignee_id || null,
+    sections: Array.isArray(r.sections) ? (r.sections as NoteSection[]) : [],
+    updatedBy: r.updated_by || null,
+    updatedAt: r.updated_at || new Date().toISOString(),
+  }));
+
+  const settings: WorkspaceSettings | null = settingsRes.data
+    ? {
+        groupName: settingsRes.data.group_name,
+        examDate: String(settingsRes.data.exam_date).slice(0, 10),
+        examDateNoi: settingsRes.data.exam_date_noi
+          ? String(settingsRes.data.exam_date_noi).slice(0, 10)
+          : String(settingsRes.data.exam_date).slice(0, 10),
+        srIntervals: Array.isArray(settingsRes.data.sr_intervals)
+          ? settingsRes.data.sr_intervals
+          : [3, 7, 14, 30],
+      }
+    : null;
+
+  return {
+    members,
+    subjects,
+    sections,
+    topics,
+    progress,
+    resources,
+    topicResources,
+    phases,
+    sprints,
+    sessions,
+    clinicQuestions,
+    examPapers,
+    timelineEvents,
+    studyNotes,
+    settings,
+    isEmpty: subjects.length === 0,
+  };
+}
+
+export async function seedWorkspaceToSupabase(
+  client: SupabaseClient,
+  seedState: AppState,
+  currentUserId: string
+): Promise<void> {
+  const actorId = safeUuid(currentUserId);
+
+  const settingsRes = await client.from("workspace_settings").upsert(
+    {
+      id: 1,
+      group_name: seedState.settings.groupName,
+      exam_date: seedState.settings.examDate,
+      exam_date_noi: seedState.settings.examDateNoi || seedState.settings.examDate,
+      sr_intervals: seedState.settings.srIntervals,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(settingsRes.error, "seed workspace_settings");
+
+  const subjectsRes = await client.from("subjects").upsert(
+    seedState.subjects.map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      description: s.description,
+      sort_order: s.sortOrder,
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(subjectsRes.error, "seed subjects");
+
+  const phasesRes = await client.from("study_phases").upsert(
+    seedState.phases.map((p) => ({
+      id: p.id,
+      name: p.name,
+      start_date: p.startDate,
+      end_date: p.endDate,
+      description: p.description,
+      track: p.track || "ngoai",
+      sort_order: p.sortOrder,
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(phasesRes.error, "seed study_phases");
+
+  const sectionsRes = await client.from("sections").upsert(
+    seedState.sections.map((sec) => ({
+      id: sec.id,
+      subject_id: sec.subjectId,
+      name: sec.name,
+      track: sec.track || "both",
+      owner_id: null,
+      sort_order: sec.sortOrder,
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(sectionsRes.error, "seed sections");
+
+  const sprintsRes = await client.from("weekly_sprints").upsert(
+    seedState.sprints.map((sp) => ({
+      id: sp.id,
+      phase_id: sp.phaseId,
+      week_number: sp.weekNumber,
+      title: sp.title,
+      start_date: sp.startDate,
+      end_date: sp.endDate,
+      goal: sp.goal,
+      track: sp.track || "ngoai",
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(sprintsRes.error, "seed weekly_sprints");
+
+  const topicsRes = await client.from("topics").upsert(
+    seedState.topics.map((t) => ({
+      id: t.id,
+      section_id: t.sectionId,
+      title: t.title,
+      priority: t.priority,
+      lecturer_tag: t.lecturerTag || null,
+      sprint_id: t.sprintId || null,
+      study_tip: t.studyTip || null,
+      track: t.track || "both",
+      owner_id: null,
+      sort_order: t.sortOrder,
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(topicsRes.error, "seed topics");
+
+  const resourcesRes = await client.from("resources").upsert(
+    seedState.resources.map((r) => ({
+      id: r.id,
+      title: r.title,
+      resource_type: r.resourceType,
+      drive_url: r.driveUrl,
+      subject_id: r.subjectId || null,
+      exam_year: r.examYear ?? null,
+      source_label: r.sourceLabel,
+      track: r.track || "both",
+      reference_tier: r.referenceTier || "primary",
+      created_by: null,
+      created_at: r.createdAt || new Date().toISOString(),
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(resourcesRes.error, "seed resources");
+
+  if (seedState.topicResources.length > 0) {
+    const trRes = await client.from("topic_resources").upsert(
+      seedState.topicResources.map((tr) => ({
+        topic_id: tr.topicId,
+        resource_id: tr.resourceId,
+        page_hint: tr.pageHint,
+      })),
+      { onConflict: "topic_id,resource_id" }
+    );
+    throwIfError(trRes.error, "seed topic_resources");
+  }
+
+  if (seedState.sessions.length > 0) {
+    const sesRes = await client.from("group_sessions").upsert(
+      seedState.sessions.map((s) => ({
+        id: s.id,
+        sprint_id: s.sprintId,
+        title: s.title,
+        scheduled_at: s.scheduledAt,
+        host_id: actorId,
+        agenda: s.agenda,
+        meeting_notes: s.meetingNotes,
+        track: s.track || "ngoai",
+      })),
+      { onConflict: "id" }
+    );
+    throwIfError(sesRes.error, "seed group_sessions");
+  }
+
+  if (seedState.clinicQuestions.length > 0) {
+    const cqRes = await client.from("clinic_questions").upsert(
+      seedState.clinicQuestions.map((q) => ({
+        id: q.id,
+        topic_id: q.topicId || null,
+        subject_id: q.subjectId || null,
+        question: q.question,
+        target_lecturer: q.targetLecturer,
+        status: q.status,
+        answer: q.answer,
+        asked_by: actorId,
+        created_at: q.createdAt || new Date().toISOString(),
+        resolved_at: q.resolvedAt || null,
+      })),
+      { onConflict: "id" }
+    );
+    throwIfError(cqRes.error, "seed clinic_questions");
+  }
+
+  if (seedState.examPapers.length > 0) {
+    const epRes = await client.from("exam_papers").upsert(
+      seedState.examPapers.map((p) => ({
+        id: p.id,
+        title: p.title,
+        subject_id: p.subjectId || null,
+        year: p.year ?? null,
+        file_url: p.fileUrl || "",
+        review_date: p.reviewDate || null,
+        review_time: p.reviewTime || null,
+        status: p.status,
+        exam_scope: p.examScope || "full",
+        topic_id: p.topicId || null,
+        topic_label: p.topicLabel || "",
+        notes: p.notes || "",
+        track: p.track || "ngoai",
+        created_by: null,
+        created_at: p.createdAt || new Date().toISOString(),
+      })),
+      { onConflict: "id" }
+    );
+    throwIfError(epRes.error, "seed exam_papers");
+  }
+
+  if (seedState.timelineEvents.length > 0) {
+    const teRes = await client.from("timeline_events").upsert(
+      seedState.timelineEvents.map((e) => ({
+        id: e.id,
+        title: e.title,
+        category: e.category,
+        start_date: e.startDate,
+        end_date: e.endDate,
+        time_slot: e.timeSlot || "all_day",
+        note: e.note || "",
+        subject_id: e.subjectId || null,
+        track: e.track || "ngoai",
+        created_by: null,
+      })),
+      { onConflict: "id" }
+    );
+    throwIfError(teRes.error, "seed timeline_events");
+  }
+
+  if (seedState.studyNotes.length > 0) {
+    const snRes = await client.from("study_notes").upsert(
+      seedState.studyNotes.map((n) => ({
+        id: n.id,
+        topic_id: n.topicId,
+        track: n.track,
+        assignee_id: safeUuid(n.assigneeId),
+        sections: n.sections,
+        updated_by: safeUuid(n.updatedBy, actorId),
+        updated_at: n.updatedAt || new Date().toISOString(),
+      })),
+      { onConflict: "topic_id,track" }
+    );
+    throwIfError(snRes.error, "seed study_notes");
+  }
+
+  // Clean up any stale seed topics/sections/subjects from older syllabus versions
+  // while preserving user-created items (owner_id is not null or <prefix>_<timestamp>).
+  const newTopicIds = new Set(seedState.topics.map((t) => t.id));
+  const { data: existingTopics } = await client
+    .from("topics")
+    .select("id, owner_id");
+  const staleTopicIds = (existingTopics || [])
+    .filter(
+      (r) =>
+        !r.owner_id &&
+        !newTopicIds.has(r.id as string) &&
+        !/^top_\d{10,}/.test(r.id as string)
+    )
+    .map((r) => r.id as string);
+  if (staleTopicIds.length > 0) {
+    await client.from("topics").delete().in("id", staleTopicIds);
+  }
+
+  const newSectionIds = new Set(seedState.sections.map((s) => s.id));
+  const { data: existingSections } = await client
+    .from("sections")
+    .select("id, owner_id");
+  const staleSectionIds = (existingSections || [])
+    .filter(
+      (r) =>
+        !r.owner_id &&
+        !newSectionIds.has(r.id as string) &&
+        !/^sec_\d{10,}/.test(r.id as string)
+    )
+    .map((r) => r.id as string);
+  if (staleSectionIds.length > 0) {
+    await client.from("sections").delete().in("id", staleSectionIds);
+  }
+
+  const newSubjectIds = new Set(seedState.subjects.map((s) => s.id));
+  const { data: existingSubjects } = await client.from("subjects").select("id");
+  const staleSubjectIds = (existingSubjects || [])
+    .map((r) => r.id as string)
+    .filter((id) => !newSubjectIds.has(id));
+  if (staleSubjectIds.length > 0) {
+    await client.from("subjects").delete().in("id", staleSubjectIds);
+  }
+}
+
+export async function upsertProgressRow(
+  client: SupabaseClient,
+  row: UserTopicProgress
+): Promise<void> {
+  const { error } = await client.from("user_topic_progress").upsert(
+    {
+      user_id: row.userId,
+      topic_id: row.topicId,
+      status: row.status,
+      review_count: row.reviewCount,
+      last_reviewed_at: row.lastReviewedAt || null,
+      next_review_at: row.nextReviewAt || null,
+      personal_note: row.personalNote || "",
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,topic_id" }
+  );
+  throwIfError(error, "upsertProgressRow");
+}
+
+export async function insertTopicRow(
+  client: SupabaseClient,
+  topic: Topic
+): Promise<void> {
+  const { error } = await client.from("topics").upsert(
+    {
+      id: topic.id,
+      section_id: topic.sectionId,
+      title: topic.title,
+      priority: topic.priority,
+      lecturer_tag: topic.lecturerTag || null,
+      sprint_id: topic.sprintId || null,
+      study_tip: topic.studyTip || null,
+      track: topic.track || "both",
+      owner_id: safeUuid(topic.ownerId),
+      sort_order: topic.sortOrder,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertTopicRow");
+}
+
+export async function insertTopicRows(
+  client: SupabaseClient,
+  topics: Topic[]
+): Promise<void> {
+  if (topics.length === 0) return;
+  const { error } = await client.from("topics").upsert(
+    topics.map((t) => ({
+      id: t.id,
+      section_id: t.sectionId,
+      title: t.title,
+      priority: t.priority,
+      lecturer_tag: t.lecturerTag || null,
+      sprint_id: t.sprintId || null,
+      study_tip: t.studyTip || null,
+      track: t.track || "both",
+      owner_id: safeUuid(t.ownerId),
+      sort_order: t.sortOrder,
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertTopicRows");
+}
+
+export async function updateTopicSprintRow(
+  client: SupabaseClient,
+  topicId: string,
+  sprintId: string | null
+): Promise<void> {
+  const { error } = await client
+    .from("topics")
+    .update({ sprint_id: sprintId || null })
+    .eq("id", topicId);
+  throwIfError(error, "updateTopicSprintRow");
+}
+
+export async function deleteTopicRow(
+  client: SupabaseClient,
+  topicId: string
+): Promise<void> {
+  const { error } = await client.from("topics").delete().eq("id", topicId);
+  throwIfError(error, "deleteTopicRow");
+}
+
+export async function updateTopicRow(
+  client: SupabaseClient,
+  topicId: string,
+  patch: Partial<
+    Pick<
+      Topic,
+      "title" | "sectionId" | "priority" | "lecturerTag" | "studyTip" | "sprintId"
+    >
+  >
+): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (patch.title !== undefined) payload.title = patch.title;
+  if (patch.sectionId !== undefined) payload.section_id = patch.sectionId;
+  if (patch.priority !== undefined) payload.priority = patch.priority;
+  if (patch.lecturerTag !== undefined)
+    payload.lecturer_tag = patch.lecturerTag || null;
+  if (patch.studyTip !== undefined) payload.study_tip = patch.studyTip || null;
+  if (patch.sprintId !== undefined) payload.sprint_id = patch.sprintId || null;
+
+  const { error } = await client
+    .from("topics")
+    .update(payload)
+    .eq("id", topicId);
+  throwIfError(error, "updateTopicRow");
+}
+
+export async function insertSectionRow(
+  client: SupabaseClient,
+  section: Section
+): Promise<void> {
+  const { error } = await client.from("sections").upsert(
+    {
+      id: section.id,
+      subject_id: section.subjectId,
+      name: section.name,
+      track: section.track || "both",
+      owner_id: safeUuid(section.ownerId),
+      sort_order: section.sortOrder,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertSectionRow");
+}
+
+export async function updateSectionRow(
+  client: SupabaseClient,
+  sectionId: string,
+  name: string
+): Promise<void> {
+  const { error } = await client
+    .from("sections")
+    .update({ name })
+    .eq("id", sectionId);
+  throwIfError(error, "updateSectionRow");
+}
+
+export async function deleteSectionRow(
+  client: SupabaseClient,
+  sectionId: string
+): Promise<void> {
+  const { error } = await client.from("sections").delete().eq("id", sectionId);
+  throwIfError(error, "deleteSectionRow");
+}
+
+export async function insertResourceRow(
+  client: SupabaseClient,
+  resource: Resource,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("resources").upsert(
+    {
+      id: resource.id,
+      title: resource.title,
+      resource_type: resource.resourceType,
+      drive_url: resource.driveUrl,
+      subject_id: resource.subjectId || null,
+      exam_year: resource.examYear ?? null,
+      source_label: resource.sourceLabel,
+      track: resource.track || "both",
+      reference_tier: resource.referenceTier || "primary",
+      created_by: safeUuid(resource.createdBy, currentUserId),
+      created_at: resource.createdAt || new Date().toISOString(),
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertResourceRow");
+}
+
+export async function updateResourceRow(
+  client: SupabaseClient,
+  resource: Resource
+): Promise<void> {
+  const { error } = await client
+    .from("resources")
+    .update({
+      title: resource.title,
+      resource_type: resource.resourceType,
+      drive_url: resource.driveUrl,
+      subject_id: resource.subjectId || null,
+      exam_year: resource.examYear ?? null,
+      source_label: resource.sourceLabel,
+      track: resource.track || "both",
+      reference_tier: resource.referenceTier || "primary",
+    })
+    .eq("id", resource.id);
+  throwIfError(error, "updateResourceRow");
+}
+
+export async function upsertTopicResourceRow(
+  client: SupabaseClient,
+  tr: TopicResource
+): Promise<void> {
+  const { error } = await client.from("topic_resources").upsert(
+    {
+      topic_id: tr.topicId,
+      resource_id: tr.resourceId,
+      page_hint: tr.pageHint,
+    },
+    { onConflict: "topic_id,resource_id" }
+  );
+  throwIfError(error, "upsertTopicResourceRow");
+}
+
+export async function deleteTopicResourceRow(
+  client: SupabaseClient,
+  topicId: string,
+  resourceId: string
+): Promise<void> {
+  const { error } = await client
+    .from("topic_resources")
+    .delete()
+    .eq("topic_id", topicId)
+    .eq("resource_id", resourceId);
+  throwIfError(error, "deleteTopicResourceRow");
+}
+
+export async function deleteResourceRow(
+  client: SupabaseClient,
+  resourceId: string
+): Promise<void> {
+  const { error } = await client
+    .from("resources")
+    .delete()
+    .eq("id", resourceId);
+  throwIfError(error, "deleteResourceRow");
+}
+
+export async function upsertPhaseRow(
+  client: SupabaseClient,
+  phase: StudyPhase
+): Promise<void> {
+  const { error } = await client.from("study_phases").upsert(
+    {
+      id: phase.id,
+      name: phase.name,
+      start_date: phase.startDate,
+      end_date: phase.endDate,
+      description: phase.description,
+      track: phase.track || "ngoai",
+      sort_order: phase.sortOrder,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "upsertPhaseRow");
+}
+
+export async function insertSprintRow(
+  client: SupabaseClient,
+  sprint: WeeklySprint
+): Promise<void> {
+  const { error } = await client.from("weekly_sprints").upsert(
+    {
+      id: sprint.id,
+      phase_id: sprint.phaseId,
+      week_number: sprint.weekNumber,
+      title: sprint.title,
+      start_date: sprint.startDate,
+      end_date: sprint.endDate,
+      goal: sprint.goal,
+      track: sprint.track || "ngoai",
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertSprintRow");
+}
+
+export async function upsertSessionRow(
+  client: SupabaseClient,
+  session: GroupSession,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("group_sessions").upsert(
+    {
+      id: session.id,
+      sprint_id: session.sprintId,
+      title: session.title,
+      scheduled_at: session.scheduledAt,
+      host_id: safeUuid(session.hostId, currentUserId),
+      agenda: session.agenda,
+      meeting_notes: session.meetingNotes,
+      track: session.track || "ngoai",
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "upsertSessionRow");
+}
+
+export async function deletePhaseRow(
+  client: SupabaseClient,
+  phaseId: string
+): Promise<void> {
+  const { error } = await client
+    .from("study_phases")
+    .delete()
+    .eq("id", phaseId);
+  throwIfError(error, "deletePhaseRow");
+}
+
+export async function updateSprintRow(
+  client: SupabaseClient,
+  sprint: WeeklySprint
+): Promise<void> {
+  const { error } = await client
+    .from("weekly_sprints")
+    .update({
+      phase_id: sprint.phaseId,
+      week_number: sprint.weekNumber,
+      title: sprint.title,
+      start_date: sprint.startDate,
+      end_date: sprint.endDate,
+      goal: sprint.goal,
+    })
+    .eq("id", sprint.id);
+  throwIfError(error, "updateSprintRow");
+}
+
+export async function deleteSprintRow(
+  client: SupabaseClient,
+  sprintId: string
+): Promise<void> {
+  const { error } = await client
+    .from("weekly_sprints")
+    .delete()
+    .eq("id", sprintId);
+  throwIfError(error, "deleteSprintRow");
+}
+
+export async function deleteSessionRow(
+  client: SupabaseClient,
+  sessionId: string
+): Promise<void> {
+  const { error } = await client
+    .from("group_sessions")
+    .delete()
+    .eq("id", sessionId);
+  throwIfError(error, "deleteSessionRow");
+}
+
+export async function upsertExamPaperRow(
+  client: SupabaseClient,
+  paper: ExamPaper,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("exam_papers").upsert(
+    {
+      id: paper.id,
+      title: paper.title,
+      subject_id: paper.subjectId || null,
+      year: paper.year ?? null,
+      file_url: paper.fileUrl || "",
+      review_date: paper.reviewDate || null,
+      review_time: paper.reviewTime || null,
+      status: paper.status,
+      exam_scope: paper.examScope || "full",
+      topic_id: paper.topicId || null,
+      topic_label: paper.topicLabel || "",
+      notes: paper.notes || "",
+      track: paper.track || "ngoai",
+      created_by: safeUuid(paper.createdBy, currentUserId),
+      created_at: paper.createdAt || new Date().toISOString(),
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "upsertExamPaperRow");
+}
+
+export async function insertExamPaperRows(
+  client: SupabaseClient,
+  papers: ExamPaper[],
+  currentUserId?: string | null
+): Promise<void> {
+  if (papers.length === 0) return;
+  const { error } = await client.from("exam_papers").upsert(
+    papers.map((p) => ({
+      id: p.id,
+      title: p.title,
+      subject_id: p.subjectId || null,
+      year: p.year ?? null,
+      file_url: p.fileUrl || "",
+      review_date: p.reviewDate || null,
+      review_time: p.reviewTime || null,
+      status: p.status,
+      exam_scope: p.examScope || "full",
+      topic_id: p.topicId || null,
+      topic_label: p.topicLabel || "",
+      notes: p.notes || "",
+      track: p.track || "ngoai",
+      created_by: safeUuid(p.createdBy, currentUserId),
+      created_at: p.createdAt || new Date().toISOString(),
+    })),
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertExamPaperRows");
+}
+
+export async function deleteExamPaperRow(
+  client: SupabaseClient,
+  id: string
+): Promise<void> {
+  const { error } = await client.from("exam_papers").delete().eq("id", id);
+  throwIfError(error, "deleteExamPaperRow");
+}
+
+export async function upsertTimelineEventRow(
+  client: SupabaseClient,
+  event: TimelineEvent,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("timeline_events").upsert(
+    {
+      id: event.id,
+      title: event.title,
+      category: event.category,
+      start_date: event.startDate,
+      end_date: event.endDate,
+      time_slot: event.timeSlot || "all_day",
+      note: event.note || "",
+      subject_id: event.subjectId || null,
+      track: event.track || "ngoai",
+      created_by: safeUuid(event.createdBy, currentUserId),
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "upsertTimelineEventRow");
+}
+
+export async function deleteTimelineEventRow(
+  client: SupabaseClient,
+  id: string
+): Promise<void> {
+  const { error } = await client.from("timeline_events").delete().eq("id", id);
+  throwIfError(error, "deleteTimelineEventRow");
+}
+
+export async function insertClinicQuestionRow(
+  client: SupabaseClient,
+  q: ClinicQuestion,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("clinic_questions").upsert(
+    {
+      id: q.id,
+      topic_id: q.topicId || null,
+      subject_id: q.subjectId || null,
+      question: q.question,
+      target_lecturer: q.targetLecturer,
+      status: q.status,
+      answer: q.answer,
+      asked_by: safeUuid(q.askedBy, currentUserId),
+      created_at: q.createdAt || new Date().toISOString(),
+      resolved_at: q.resolvedAt || null,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "insertClinicQuestionRow");
+}
+
+export async function updateClinicQuestionRow(
+  client: SupabaseClient,
+  id: string,
+  patch: {
+    status: "pending" | "resolved";
+    answer?: string;
+    resolvedAt?: string | null;
+  }
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    status: patch.status,
+    resolved_at: patch.resolvedAt ?? null,
+  };
+  if (patch.answer !== undefined) {
+    payload.answer = patch.answer;
+  }
+  const { error } = await client
+    .from("clinic_questions")
+    .update(payload)
+    .eq("id", id);
+  throwIfError(error, "updateClinicQuestionRow");
+}
+
+export async function deleteClinicQuestionRow(
+  client: SupabaseClient,
+  id: string
+): Promise<void> {
+  const { error } = await client
+    .from("clinic_questions")
+    .delete()
+    .eq("id", id);
+  throwIfError(error, "deleteClinicQuestionRow");
+}
+
+export async function updateProfileRow(
+  client: SupabaseClient,
+  member: MemberProfile
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    full_name: member.fullName,
+    short_name: member.shortName,
+    avatar_color: member.avatarColor,
+    role: member.role,
+    track: member.track,
+    target_specialty: member.targetSpecialty,
+  };
+  if (member.syllabusPrefs !== undefined) {
+    payload.syllabus_prefs = member.syllabusPrefs;
+  }
+  if (member.syncPrefs !== undefined) {
+    payload.sync_prefs = member.syncPrefs;
+  }
+  const { error } = await client
+    .from("profiles")
+    .update(payload)
+    .eq("id", member.id);
+  throwIfError(error, "updateProfileRow");
+}
+
+export async function deleteProfileRow(
+  client: SupabaseClient,
+  memberId: string
+): Promise<void> {
+  const { error } = await client.from("profiles").delete().eq("id", memberId);
+  throwIfError(error, "deleteProfileRow");
+}
+
+export async function createInvitedMemberAccount(
+  client: SupabaseClient,
+  supabaseUrl: string,
+  supabaseAnonKey: string,
+  input: {
+    email: string;
+    password: string;
+    fullName: string;
+    shortName: string;
+    role: MemberRole;
+    track: StudyTrack;
+    avatarColor: string;
+  }
+): Promise<{ error: string | null }> {
+  const cleanEmail = input.email.trim().toLowerCase();
+  const { error: inviteError } = await client.from("member_invites").upsert(
+    {
+      email: cleanEmail,
+      full_name: input.fullName.trim(),
+      short_name: input.shortName.trim(),
+      avatar_color: input.avatarColor,
+      role: input.role,
+      track: input.track,
+    },
+    { onConflict: "email" }
+  );
+  if (inviteError) {
+    return { error: inviteError.message };
+  }
+
+  const tempClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error: signUpError } = await tempClient.auth.signUp({
+    email: cleanEmail,
+    password: input.password,
+    options: { data: { full_name: input.fullName.trim() } },
+  });
+  if (signUpError) {
+    return { error: signUpError.message };
+  }
+
+  return { error: null };
+}
+
+export async function upsertStudyNoteRow(
+  client: SupabaseClient,
+  note: StudyNote,
+  currentUserId?: string | null
+): Promise<void> {
+  const { error } = await client.from("study_notes").upsert(
+    {
+      id: note.id,
+      topic_id: note.topicId,
+      track: note.track,
+      assignee_id: safeUuid(note.assigneeId),
+      sections: note.sections,
+      updated_by: safeUuid(note.updatedBy, currentUserId),
+      updated_at: note.updatedAt || new Date().toISOString(),
+    },
+    { onConflict: "topic_id,track" }
+  );
+  throwIfError(error, "upsertStudyNoteRow");
+}
+
+export async function uploadNoteImage(
+  client: SupabaseClient,
+  file: File
+): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const path = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await client.storage
+    .from("note-images")
+    .upload(path, file, { upsert: true });
+  if (error) {
+    throw new Error(`[Supabase uploadNoteImage] ${error.message}`);
+  }
+  const { data } = client.storage.from("note-images").getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function upsertSettingsRow(
+  client: SupabaseClient,
+  settings: WorkspaceSettings
+): Promise<void> {
+  const { error } = await client.from("workspace_settings").upsert(
+    {
+      id: 1,
+      group_name: settings.groupName,
+      exam_date: settings.examDate,
+      exam_date_noi: settings.examDateNoi || settings.examDate,
+      sr_intervals: settings.srIntervals,
+    },
+    { onConflict: "id" }
+  );
+  throwIfError(error, "upsertSettingsRow");
+}
+
+export function subscribeWorkspaceRealtime(
+  client: SupabaseClient,
+  onChange: () => void
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      onChange();
+    }, 350);
+  };
+
+  const tables = [
+    "profiles",
+    "sections",
+    "topics",
+    "user_topic_progress",
+    "resources",
+    "topic_resources",
+    "study_phases",
+    "weekly_sprints",
+    "group_sessions",
+    "clinic_questions",
+    "exam_papers",
+    "timeline_events",
+    "study_notes",
+    "workspace_settings",
+  ];
+
+  let channel = client.channel("nu-troi-workspace-sync");
+  for (const table of tables) {
+    channel = channel.on(
+      "postgres_changes",
+      { event: "*", schema: "public", table },
+      trigger
+    );
+  }
+  channel.subscribe();
+
+  return () => {
+    if (timer) clearTimeout(timer);
+    void client.removeChannel(channel);
+  };
+}
