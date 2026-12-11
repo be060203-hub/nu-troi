@@ -1,5 +1,12 @@
 export type QuizOptionKey = "A" | "B" | "C" | "D";
 
+export type HighlightColor = "yellow" | "green" | "pink" | "blue";
+
+export interface TextHighlight {
+  text: string;
+  color: HighlightColor;
+}
+
 export interface QuizQuestion {
   id: string;
   number: number;
@@ -10,6 +17,8 @@ export interface QuizQuestion {
   questionSource: string; // VD: Câu 12 (Trang 2) - Đề Y20B Ca 1
   referenceSource: string; // VD: Sách Ngoại Tiêu Hóa PNT 2024, Trang 114-118
   sectionLabel?: string;
+  editedAt?: string;
+  originalCorrectAnswer?: QuizOptionKey | null;
 }
 
 export interface QuizBankItem {
@@ -23,7 +32,13 @@ export interface QuizBankItem {
 
 export interface QuizAttempt {
   examPaperId: string;
+  /** Phương án người dùng tô sáng đánh dấu là "ans của tôi" (không chấm đúng/sai tự động) */
   selectedAnswers: Record<string, QuizOptionKey>;
+  /** Ghi chú cá nhân cho từng câu hỏi */
+  notes?: Record<string, string>;
+  /** Các đoạn chữ highlight theo vùng ("stem" | "A" | "B" | "C" | "D") cho từng câu */
+  textHighlights?: Record<string, Record<string, TextHighlight[]>>;
+  /** Giữ tương thích ngược với dữ liệu cũ */
   struckOptions: Record<string, QuizOptionKey[]>;
   flaggedQuestionIds: string[];
   highlightedPhrases: Record<string, string[]>;
@@ -80,12 +95,14 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
   const fallback: QuizAttempt = {
     examPaperId,
     selectedAnswers: {},
+    notes: {},
+    textHighlights: {},
     struckOptions: {},
     flaggedQuestionIds: [],
     highlightedPhrases: {},
     revealedQuestionIds: [],
     mode: "practice",
-    autoReveal: true,
+    autoReveal: false,
     submitted: false,
     updatedAt: new Date().toISOString(),
   };
@@ -96,7 +113,35 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
     const all = JSON.parse(raw);
     const saved = all?.[examPaperId];
     if (!saved || typeof saved !== "object") return fallback;
-    return { ...fallback, ...saved, examPaperId };
+
+    // Migrate old highlightedPhrases into textHighlights.stem if needed
+    const mergedTextHighlights: Record<string, Record<string, TextHighlight[]>> = {
+      ...(saved.textHighlights || {}),
+    };
+    if (saved.highlightedPhrases && typeof saved.highlightedPhrases === "object") {
+      for (const [qId, phrases] of Object.entries(saved.highlightedPhrases)) {
+        if (!Array.isArray(phrases) || phrases.length === 0) continue;
+        const existingStem = mergedTextHighlights[qId]?.stem || [];
+        const existingSet = new Set(existingStem.map((h) => h.text));
+        const additions: TextHighlight[] = (phrases as string[])
+          .filter((p) => typeof p === "string" && p.trim() && !existingSet.has(p))
+          .map((p) => ({ text: p, color: "yellow" }));
+        if (additions.length > 0) {
+          mergedTextHighlights[qId] = {
+            ...(mergedTextHighlights[qId] || {}),
+            stem: [...existingStem, ...additions],
+          };
+        }
+      }
+    }
+
+    return {
+      ...fallback,
+      ...saved,
+      notes: saved.notes || {},
+      textHighlights: mergedTextHighlights,
+      examPaperId,
+    };
   } catch {
     return fallback;
   }

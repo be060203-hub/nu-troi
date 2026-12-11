@@ -1,6 +1,19 @@
-import type { QuizAttempt, QuizBankItem, QuizOptionKey } from "@/types/quiz";
+import type {
+  HighlightColor,
+  QuizAttempt,
+  QuizBankItem,
+  QuizOptionKey,
+  TextHighlight,
+} from "@/types/quiz";
 
 const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+
+const HIGHLIGHT_BG_HEX: Record<HighlightColor, string> = {
+  yellow: "#fef08a",
+  green: "#bbf7d0",
+  pink: "#fbcfe8",
+  blue: "#bfdbfe",
+};
 
 function escapeHtml(s: string): string {
   return s
@@ -41,93 +54,128 @@ function slugifyFilename(title: string): string {
   );
 }
 
+function applyHtmlHighlights(text: string, highlights: TextHighlight[]): string {
+  let html = escapeHtml(text);
+  for (const h of highlights) {
+    if (!h.text?.trim()) continue;
+    const escaped = escapeHtml(h.text);
+    const bg = HIGHLIGHT_BG_HEX[h.color] || HIGHLIGHT_BG_HEX.yellow;
+    html = html.replace(
+      escaped,
+      `<span style="background-color:${bg};padding:1px 3px;">${escaped}</span>`
+    );
+  }
+  return html;
+}
+
 /**
  * Xuất file .doc (HTML-Word UTF-8) mở trực tiếp trên Google Docs & Microsoft Word,
- * bao gồm câu hỏi, đáp án người dùng đã đánh (highlight), đáp án đúng, giải thích & nguồn.
+ * bao gồm câu hỏi, highlight từ khóa, phương án bạn đánh dấu, ghi chú cá nhân,
+ * đáp án chuẩn mới nhất (đã gồm chỉnh sửa của bạn), giải thích chi tiết & nguồn.
  */
 export function exportQuizToGoogleDoc(
   quiz: QuizBankItem,
   attempt: QuizAttempt
 ): void {
   const total = quiz.questions.length;
-  let answered = 0;
-  let correct = 0;
+  let markedCount = 0;
+  let editedCount = 0;
+  let notedCount = 0;
+
   for (const q of quiz.questions) {
-    const picked = attempt.selectedAnswers[q.id];
-    if (picked) {
-      answered++;
-      if (q.correctAnswer && picked === q.correctAnswer) correct++;
-    }
+    if (attempt.selectedAnswers[q.id]) markedCount++;
+    if (q.editedAt) editedCount++;
+    if (attempt.notes?.[q.id]?.trim()) notedCount++;
   }
-  const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
 
   const questionBlocks = quiz.questions
     .map((q) => {
       const picked = attempt.selectedAnswers[q.id];
-      const isRight = picked && q.correctAnswer && picked === q.correctAnswer;
+      const note = attempt.notes?.[q.id]?.trim() || "";
       const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
-      const highlights = attempt.highlightedPhrases[q.id] || [];
+      const qHighlights = attempt.textHighlights?.[q.id] || {};
+      const stemHighlights = qHighlights.stem || [];
 
-      let stemHtml = escapeHtml(q.stem);
-      for (const phrase of highlights) {
-        if (!phrase.trim()) continue;
-        const escaped = escapeHtml(phrase);
-        stemHtml = stemHtml.replace(
-          escaped,
-          `<span style="background-color:#fef08a;padding:1px 3px;">${escaped}</span>`
-        );
-      }
+      const stemHtml = applyHtmlHighlights(q.stem, stemHighlights);
 
       const optionsHtml = OPTION_KEYS.map((k) => {
-        const text = escapeHtml(q.options[k] || "");
+        const optHighlights = qHighlights[k] || [];
+        const textHtml = applyHtmlHighlights(q.options[k] || "", optHighlights);
         const isPicked = picked === k;
         const isCorrectOpt = q.correctAnswer === k;
 
         let bg = "#ffffff";
         let border = "#e2e8f0";
         let badge = "";
+
         if (isPicked && isCorrectOpt) {
-          bg = "#dcfce7";
+          bg = "#fef9c3";
           border = "#16a34a";
-          badge = ` <b style="color:#15803d;">[Bạn chọn — ĐÚNG]</b>`;
-        } else if (isPicked && q.correctAnswer && !isCorrectOpt) {
-          bg = "#fee2e2";
-          border = "#dc2626";
-          badge = ` <b style="color:#b91c1c;">[Bạn chọn — SAI]</b>`;
+          badge = ` <b style="color:#15803d;">[Ans của tôi · Đáp án đúng]</b>`;
         } else if (isPicked) {
           bg = "#fef9c3";
-          border = "#ca8a04";
-          badge = ` <b style="color:#a16207;">[Bạn chọn]</b>`;
+          border = "#eab308";
+          badge = ` <b style="color:#a16207;">[Ans của tôi]</b>`;
         } else if (isCorrectOpt) {
           bg = "#ecfdf5";
           border = "#10b981";
           badge = ` <b style="color:#047857;">[Đáp án đúng]</b>`;
         }
 
-        return `<p style="margin:4px 0;padding:6px 10px;background-color:${bg};border-left:4px solid ${border};"><b>${k}.</b> ${text}${badge}</p>`;
+        return `<p style="margin:4px 0;padding:6px 10px;background-color:${bg};border-left:4px solid ${border};"><b>${k}.</b> ${textHtml}${badge}</p>`;
       }).join("");
 
-      const statusLabel = !picked
-        ? "Chưa làm"
-        : !q.correctAnswer
-        ? `Đã chọn ${picked}`
-        : isRight
-        ? `ĐÚNG (Chọn ${picked})`
-        : `SAI (Chọn ${picked} · Đáp án đúng: ${q.correctAnswer})`;
+      const editedTag = q.editedAt
+        ? ` <span style="color:#2563eb;font-size:9.5pt;">(Đã đính chính ${new Date(
+            q.editedAt
+          ).toLocaleDateString("vi-VN")})</span>`
+        : "";
 
       return `
         <div style="margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid #cbd5e1;">
           <p style="margin:0 0 6px 0;font-size:11.5pt;">
             <b style="color:#17368a;">Câu ${q.number}.</b>
-            ${q.questionSource ? `<span style="color:#64748b;font-size:10pt;"> [Nguồn đề: ${escapeHtml(q.questionSource)}]</span>` : ""}
-            ${isFlagged ? `<span style="color:#d97706;font-size:10pt;"> ★ Gắn cờ xem lại</span>` : ""}
+            ${
+              q.questionSource
+                ? `<span style="color:#64748b;font-size:10pt;"> [Nguồn đề: ${escapeHtml(
+                    q.questionSource
+                  )}]</span>`
+                : ""
+            }
+            ${
+              isFlagged
+                ? `<span style="color:#d97706;font-size:10pt;"> ★ Xem lại</span>`
+                : ""
+            }
             <br/>${stemHtml}
           </p>
           ${optionsHtml}
+          ${
+            note
+              ? `<div style="margin-top:8px;padding:7px 11px;background-color:#fffbeb;border-left:4px solid #f59e0b;font-size:10.5pt;"><b>Ghi chú của tôi:</b> ${escapeHtml(
+                  note
+                ).replace(/\n/g, "<br/>")}</div>`
+              : ""
+          }
           <div style="margin-top:8px;padding:8px 12px;background-color:#f8fafc;border:1px solid #cbd5e1;font-size:10.5pt;">
-            <p style="margin:0 0 4px 0;"><b>Kết quả:</b> ${escapeHtml(statusLabel)}${q.correctAnswer ? ` · <b>Đáp án chuẩn: ${q.correctAnswer}</b>` : ""}</p>
-            ${q.explanation ? `<p style="margin:0 0 4px 0;"><b>Giải thích chi tiết:</b> ${escapeHtml(q.explanation).replace(/\n/g, "<br/>")}</p>` : ""}
-            ${q.referenceSource ? `<p style="margin:0;color:#0f766e;"><b>Nguồn tài liệu đối chiếu:</b> ${escapeHtml(q.referenceSource)}</p>` : ""}
+            <p style="margin:0 0 4px 0;">
+              <b>Đáp án chuẩn:</b> ${q.correctAnswer || "Chưa có"}${editedTag}
+              ${picked ? ` · <b>Ans bạn đánh dấu:</b> ${picked}` : ""}
+            </p>
+            ${
+              q.explanation
+                ? `<p style="margin:0 0 4px 0;"><b>Giải thích chi tiết:</b> ${escapeHtml(
+                    q.explanation
+                  ).replace(/\n/g, "<br/>")}</p>`
+                : ""
+            }
+            ${
+              q.referenceSource
+                ? `<p style="margin:0;color:#0f766e;"><b>Nguồn tài liệu đối chiếu:</b> ${escapeHtml(
+                    q.referenceSource
+                  )}</p>`
+                : ""
+            }
           </div>
         </div>
       `;
@@ -151,7 +199,7 @@ export function exportQuizToGoogleDoc(
   <h1>${escapeHtml(quiz.title)}</h1>
   <div class="meta">
     Xuất từ Nụ Trối Study Hub · Ngày xuất: ${new Date().toLocaleDateString("vi-VN")} ·
-    Đã làm: ${answered}/${total} câu · Đúng: ${correct}/${total} (${pct}%)
+    Tổng: ${total} câu · Đã highlight ans: ${markedCount} · Có ghi chú: ${notedCount} · Đã chỉnh sửa lời giải: ${editedCount}
   </div>
   ${questionBlocks}
 </body>
@@ -160,7 +208,7 @@ export function exportQuizToGoogleDoc(
   const blob = new Blob(["\uFEFF", docHtml], {
     type: "application/msword;charset=utf-8",
   });
-  triggerDownload(blob, `${slugifyFilename(quiz.title)}-ket-qua.doc`);
+  triggerDownload(blob, `${slugifyFilename(quiz.title)}-on-tap.doc`);
 }
 
 /**
@@ -178,9 +226,10 @@ export function exportQuizToGoogleSheetCsv(
     "Đáp án B",
     "Đáp án C",
     "Đáp án D",
-    "Bạn chọn",
+    "Ans của tôi",
     "Đáp án đúng",
-    "Kết quả",
+    "Đã chỉnh sửa",
+    "Ghi chú cá nhân",
     "Giải thích chi tiết",
     "Nguồn tài liệu",
     "Từ khóa Highlight",
@@ -190,14 +239,16 @@ export function exportQuizToGoogleSheetCsv(
   const rows = quiz.questions.map((q) => {
     const picked = attempt.selectedAnswers[q.id] || "";
     const correct = q.correctAnswer || "";
-    const result = !picked
-      ? "Chưa làm"
-      : !correct
-      ? "Chưa có đáp án chuẩn"
-      : picked === correct
-      ? "Đúng"
-      : "Sai";
-    const highlights = (attempt.highlightedPhrases[q.id] || []).join("; ");
+    const edited = q.editedAt
+      ? `Đã sửa (${new Date(q.editedAt).toLocaleDateString("vi-VN")})`
+      : "";
+    const note = attempt.notes?.[q.id] || "";
+    const qHighlights = attempt.textHighlights?.[q.id] || {};
+    const allHighlights = Object.values(qHighlights)
+      .flat()
+      .map((h) => h.text)
+      .filter(Boolean)
+      .join("; ");
     const flagged = attempt.flaggedQuestionIds.includes(q.id) ? "Có" : "";
 
     return [
@@ -210,17 +261,19 @@ export function exportQuizToGoogleSheetCsv(
       q.options.D || "",
       picked,
       correct,
-      result,
+      edited,
+      note,
       q.explanation || "",
       q.referenceSource || "",
-      highlights,
+      allHighlights,
       flagged,
     ]
       .map(escapeCsvCell)
       .join(",");
   });
 
-  const csvContent = "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\n");
+  const csvContent =
+    "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
   triggerDownload(blob, `${slugifyFilename(quiz.title)}-bang-dap-an.csv`);
 }

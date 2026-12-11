@@ -1093,6 +1093,11 @@ export default function ExamsPage() {
         <ExamQuizRunner
           quiz={activeQuiz}
           onClose={() => setActiveQuiz(null)}
+          onUpdateQuiz={(updatedQuiz) => {
+            const nextBank = saveQuizBankItem(updatedQuiz);
+            setQuizBank(nextBank);
+            setActiveQuiz(updatedQuiz);
+          }}
           onReimport={() => {
             const paper =
               visibleExamPapers.find((x) => x.id === activeQuiz.examPaperId) || null;
