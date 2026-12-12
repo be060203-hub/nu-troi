@@ -1286,15 +1286,18 @@ export interface CloudExamQuizRow {
 
 export async function fetchExamQuizzesFromCloud(
   client: SupabaseClient
-): Promise<CloudExamQuizRow[]> {
+): Promise<{ rows: CloudExamQuizRow[]; error: string | null }> {
   try {
     const { data, error } = await client
       .from("exam_quizzes")
       .select("exam_paper_id, track, title, subject_id, questions, updated_by, updated_at");
-    if (error || !data) return [];
-    return data as CloudExamQuizRow[];
-  } catch {
-    return [];
+    if (error) return { rows: [], error: error.message };
+    return { rows: (data || []) as CloudExamQuizRow[], error: null };
+  } catch (err) {
+    return {
+      rows: [],
+      error: err instanceof Error ? err.message : "Lỗi tải exam_quizzes",
+    };
   }
 }
 
@@ -1308,9 +1311,9 @@ export async function upsertExamQuizRow(
     questions: unknown[];
     updatedBy?: string | null;
   }
-): Promise<void> {
+): Promise<{ error: string | null }> {
   try {
-    await client.from("exam_quizzes").upsert(
+    const { error } = await client.from("exam_quizzes").upsert(
       {
         exam_paper_id: payload.examPaperId,
         track: payload.track,
@@ -1322,8 +1325,12 @@ export async function upsertExamQuizRow(
       },
       { onConflict: "exam_paper_id" }
     );
-  } catch {
-    // Graceful fallback to localStorage if v7 migration hasn't run yet
+    if (error) return { error: error.message };
+    return { error: null };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Lỗi lưu exam_quizzes",
+    };
   }
 }
 
@@ -1334,6 +1341,6 @@ export async function deleteExamQuizRow(
   try {
     await client.from("exam_quizzes").delete().eq("exam_paper_id", examPaperId);
   } catch {
-    // Ignore if table not created yet
+    // Ignore
   }
 }

@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   ChevronDown,
   ChevronRight,
   FileCheck2,
   FileText,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
@@ -56,9 +58,47 @@ export default function ExamsPage() {
   );
   const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
   const [attemptTick, setAttemptTick] = useState(0);
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
+  const [syncingNow, setSyncingNow] = useState(false);
 
-  // Load from localStorage + merge shared cloud quizzes for the track
-  useEffect(() => {
+  const syncQuizToCloud = useCallback(
+    async (item: QuizBankItem, delayMs = 0) => {
+      if (!isSupabaseReady || localPreviewMode) return;
+      const client = getSupabaseClient();
+      if (!client) return;
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      let res = await upsertExamQuizRow(client, {
+        examPaperId: item.examPaperId,
+        track: activeTrack,
+        title: item.title,
+        subjectId: item.subjectId,
+        questions: item.questions,
+        updatedBy: activeMember.id,
+      });
+      // Retry once after 700ms in case parent exam_papers row was still committing
+      if (res.error && res.error.toLowerCase().includes("foreign key")) {
+        await new Promise((r) => setTimeout(r, 700));
+        res = await upsertExamQuizRow(client, {
+          examPaperId: item.examPaperId,
+          track: activeTrack,
+          title: item.title,
+          subjectId: item.subjectId,
+          questions: item.questions,
+          updatedBy: activeMember.id,
+        });
+      }
+      if (res.error) {
+        setSyncErrorMsg(res.error);
+      } else {
+        setSyncErrorMsg(null);
+      }
+    },
+    [isSupabaseReady, localPreviewMode, activeTrack, activeMember.id]
+  );
+
+  const runCloudSync = useCallback(async () => {
     const local = loadQuizBank();
     setQuizBank(local);
 
@@ -66,53 +106,56 @@ export default function ExamsPage() {
     const client = getSupabaseClient();
     if (!client) return;
 
-    let cancelled = false;
-    void fetchExamQuizzesFromCloud(client).then((rows) => {
-      if (cancelled || rows.length === 0) return;
-      let merged = loadQuizBank();
-      for (const row of rows) {
-        const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
-        const localItem = merged[row.exam_paper_id];
-        const localTime = localItem?.importedAt
-          ? Date.parse(localItem.importedAt)
-          : 0;
+    setSyncingNow(true);
+    const { rows, error } = await fetchExamQuizzesFromCloud(client);
+    if (error) {
+      setSyncErrorMsg(error);
+      setSyncingNow(false);
+      return;
+    }
 
-        if (!localItem || cloudTime >= localTime) {
-          const item: QuizBankItem = {
-            examPaperId: row.exam_paper_id,
-            title: row.title,
-            subjectId: row.subject_id,
-            importedAt: row.updated_at || new Date().toISOString(),
-            questions: Array.isArray(row.questions)
-              ? (row.questions as QuizQuestion[])
-              : [],
-          };
-          merged = saveQuizBankItem(item);
-        }
+    setSyncErrorMsg(null);
+    const cloudMap = new Map(rows.map((r) => [r.exam_paper_id, r]));
+    let merged = { ...local };
+
+    // 1. Pull cloud quizzes that are missing or newer than local
+    for (const row of rows) {
+      const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
+      const localItem = merged[row.exam_paper_id];
+      const localTime = localItem?.importedAt
+        ? Date.parse(localItem.importedAt)
+        : 0;
+
+      if (!localItem || cloudTime > localTime) {
+        const item: QuizBankItem = {
+          examPaperId: row.exam_paper_id,
+          title: row.title,
+          subjectId: row.subject_id,
+          importedAt: row.updated_at || new Date().toISOString(),
+          questions: Array.isArray(row.questions)
+            ? (row.questions as QuizQuestion[])
+            : [],
+        };
+        merged = saveQuizBankItem(item);
       }
-      if (!cancelled) {
-        setQuizBank(merged);
+    }
+
+    // 2. Auto-backfill local quizzes that belong to visible track papers but aren't on cloud yet
+    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
+    for (const item of Object.values(local)) {
+      if (!visiblePaperIds.has(item.examPaperId)) continue;
+      if (!cloudMap.has(item.examPaperId) && item.questions.length > 0) {
+        await syncQuizToCloud(item);
       }
-    });
+    }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [isSupabaseReady, localPreviewMode, activeTrack]);
+    setQuizBank(merged);
+    setSyncingNow(false);
+  }, [isSupabaseReady, localPreviewMode, visibleExamPapers, syncQuizToCloud]);
 
-  const syncQuizToCloud = (item: QuizBankItem) => {
-    if (!isSupabaseReady || localPreviewMode) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-    void upsertExamQuizRow(client, {
-      examPaperId: item.examPaperId,
-      track: activeTrack,
-      title: item.title,
-      subjectId: item.subjectId,
-      questions: item.questions,
-      updatedBy: activeMember.id,
-    });
-  };
+  useEffect(() => {
+    void runCloudSync();
+  }, [runCloudSync]);
 
   const displayedSubjects = useMemo(
     () => [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -280,18 +323,42 @@ export default function ExamsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setQuizImportTarget(null);
-            setQuizImportOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
-        >
-          <Plus className="h-4 w-4" />
-          Thêm đề thi
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void runCloudSync()}
+            disabled={syncingNow}
+            title="Đồng bộ đề thi mới nhất từ Cloud"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingNow ? "animate-spin" : ""}`}
+            />
+            Đồng bộ
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuizImportTarget(null);
+              setQuizImportOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" />
+            Thêm đề thi
+          </button>
+        </div>
       </div>
+
+      {syncErrorMsg && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Lỗi đồng bộ Cloud: <strong>{syncErrorMsg}</strong> (Hãy chắc chắn bạn đã chạy file SQL{" "}
+            <code>v7_shared_track_sync.sql</code> trong Supabase SQL Editor).
+          </span>
+        </div>
+      )}
 
       {/* Simple Search Bar */}
       <div className="relative">
@@ -393,7 +460,7 @@ export default function ExamsPage() {
           }
           const nextBank = saveQuizBankItem(finalQuiz);
           setQuizBank(nextBank);
-          syncQuizToCloud(finalQuiz);
+          void syncQuizToCloud(finalQuiz, createPaperMeta ? 350 : 0);
           setActiveQuiz(finalQuiz);
         }}
       />
@@ -409,7 +476,7 @@ export default function ExamsPage() {
           onUpdateQuiz={(updatedQuiz) => {
             const nextBank = saveQuizBankItem(updatedQuiz);
             setQuizBank(nextBank);
-            syncQuizToCloud(updatedQuiz);
+            void syncQuizToCloud(updatedQuiz);
             setActiveQuiz(updatedQuiz);
           }}
         />

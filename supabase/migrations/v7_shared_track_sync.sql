@@ -2,7 +2,7 @@
 -- Chạy 1 lần trong Supabase SQL Editor.
 
 create table if not exists public.exam_quizzes (
-  exam_paper_id text primary key references public.exam_papers(id) on delete cascade,
+  exam_paper_id text primary key,
   track text not null default 'ngoai' check (track in ('noi', 'ngoai')),
   title text not null,
   subject_id text,
@@ -10,6 +10,10 @@ create table if not exists public.exam_quizzes (
   updated_by uuid references public.profiles(id) on delete set null,
   updated_at timestamptz not null default now()
 );
+
+-- Gỡ khóa ngoại cũ (nếu bảng đã tạo trước đó) để tránh lỗi race condition khi vừa tạo đề vừa lưu câu hỏi
+alter table public.exam_quizzes
+  drop constraint if exists exam_quizzes_exam_paper_id_fkey;
 
 alter table public.exam_quizzes enable row level security;
 
