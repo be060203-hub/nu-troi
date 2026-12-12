@@ -1154,8 +1154,24 @@ export async function createInvitedMemberAccount(
     options: { data: { full_name: input.fullName.trim() } },
   });
   if (signUpError) {
+    const lowerMsg = signUpError.message.toLowerCase();
+    // Nếu tài khoản đã tồn tại nhưng chưa xác nhận email, gọi RPC xác nhận ngay
+    if (lowerMsg.includes("already registered")) {
+      const { error: confirmErr } = await client.rpc(
+        "admin_confirm_member_email",
+        { target_email: cleanEmail }
+      );
+      if (!confirmErr) {
+        return { error: null };
+      }
+    }
     return { error: signUpError.message };
   }
+
+  // Tự động gọi RPC xác nhận email ngay (an toàn nếu đã chạy migration v6)
+  await client.rpc("admin_confirm_member_email", {
+    target_email: cleanEmail,
+  });
 
   return { error: null };
 }
