@@ -20,19 +20,29 @@ import {
   loadQuizBank,
   saveQuizBankItem,
   type QuizBankItem,
+  type QuizQuestion,
 } from "@/types/quiz";
 import type { ExamPaper } from "@/types";
 import { SUBJECT_COLOR_HEX } from "@/lib/utils";
+import { getSupabaseClient } from "@/lib/supabase";
+import {
+  deleteExamQuizRow,
+  fetchExamQuizzesFromCloud,
+  upsertExamQuizRow,
+} from "@/lib/supabaseSync";
 
 const GENERAL_KEY = "__general_exams__";
 
 export default function ExamsPage() {
   const {
+    activeMember,
     activeTrack,
     mySubjects,
     visibleExamPapers,
     addExamPaper,
     deleteExamPaper,
+    isSupabaseReady,
+    localPreviewMode,
   } = useStore();
 
   const [search, setSearch] = useState("");
@@ -47,9 +57,62 @@ export default function ExamsPage() {
   const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
   const [attemptTick, setAttemptTick] = useState(0);
 
+  // Load from localStorage + merge shared cloud quizzes for the track
   useEffect(() => {
-    setQuizBank(loadQuizBank());
-  }, []);
+    const local = loadQuizBank();
+    setQuizBank(local);
+
+    if (!isSupabaseReady || localPreviewMode) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    let cancelled = false;
+    void fetchExamQuizzesFromCloud(client).then((rows) => {
+      if (cancelled || rows.length === 0) return;
+      let merged = loadQuizBank();
+      for (const row of rows) {
+        const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
+        const localItem = merged[row.exam_paper_id];
+        const localTime = localItem?.importedAt
+          ? Date.parse(localItem.importedAt)
+          : 0;
+
+        if (!localItem || cloudTime >= localTime) {
+          const item: QuizBankItem = {
+            examPaperId: row.exam_paper_id,
+            title: row.title,
+            subjectId: row.subject_id,
+            importedAt: row.updated_at || new Date().toISOString(),
+            questions: Array.isArray(row.questions)
+              ? (row.questions as QuizQuestion[])
+              : [],
+          };
+          merged = saveQuizBankItem(item);
+        }
+      }
+      if (!cancelled) {
+        setQuizBank(merged);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSupabaseReady, localPreviewMode, activeTrack]);
+
+  const syncQuizToCloud = (item: QuizBankItem) => {
+    if (!isSupabaseReady || localPreviewMode) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    void upsertExamQuizRow(client, {
+      examPaperId: item.examPaperId,
+      track: activeTrack,
+      title: item.title,
+      subjectId: item.subjectId,
+      questions: item.questions,
+      updatedBy: activeMember.id,
+    });
+  };
 
   const displayedSubjects = useMemo(
     () => [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -187,6 +250,10 @@ export default function ExamsPage() {
               if (window.confirm(`Xóa đề "${paper.title}"?`)) {
                 deleteExamPaper(paper.id);
                 setQuizBank(deleteQuizBankItem(paper.id));
+                const client = getSupabaseClient();
+                if (client && isSupabaseReady && !localPreviewMode) {
+                  void deleteExamQuizRow(client, paper.id);
+                }
               }
             }}
             title="Xóa đề thi"
@@ -209,7 +276,7 @@ export default function ExamsPage() {
             Ngân hàng Đề thi
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Thêm đề bằng file mẫu .txt hoặc nhập thủ công từng câu — làm đề trực tiếp với highlight, note, Ctrl+Z và chỉnh sửa lời giải tại chỗ.
+            Đồng bộ dùng chung cho tất cả thành viên cùng khối — ai cũng có thể thêm đề, làm bài và chỉnh sửa lời giải.
           </p>
         </div>
 
@@ -295,7 +362,7 @@ export default function ExamsPage() {
         })}
       </div>
 
-      {/* Add Exam Modal (ONLY .txt template & Manual entry) */}
+      {/* Add Exam Modal */}
       <ExamQuizImportModal
         open={quizImportOpen}
         onClose={() => {
@@ -326,6 +393,7 @@ export default function ExamsPage() {
           }
           const nextBank = saveQuizBankItem(finalQuiz);
           setQuizBank(nextBank);
+          syncQuizToCloud(finalQuiz);
           setActiveQuiz(finalQuiz);
         }}
       />
@@ -341,6 +409,7 @@ export default function ExamsPage() {
           onUpdateQuiz={(updatedQuiz) => {
             const nextBank = saveQuizBankItem(updatedQuiz);
             setQuizBank(nextBank);
+            syncQuizToCloud(updatedQuiz);
             setActiveQuiz(updatedQuiz);
           }}
         />

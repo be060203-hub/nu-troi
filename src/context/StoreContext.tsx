@@ -652,7 +652,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         (sec) =>
           allowedSubIds.has(sec.subjectId) &&
           (!sec.track || sec.track === "both" || sec.track === activeTrack) &&
-          (!sec.ownerId || sec.ownerId === activeMemberId) &&
           !hiddenSet.has(sec.id)
       )
       .map((sec) => {
@@ -677,7 +676,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         (t) =>
           allowedSecIds.has(t.sectionId) &&
           (!t.track || t.track === "both" || t.track === activeTrack) &&
-          (!t.ownerId || t.ownerId === activeMemberId) &&
           !hiddenSet.has(t.id)
       )
       .map((t) => {
@@ -707,26 +705,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const visibleExamPapers = useMemo(
     () =>
       state.examPapers.filter(
-        (ep) =>
-          (ep.track || "ngoai") === activeTrack &&
-          canSeeSyncedItem(ep.createdBy, mySyncPrefs.syncExams)
+        (ep) => (ep.track || "ngoai") === activeTrack
       ),
-    [state.examPapers, activeTrack, canSeeSyncedItem, mySyncPrefs.syncExams]
+    [state.examPapers, activeTrack]
   );
 
   const visibleTimelineEvents = useMemo(
     () =>
       state.timelineEvents.filter(
-        (ev) =>
-          (ev.track || "ngoai") === activeTrack &&
-          canSeeSyncedItem(ev.createdBy, mySyncPrefs.syncTimeline)
+        (ev) => (ev.track || "ngoai") === activeTrack
       ),
-    [
-      state.timelineEvents,
-      activeTrack,
-      canSeeSyncedItem,
-      mySyncPrefs.syncTimeline,
-    ]
+    [state.timelineEvents, activeTrack]
   );
 
   const visiblePhases = useMemo(
@@ -1099,6 +1088,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         lecturerTag: input.lecturerTag?.trim() || undefined,
         sprintId: input.sprintId || null,
         studyTip: input.studyTip?.trim() || undefined,
+        track: activeTrack,
         ownerId: activeMemberId,
         sortOrder: 999,
       };
@@ -1130,54 +1120,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
       if (!targetTopic) return;
 
-      // Personal topic owned by current user -> edit directly in topics table
-      if (targetTopic.ownerId === activeMemberId) {
-        setState((prev) => ({
-          ...prev,
-          topics: prev.topics.map((t) =>
-            t.id === topicId ? { ...t, ...patch } : t
-          ),
-        }));
-        void persistToCloud((client) => updateTopicRow(client, topicId, patch));
-        return;
-      }
-
-      // Shared base syllabus topic -> store personal overrides in profile
-      const { sprintId, sectionId, ...overrideFields } = patch;
-      if (sprintId !== undefined || sectionId !== undefined) {
-        const directPatch: Partial<Topic> = {};
-        if (sprintId !== undefined) directPatch.sprintId = sprintId;
-        if (sectionId !== undefined) directPatch.sectionId = sectionId;
-        setState((prev) => ({
-          ...prev,
-          topics: prev.topics.map((t) =>
-            t.id === topicId ? { ...t, ...directPatch } : t
-          ),
-        }));
-        void persistToCloud((client) =>
-          updateTopicRow(client, topicId, directPatch)
-        );
-      }
-
-      if (Object.keys(overrideFields).length > 0) {
-        const targetMember = stateRef.current.members.find(
-          (m) => m.id === activeMemberId
-        );
-        if (targetMember) {
-          const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
-          const nextOverrides = {
-            ...curr.topicOverrides,
-            [topicId]: {
-              ...(curr.topicOverrides[topicId] || {}),
-              ...overrideFields,
-            },
-          };
-          updateMemberProfile({
-            ...targetMember,
-            syllabusPrefs: { ...curr, topicOverrides: nextOverrides },
-          });
-        }
-      }
+      setState((prev) => ({
+        ...prev,
+        topics: prev.topics.map((t) =>
+          t.id === topicId ? { ...t, ...patch } : t
+        ),
+      }));
+      void persistToCloud((client) => updateTopicRow(client, topicId, patch));
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -1194,6 +1143,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         priority: item.priority,
         lecturerTag: item.lecturerTag,
         sprintId: null,
+        track: activeTrack,
         ownerId: activeMemberId,
         sortOrder: 100 + i,
       }));
@@ -1227,34 +1177,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
       if (!targetTopic) return;
 
-      if (targetTopic.ownerId === activeMemberId) {
-        setState((prev) => ({
-          ...prev,
-          topics: prev.topics.filter((t) => t.id !== topicId),
-          progress: prev.progress.filter((p) => p.topicId !== topicId),
-          topicResources: prev.topicResources.filter(
-            (tr) => tr.topicId !== topicId
-          ),
-        }));
-        void persistToCloud((client) => deleteTopicRow(client, topicId));
-        return;
-      }
-
-      const targetMember = stateRef.current.members.find(
-        (m) => m.id === activeMemberId
-      );
-      if (targetMember) {
-        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
-        if (!curr.hiddenTopicIds.includes(topicId)) {
-          updateMemberProfile({
-            ...targetMember,
-            syllabusPrefs: {
-              ...curr,
-              hiddenTopicIds: [...curr.hiddenTopicIds, topicId],
-            },
-          });
-        }
-      }
+      setState((prev) => ({
+        ...prev,
+        topics: prev.topics.filter((t) => t.id !== topicId),
+        progress: prev.progress.filter((p) => p.topicId !== topicId),
+        topicResources: prev.topicResources.filter(
+          (tr) => tr.topicId !== topicId
+        ),
+      }));
+      void persistToCloud((client) => deleteTopicRow(client, topicId));
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -1268,6 +1199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id: `sec_${Date.now()}`,
         subjectId,
         name: name.trim(),
+        track: activeTrack,
         ownerId: activeMemberId,
         sortOrder: maxOrder + 1,
       };
@@ -1290,35 +1222,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
       if (!targetSec) return;
 
-      if (targetSec.ownerId === activeMemberId) {
-        setState((prev) => ({
-          ...prev,
-          sections: prev.sections.map((s) =>
-            s.id === sectionId ? { ...s, name: trimmed } : s
-          ),
-        }));
-        void persistToCloud((client) =>
-          updateSectionRow(client, sectionId, trimmed)
-        );
-        return;
-      }
-
-      const targetMember = stateRef.current.members.find(
-        (m) => m.id === activeMemberId
+      setState((prev) => ({
+        ...prev,
+        sections: prev.sections.map((s) =>
+          s.id === sectionId ? { ...s, name: trimmed } : s
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateSectionRow(client, sectionId, trimmed)
       );
-      if (targetMember) {
-        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
-        updateMemberProfile({
-          ...targetMember,
-          syllabusPrefs: {
-            ...curr,
-            sectionOverrides: {
-              ...curr.sectionOverrides,
-              [sectionId]: trimmed,
-            },
-          },
-        });
-      }
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -1330,40 +1242,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
       if (!targetSec) return;
 
-      if (targetSec.ownerId === activeMemberId) {
-        const removedTopicIds = new Set(
-          stateRef.current.topics
-            .filter((t) => t.sectionId === sectionId)
-            .map((t) => t.id)
-        );
-        setState((prev) => ({
-          ...prev,
-          sections: prev.sections.filter((s) => s.id !== sectionId),
-          topics: prev.topics.filter((t) => t.sectionId !== sectionId),
-          progress: prev.progress.filter((p) => !removedTopicIds.has(p.topicId)),
-          topicResources: prev.topicResources.filter(
-            (tr) => !removedTopicIds.has(tr.topicId)
-          ),
-        }));
-        void persistToCloud((client) => deleteSectionRow(client, sectionId));
-        return;
-      }
-
-      const targetMember = stateRef.current.members.find(
-        (m) => m.id === activeMemberId
+      const removedTopicIds = new Set(
+        stateRef.current.topics
+          .filter((t) => t.sectionId === sectionId)
+          .map((t) => t.id)
       );
-      if (targetMember) {
-        const curr = normalizeSyllabusPrefs(targetMember.syllabusPrefs);
-        if (!curr.hiddenSectionIds.includes(sectionId)) {
-          updateMemberProfile({
-            ...targetMember,
-            syllabusPrefs: {
-              ...curr,
-              hiddenSectionIds: [...curr.hiddenSectionIds, sectionId],
-            },
-          });
-        }
-      }
+      setState((prev) => ({
+        ...prev,
+        sections: prev.sections.filter((s) => s.id !== sectionId),
+        topics: prev.topics.filter((t) => t.sectionId !== sectionId),
+        progress: prev.progress.filter((p) => !removedTopicIds.has(p.topicId)),
+        topicResources: prev.topicResources.filter(
+          (tr) => !removedTopicIds.has(tr.topicId)
+        ),
+      }));
+      void persistToCloud((client) => deleteSectionRow(client, sectionId));
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );

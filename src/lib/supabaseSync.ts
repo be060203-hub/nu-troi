@@ -1273,3 +1273,67 @@ export function subscribeWorkspaceRealtime(
     void client.removeChannel(channel);
   };
 }
+
+export interface CloudExamQuizRow {
+  exam_paper_id: string;
+  track: StudyTrack;
+  title: string;
+  subject_id: string | null;
+  questions: unknown[];
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export async function fetchExamQuizzesFromCloud(
+  client: SupabaseClient
+): Promise<CloudExamQuizRow[]> {
+  try {
+    const { data, error } = await client
+      .from("exam_quizzes")
+      .select("exam_paper_id, track, title, subject_id, questions, updated_by, updated_at");
+    if (error || !data) return [];
+    return data as CloudExamQuizRow[];
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertExamQuizRow(
+  client: SupabaseClient,
+  payload: {
+    examPaperId: string;
+    track: StudyTrack;
+    title: string;
+    subjectId: string | null;
+    questions: unknown[];
+    updatedBy?: string | null;
+  }
+): Promise<void> {
+  try {
+    await client.from("exam_quizzes").upsert(
+      {
+        exam_paper_id: payload.examPaperId,
+        track: payload.track,
+        title: payload.title,
+        subject_id: payload.subjectId,
+        questions: payload.questions,
+        updated_by: safeUuid(payload.updatedBy),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "exam_paper_id" }
+    );
+  } catch {
+    // Graceful fallback to localStorage if v7 migration hasn't run yet
+  }
+}
+
+export async function deleteExamQuizRow(
+  client: SupabaseClient,
+  examPaperId: string
+): Promise<void> {
+  try {
+    await client.from("exam_quizzes").delete().eq("exam_paper_id", examPaperId);
+  } catch {
+    // Ignore if table not created yet
+  }
+}
