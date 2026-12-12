@@ -379,6 +379,80 @@ function inlineMarkdownToHtml(text: string): string {
   return out;
 }
 
+interface MdListItem {
+  indent: number;
+  type: "ul" | "ol";
+  text: string;
+  children: MdListItem[];
+}
+
+function renderMdListNodes(nodes: MdListItem[]): string {
+  if (nodes.length === 0) return "";
+  const chunks: string[] = [];
+  let idx = 0;
+  while (idx < nodes.length) {
+    const tag = nodes[idx].type;
+    const group: MdListItem[] = [];
+    while (idx < nodes.length && nodes[idx].type === tag) {
+      group.push(nodes[idx]);
+      idx += 1;
+    }
+    const inner = group
+      .map(
+        (n) =>
+          `<li><p>${inlineMarkdownToHtml(n.text)}</p>${
+            n.children.length > 0 ? renderMdListNodes(n.children) : ""
+          }</li>`
+      )
+      .join("");
+    chunks.push(`<${tag}>${inner}</${tag}>`);
+  }
+  return chunks.join("");
+}
+
+function parseNestedMarkdownList(
+  lines: string[],
+  startIndex: number
+): { html: string; nextIndex: number } {
+  const root: MdListItem[] = [];
+  const stack: Array<{ indent: number; item: MdListItem | null }> = [
+    { indent: -1, item: null },
+  ];
+  let idx = startIndex;
+
+  while (idx < lines.length) {
+    const raw = lines[idx];
+    const trimmedLine = raw.trim();
+    if (!trimmedLine) break;
+    if (/^[-*+]\s+\[([ xX])\]\s+/.test(trimmedLine)) break;
+
+    const ulMatch = raw.match(/^(\s*)[-*+]\s+(.*)$/);
+    const olMatch = raw.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    if (!ulMatch && !olMatch) break;
+
+    const leading = (ulMatch ? ulMatch[1] : olMatch![1]).replace(/	/g, "  ");
+    const indent = leading.length;
+    const type: "ul" | "ol" = ulMatch ? "ul" : "ol";
+    const text = (ulMatch ? ulMatch[2] : olMatch![2]).trim();
+
+    while (stack.length > 1 && indent <= stack[stack.length - 1].indent) {
+      stack.pop();
+    }
+
+    const node: MdListItem = { indent, type, text, children: [] };
+    const parent = stack[stack.length - 1].item;
+    if (parent) {
+      parent.children.push(node);
+    } else {
+      root.push(node);
+    }
+    stack.push({ indent, item: node });
+    idx += 1;
+  }
+
+  return { html: renderMdListNodes(root), nextIndex: idx };
+}
+
 export function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n/g, "\n").split("\n");
   const htmlParts: string[] = [];
@@ -672,34 +746,14 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Unordered list
-    if (/^[-*+]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
-        i += 1;
+    // Nested Unordered or Ordered list (preserves indentation hierarchy)
+    if (/^[-*+]\s+/.test(trimmed) || /^\d+[.)]\s+/.test(trimmed)) {
+      const { html, nextIndex } = parseNestedMarkdownList(lines, i);
+      if (html) {
+        htmlParts.push(html);
+        i = nextIndex;
+        continue;
       }
-      htmlParts.push(
-        `<ul>${items
-          .map((it) => `<li><p>${inlineMarkdownToHtml(it)}</p></li>`)
-          .join("")}</ul>`
-      );
-      continue;
-    }
-
-    // Ordered list
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-        i += 1;
-      }
-      htmlParts.push(
-        `<ol>${items
-          .map((it) => `<li><p>${inlineMarkdownToHtml(it)}</p></li>`)
-          .join("")}</ol>`
-      );
-      continue;
     }
 
     // Regular paragraph

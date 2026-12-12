@@ -14,28 +14,58 @@ export function downloadTextFile(filename: string, content: string): void {
 }
 
 export const STUDY_NOTE_TXT_TEMPLATE = `# 1. Đại cương & Định nghĩa
-- Định nghĩa ngắn gọn theo Giáo trình / Slide Bộ môn.
-- Dịch tễ học nổi bật và phân loại chính.
+
+### 1.1. Định nghĩa & Phân loại
+- **Định nghĩa:** Ngắn gọn theo Giáo trình / Slide Bộ môn.
+- **Phân loại chính:**
+  - **Nhóm A:** Đặc điểm nổi bật.
+  - **Nhóm B:** Đặc điểm nổi bật.
 
 # 2. Nguyên nhân & Bệnh sinh
-- Nhóm nguyên nhân thường gặp nhất (tỷ lệ %, tác nhân hàng đầu).
-- Cơ chế bệnh sinh cốt lõi dễ ra câu hỏi trắc nghiệm.
+- **Nguyên nhân hàng đầu:** Tỷ lệ %, tác nhân thường gặp.
+  - Tác nhân 1 / yếu tố nguy cơ 1.
+  - Tác nhân 2 / yếu tố nguy cơ 2.
+- **Cơ chế bệnh sinh cốt lõi:** Dễ ra câu hỏi trắc nghiệm.
 
 # 3. Lâm sàng & Cận lâm sàng
-- Tam chứng / triệu chứng cơ năng và thực thể điển hình.
-- Cận lâm sàng đầu tay vs Tiêu chuẩn vàng chẩn đoán.
+
+### 3.1. Triệu chứng cơ năng
+- **Triệu chứng điển hình:** Mô tả ngắn gọn.
+- **Triệu chứng kèm theo:**
+  - Dấu hiệu A.
+  - Dấu hiệu B.
+
+### 3.2. Triệu chứng thực thể
+- **Khám thực thể:** Dấu hiệu đặc hiệu.
+
+### 3.3. Cận lâm sàng chẩn đoán & theo dõi
+- **Cận lâm sàng đầu tay:**
+  - *Thể A:* Hình ảnh / chỉ số đặc trưng.
+  - *Thể B:* Hình ảnh / chỉ số đặc trưng.
+- **Tiêu chuẩn vàng:** Tên xét nghiệm / thủ thuật.
 
 # 4. Chẩn đoán & Phân độ
-- Tiêu chuẩn chẩn đoán (VD: Tokyo Guidelines 2018, FIGO...).
-- Bảng phân độ mức độ nặng và chẩn đoán phân biệt.
+
+### 4.1. Tiêu chuẩn chẩn đoán
+- **Chẩn đoán xác định:** Theo hướng dẫn (VD: TG18, FIGO...).
+
+### 4.2. Chẩn đoán phân biệt
+- **Bệnh A vs Bệnh B:**
+  - Điểm giống và điểm khác biệt cốt lõi.
 
 # 5. Điều trị & Phác đồ
-- Nguyên tắc hồi sức & điều trị nội khoa (kháng sinh kinh nghiệm, liều).
-- Chỉ định can thiệp / phẫu thuật và thời điểm mổ.
+
+### 5.1. Nguyên tắc điều trị
+- **Hồi sức & điều trị nội khoa:** Kháng sinh kinh nghiệm, liều dùng.
+
+### 5.2. Can thiệp / Phẫu thuật
+- **Chỉ định & thời điểm:** Lưu ý mốc thời gian.
 
 # 6. Biến chứng, Tiên lượng & Bẫy đề
-- Biến chứng nguy hiểm nhất và dấu hiệu nhận biết sớm.
-- Các bẫy trắc nghiệm hay gặp khi thi BSNT PNT.
+- **Biến chứng nguy hiểm nhất:** Dấu hiệu nhận biết sớm.
+- **Bẫy trắc nghiệm BSNT PNT:**
+  - Bẫy 1: ...
+  - Bẫy 2: ...
 `;
 
 export const SYLLABUS_TOPICS_TXT_TEMPLATE = `1. Áp xe gan | high | BV Bình Dân
@@ -46,7 +76,7 @@ export const SYLLABUS_TOPICS_TXT_TEMPLATE = `1. Áp xe gan | high | BV Bình Dâ
 
 export const AI_SKILL_SOAN_BAI_MD = `---
 name: soan-bai-nu-troi
-description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng .txt để import trực tiếp vào web Nụ Trối (tự động tách thành các mục Bài soạn chung).
+description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng .txt phân cấp rõ ràng (mục con ### và thụt lề nhiều cấp) để import trực tiếp vào web Nụ Trối.
 ---
 
 # Quy tắc soạn bài chuẩn Import Web Nụ Trối (.txt)
@@ -54,31 +84,58 @@ description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng .txt �
 Khi người dùng yêu cầu soạn bài học y khoa từ giáo trình, slide bộ môn hoặc tài liệu đính kèm:
 
 1. **Nguồn kiến thức**: Bám sát 100% giáo trình và slide bộ môn người dùng cung cấp (ghi chú rõ tên sách/slide, trang/mục khi nêu mốc số liệu hoặc tiêu chuẩn phân độ). Không tự bịa số liệu hay phác đồ.
-2. **Định dạng đầu ra (.txt)**:
-   - Mỗi phần lớn bắt đầu bằng đúng 1 dòng tiêu đề có dấu \`# \` ở đầu dòng (web Nụ Trối sẽ tự tách mỗi dòng \`# ...\` thành 1 mục riêng trong Bài soạn chung).
-   - Dùng gạch đầu dòng \`-\`, in đậm \`**từ khóa**\` cho mốc số liệu/tiêu chuẩn vàng/bẫy đề, và bảng Markdown nếu cần so sánh phân độ.
-   - Không chèn lời mở đầu hay kết luận thừa ngoài nội dung bài soạn.
+2. **Cấu trúc phân cấp bắt buộc (để web hiển thị rõ ràng, không bị phẳng)**:
+   - **6 mục lớn (\`# \`)**: Mỗi phần lớn bắt đầu bằng đúng 1 dòng \`# <Tên mục>\` (web Nụ Trối sẽ tự tách mỗi dòng \`# ...\` thành 1 mục riêng trong Bài soạn chung).
+   - **Mục con (\`### \`)**: Khi trong 1 phần lớn có nhiều nhóm ý (như *Triệu chứng cơ năng*, *Triệu chứng thực thể*, *Cận lâm sàng*), bắt buộc dùng \`### \` (ví dụ \`### 3.1. Triệu chứng cơ năng\`) để tạo tiêu đề con có thanh nhấn nổi bật.
+   - **Thụt lề nhiều cấp (\`- \`, \`  - \`, \`    - \`)**: Không liệt kê mọi dòng cùng 1 cấp. Dùng 2 dấu cách (\`  - \`) cho ý con và 4 dấu cách (\`    - \`) cho chi tiết cấp 3 dưới ý cha.
+   - **Khoảng trống & nhấn mạnh**: Luôn có 1 dòng trống trước mỗi \`### \` và bảng Markdown; in đậm \`**từ khóa**\` cho mốc số liệu/tiêu chuẩn vàng/bẫy đề.
 
-## Khung chuẩn 6 mục (có thể điều chỉnh theo tính chất bài):
+## Khung chuẩn 6 mục phân cấp:
 
 \`\`\`txt
 # 1. Đại cương & Định nghĩa
-- ...
+
+### 1.1. Định nghĩa & Phân loại
+- **Định nghĩa:** ...
+- **Phân loại:**
+  - **Loại A:** ...
+  - **Loại B:** ...
 
 # 2. Nguyên nhân & Bệnh sinh
-- ...
+- **Nguyên nhân:** ...
+- **Cơ chế:**
+  - Bước 1: ...
+  - Bước 2: ...
 
 # 3. Lâm sàng & Cận lâm sàng
-- ...
+
+### 3.1. Triệu chứng cơ năng
+- **Triệu chứng chính:** ...
+  - Chi tiết A: ...
+  - Chi tiết B: ...
+
+### 3.2. Triệu chứng thực thể
+- **Khám thấy:** ...
+
+### 3.3. Cận lâm sàng
+- **Siêu âm / Hình ảnh học:**
+  - *Thể toàn phần:* ...
+  - *Thể bán phần:* ...
 
 # 4. Chẩn đoán & Phân độ
-- ...
+- **Tiêu chuẩn chẩn đoán:** ...
+- **Chẩn đoán phân biệt:**
+  - Bệnh A vs Bệnh B: ...
 
 # 5. Điều trị & Phác đồ
-- ...
+- **Nội khoa:** ...
+- **Ngoại khoa / Can thiệp:** ...
 
 # 6. Biến chứng, Tiên lượng & Bẫy đề
-- ...
+- **Điểm hay ra thi:** ...
+- **Bẫy thường gặp:**
+  - Bẫy 1: ...
+  - Bẫy 2: ...
 \`\`\`
 
 3. **Xuất file**: Cung cấp nội dung trong khối mã thuần hoặc xuất thành file \`.txt\` UTF-8 để người dùng bấm **Import .txt** trực tiếp vào bài học trên web Nụ Trối.
