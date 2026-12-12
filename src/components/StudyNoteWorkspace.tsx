@@ -1182,7 +1182,7 @@ export function StudyNoteWorkspace({
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("nu-troi-soan-bai-skill.md", AI_SKILL_SOAN_BAI_MD)
+                    downloadTextFile("SKILL.md", AI_SKILL_SOAN_BAI_MD)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
                 >

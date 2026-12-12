@@ -372,7 +372,7 @@ export function ExamQuizImportModal({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile("nu-troi-tao-de-skill.md", AI_SKILL_DE_THI_MD)
+                      downloadTextFile("SKILL.md", AI_SKILL_DE_THI_MD)
                     }
                     title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .txt"
                     className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-300 dark:hover:bg-purple-500/25"
