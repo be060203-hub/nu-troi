@@ -63,7 +63,7 @@ export function DrivePreviewModal() {
   const isImageFile = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(
     previewResource.driveUrl
   );
-  const isPdfFile = /\.pdf(\?|$)/i.test(previewResource.driveUrl);
+  const isPdfFile = /\.pdf(\?|$)/i.test(previewResource.driveUrl) || previewResource.driveUrl.startsWith("sb-private-chunked://");
 
   const { canEmbed, embedUrl } = isPrivate
     ? { canEmbed: Boolean(signedUrl && (isPdfFile || isImageFile)), embedUrl: signedUrl || "" }

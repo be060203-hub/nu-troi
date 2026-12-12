@@ -1449,15 +1449,26 @@ export function subscribeQuizAttemptsRealtime(
 }
 
 export const PRIVATE_MATERIAL_PREFIX = "sb-private://";
+export const PRIVATE_CHUNKED_PREFIX = "sb-private-chunked://";
+const CHUNK_SIZE_BYTES = 40 * 1024 * 1024; // 40MB (< 50MB Supabase Free per-file cap)
 
 export function isPrivateMaterialUrl(url: string): boolean {
-  return typeof url === "string" && url.startsWith(PRIVATE_MATERIAL_PREFIX);
+  return (
+    typeof url === "string" &&
+    (url.startsWith(PRIVATE_MATERIAL_PREFIX) ||
+      url.startsWith(PRIVATE_CHUNKED_PREFIX))
+  );
+}
+
+export function isChunkedPrivateMaterialUrl(url: string): boolean {
+  return typeof url === "string" && url.startsWith(PRIVATE_CHUNKED_PREFIX);
 }
 
 export async function uploadPrivateMaterialFile(
   client: SupabaseClient,
   file: File,
-  track: StudyTrack
+  track: StudyTrack,
+  onProgress?: (label: string) => void
 ): Promise<{ privateUrl: string | null; error: string | null }> {
   try {
     const safeName = file.name
@@ -1465,20 +1476,78 @@ export async function uploadPrivateMaterialFile(
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-zA-Z0-9._-]+/g, "_")
       .slice(0, 80);
-    const path = `${track}/${Date.now()}_${safeName}`;
-    const { error } = await client.storage
-      .from("private-materials")
-      .upload(path, file, { upsert: false, contentType: file.type || undefined });
-    if (error) {
-      return {
-        privateUrl: null,
-        error:
-          error.message.includes("Bucket not found") || error.message.includes("not found")
-            ? "Chưa khởi tạo kho riêng tư trên Supabase. Hãy chạy file SQL v9_private_storage_bucket.sql 1 lần trong Supabase SQL Editor."
-            : error.message,
-      };
+    const stamp = Date.now();
+
+    // Small/normal file <= 45MB: single-shot upload
+    if (file.size <= 45 * 1024 * 1024) {
+      onProgress?.("Đang tải file lên kho riêng tư...");
+      const path = `${track}/${stamp}_${safeName}`;
+      const { error } = await client.storage
+        .from("private-materials")
+        .upload(path, file, { upsert: false, contentType: file.type || undefined });
+      if (error) {
+        return {
+          privateUrl: null,
+          error:
+            error.message.includes("Bucket not found") ||
+            error.message.includes("not found")
+              ? "Chưa khởi tạo kho riêng tư trên Supabase. Hãy chạy file SQL v9_private_storage_bucket.sql 1 lần trong Supabase SQL Editor."
+              : error.message,
+        };
+      }
+      return { privateUrl: `${PRIVATE_MATERIAL_PREFIX}${path}`, error: null };
     }
-    return { privateUrl: `${PRIVATE_MATERIAL_PREFIX}${path}`, error: null };
+
+    // Heavy file > 45MB: auto-split into 40MB chunks
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE_BYTES);
+    const chunkPaths: string[] = [];
+
+    for (let i = 0; i < totalChunks; i++) {
+      onProgress?.(`Đang tải phần ${i + 1}/${totalChunks} (${Math.round(((i + 1) / totalChunks) * 100)}%)...`);
+      const start = i * CHUNK_SIZE_BYTES;
+      const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
+      const blob = file.slice(start, end);
+      const chunkPath = `${track}/${stamp}_${safeName}.part_${String(i).padStart(3, "0")}`;
+      const { error } = await client.storage
+        .from("private-materials")
+        .upload(chunkPath, blob, {
+          upsert: false,
+          contentType: "application/octet-stream",
+        });
+      if (error) {
+        return {
+          privateUrl: null,
+          error:
+            error.message.includes("Bucket not found") ||
+            error.message.includes("not found")
+              ? "Chưa khởi tạo kho riêng tư trên Supabase. Hãy chạy file SQL v9_private_storage_bucket.sql 1 lần trong Supabase SQL Editor."
+              : error.message,
+        };
+      }
+      chunkPaths.push(chunkPath);
+    }
+
+    onProgress?.("Đang hoàn tất mục lục file...");
+    const manifest = {
+      fileName: file.name,
+      mimeType: file.type || "application/pdf",
+      size: file.size,
+      chunks: chunkPaths,
+    };
+    const manifestPath = `${track}/${stamp}_${safeName}.manifest.json`;
+    const manifestBlob = new Blob([JSON.stringify(manifest)], {
+      type: "application/json",
+    });
+    const { error: mErr } = await client.storage
+      .from("private-materials")
+      .upload(manifestPath, manifestBlob, {
+        upsert: false,
+        contentType: "application/json",
+      });
+    if (mErr) {
+      return { privateUrl: null, error: mErr.message };
+    }
+    return { privateUrl: `${PRIVATE_CHUNKED_PREFIX}${manifestPath}`, error: null };
   } catch (err) {
     return {
       privateUrl: null,
@@ -1491,16 +1560,57 @@ export async function createPrivateMaterialSignedUrl(
   client: SupabaseClient,
   privateUrl: string,
   expiresInSeconds = 3600
-): Promise<{ url: string | null; error: string | null }> {
+): Promise<{ url: string | null; isBlob?: boolean; error: string | null }> {
   try {
-    const path = privateUrl.replace(PRIVATE_MATERIAL_PREFIX, "");
-    const { data, error } = await client.storage
-      .from("private-materials")
-      .createSignedUrl(path, expiresInSeconds);
-    if (error || !data?.signedUrl) {
-      return { url: null, error: error?.message || "Không tạo được liên kết xem tạm" };
+    if (!isChunkedPrivateMaterialUrl(privateUrl)) {
+      const path = privateUrl.replace(PRIVATE_MATERIAL_PREFIX, "");
+      const { data, error } = await client.storage
+        .from("private-materials")
+        .createSignedUrl(path, expiresInSeconds);
+      if (error || !data?.signedUrl) {
+        return {
+          url: null,
+          error: error?.message || "Không tạo được liên kết xem tạm",
+        };
+      }
+      return { url: data.signedUrl, isBlob: false, error: null };
     }
-    return { url: data.signedUrl, error: null };
+
+    // Reassemble chunked file in browser memory
+    const manifestPath = privateUrl.replace(PRIVATE_CHUNKED_PREFIX, "");
+    const { data: mUrlData, error: mErr } = await client.storage
+      .from("private-materials")
+      .createSignedUrl(manifestPath, expiresInSeconds);
+    if (mErr || !mUrlData?.signedUrl) {
+      return {
+        url: null,
+        error: mErr?.message || "Không đọc được thông tin file nhiều phần",
+      };
+    }
+
+    const mResp = await fetch(mUrlData.signedUrl);
+    const manifest = (await mResp.json()) as {
+      mimeType?: string;
+      chunks: string[];
+    };
+
+    const buffers: ArrayBuffer[] = [];
+    for (const chunkPath of manifest.chunks) {
+      const { data: cData, error: cErr } = await client.storage
+        .from("private-materials")
+        .createSignedUrl(chunkPath, expiresInSeconds);
+      if (cErr || !cData?.signedUrl) {
+        return { url: null, error: cErr?.message || "Thiếu mảnh dữ liệu file" };
+      }
+      const resp = await fetch(cData.signedUrl);
+      buffers.push(await resp.arrayBuffer());
+    }
+
+    const stitchedBlob = new Blob(buffers, {
+      type: manifest.mimeType || "application/pdf",
+    });
+    const blobUrl = URL.createObjectURL(stitchedBlob);
+    return { url: blobUrl, isBlob: true, error: null };
   } catch (err) {
     return {
       url: null,

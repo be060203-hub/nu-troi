@@ -208,6 +208,7 @@ function UnifiedDocumentsContent() {
   const [resTopicId, setResTopicId] = useState("");
   const [resSourceMode, setResSourceMode] = useState<"drive" | "upload">("drive");
   const [resUploading, setResUploading] = useState(false);
+  const [resUploadProgress, setResUploadProgress] = useState<string>("");
   const [resUploadError, setResUploadError] = useState<string | null>(null);
   const resFileRef = useRef<HTMLInputElement>(null);
 
@@ -279,8 +280,10 @@ function UnifiedDocumentsContent() {
       return;
     }
     setResUploading(true);
-    const { privateUrl, error } = await uploadPrivateMaterialFile(client, file, activeTrack);
+    setResUploadProgress("Đang chuẩn bị tải lên...");
+    const { privateUrl, error } = await uploadPrivateMaterialFile(client, file, activeTrack, (msg) => setResUploadProgress(msg));
     setResUploading(false);
+    setResUploadProgress("");
     e.target.value = "";
     if (error || !privateUrl) {
       setResUploadError(error || "Tải file thất bại.");
@@ -1027,10 +1030,10 @@ function UnifiedDocumentsContent() {
                     )}
                     <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                       {resUploading
-                        ? "Đang tải lên kho riêng tư..."
+                        ? resUploadProgress || "Đang tải lên kho riêng tư..."
                         : isPrivateMaterialUrl(resUrl)
                         ? "Đã tải file lên kho riêng tư thành công ✓ (bấm để đổi file)"
-                        : "Chọn PDF / Slide / Ảnh từ máy tính (tối đa 50MB)"}
+                        : "Chọn PDF / Slide / Ảnh từ máy tính (tự động chia nhỏ cho sách nặng tới 500MB)"}
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       Lưu bảo mật trong Supabase Private Storage — xem trực tiếp trên web, không lộ ra GitHub public.
