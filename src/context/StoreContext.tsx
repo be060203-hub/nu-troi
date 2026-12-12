@@ -150,6 +150,12 @@ export interface StoreContextValue {
   updateMemberSyncPrefs: (memberId: string, prefs: MemberSyncPrefs) => void;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoCount: number;
+  undoToast: string | null;
+  undoLastAction: () => void;
+  redoLastAction: () => void;
   commandOpen: boolean;
   setCommandOpen: (open: boolean) => void;
   previewResource: Resource | null;
@@ -308,7 +314,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [activeMemberIdState, setActiveMemberIdState] = useState("m1");
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(true);
+  const undoStackRef = useRef<AppState[]>([]);
+  const redoStackRef = useRef<AppState[]>([]);
+  const [undoDepth, setUndoDepth] = useState(0);
+  const [redoDepth, setRedoDepth] = useState(0);
+  const [undoToast, setUndoToast] = useState<string | null>(null);
+  const undoToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashUndoToast = useCallback((msg: string) => {
+    setUndoToast(msg);
+    if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+    undoToastTimerRef.current = setTimeout(() => setUndoToast(null), 2600);
+  }, []);
+
+  const setUserState = useCallback(
+    (updater: AppState | ((prev: AppState) => AppState)) => {
+      setState((prev) => {
+        const next =
+          typeof updater === "function"
+            ? (updater as (p: AppState) => AppState)(prev)
+            : updater;
+        if (next !== prev) {
+          undoStackRef.current = [...undoStackRef.current.slice(-34), prev];
+          redoStackRef.current = [];
+          setUndoDepth(undoStackRef.current.length);
+          setRedoDepth(0);
+        }
+        return next;
+      });
+    },
+    []
+  );
   const [commandOpen, setCommandOpen] = useState(false);
   const [previewResource, setPreviewResource] = useState<Resource | null>(null);
 
@@ -328,7 +365,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem(THEME_KEY);
-      if (savedTheme === "dark") {
+      if (savedTheme === "light") {
+        setDarkMode(false);
+        document.documentElement.classList.remove("dark");
+      } else {
         setDarkMode(true);
         document.documentElement.classList.add("dark");
       }
@@ -904,7 +944,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         nextReviewAt,
       };
 
-      setState((curr) => {
+      setUserState((curr) => {
         const i = curr.progress.findIndex(
           (p) => p.userId === targetUser && p.topicId === topicId
         );
@@ -966,7 +1006,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         nextReviewAt,
       };
 
-      setState((curr) => {
+      setUserState((curr) => {
         const i = curr.progress.findIndex(
           (p) => p.userId === targetUser && p.topicId === topicId
         );
@@ -1002,7 +1042,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             };
       const updated: UserTopicProgress = { ...existing, personalNote: note };
 
-      setState((curr) => {
+      setUserState((curr) => {
         const i = curr.progress.findIndex(
           (p) => p.userId === targetUser && p.topicId === topicId
         );
@@ -1019,7 +1059,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateMemberProfile = useCallback(
     (member: MemberProfile) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         members: prev.members.map((m) => (m.id === member.id ? member : m)),
       }));
@@ -1092,7 +1132,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ownerId: activeMemberId,
         sortOrder: 999,
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topics: [...prev.topics, newTopic],
       }));
@@ -1120,7 +1160,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
       if (!targetTopic) return;
 
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topics: prev.topics.map((t) =>
           t.id === topicId ? { ...t, ...patch } : t
@@ -1147,7 +1187,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ownerId: activeMemberId,
         sortOrder: 100 + i,
       }));
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topics: [...prev.topics, ...newTopics],
       }));
@@ -1159,7 +1199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const assignTopicToSprint = useCallback(
     (topicId: string, sprintId: string | null) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topics: prev.topics.map((t) =>
           t.id === topicId ? { ...t, sprintId } : t
@@ -1177,7 +1217,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
       if (!targetTopic) return;
 
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topics: prev.topics.filter((t) => t.id !== topicId),
         progress: prev.progress.filter((p) => p.topicId !== topicId),
@@ -1203,7 +1243,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ownerId: activeMemberId,
         sortOrder: maxOrder + 1,
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sections: [...prev.sections, newSection],
       }));
@@ -1222,7 +1262,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
       if (!targetSec) return;
 
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sections: prev.sections.map((s) =>
           s.id === sectionId ? { ...s, name: trimmed } : s
@@ -1247,7 +1287,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           .filter((t) => t.sectionId === sectionId)
           .map((t) => t.id)
       );
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sections: prev.sections.filter((s) => s.id !== sectionId),
         topics: prev.topics.filter((t) => t.sectionId !== sectionId),
@@ -1291,7 +1331,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         resourceId: newRes.id,
         pageHint: link.pageHint.trim(),
       }));
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         resources: [newRes, ...prev.resources],
         topicResources: [...prev.topicResources, ...links],
@@ -1311,7 +1351,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const linkResourceToTopic = useCallback(
     (topicId: string, resourceId: string, pageHint: string) => {
-      setState((prev) => {
+      setUserState((prev) => {
         const exists = prev.topicResources.some(
           (tr) => tr.topicId === topicId && tr.resourceId === resourceId
         );
@@ -1342,7 +1382,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const unlinkResourceFromTopic = useCallback(
     (topicId: string, resourceId: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         topicResources: prev.topicResources.filter(
           (tr) => !(tr.topicId === topicId && tr.resourceId === resourceId)
@@ -1357,7 +1397,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateResource = useCallback(
     (resource: Resource) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         resources: prev.resources.map((r) =>
           r.id === resource.id ? resource : r
@@ -1370,7 +1410,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteResource = useCallback(
     (resourceId: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         resources: prev.resources.filter((r) => r.id !== resourceId),
         topicResources: prev.topicResources.filter(
@@ -1394,7 +1434,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         track: input.track || activeTrack,
         sortOrder: maxOrder + 1,
       };
-      setState((prev) => ({ ...prev, phases: [...prev.phases, newPhase] }));
+      setUserState((prev) => ({ ...prev, phases: [...prev.phases, newPhase] }));
       void persistToCloud((client) => upsertPhaseRow(client, newPhase));
       return newPhase;
     },
@@ -1403,7 +1443,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updatePhase = useCallback(
     (phase: StudyPhase) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         phases: prev.phases.map((p) => (p.id === phase.id ? phase : p)),
       }));
@@ -1419,7 +1459,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           .filter((s) => s.phaseId === phaseId)
           .map((s) => s.id)
       );
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         phases: prev.phases.filter((p) => p.id !== phaseId),
         sprints: prev.sprints.filter((s) => s.phaseId !== phaseId),
@@ -1444,7 +1484,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id: `sp_${Date.now()}`,
         track: input.track || activeTrack,
       };
-      setState((prev) => ({ ...prev, sprints: [...prev.sprints, sprint] }));
+      setUserState((prev) => ({ ...prev, sprints: [...prev.sprints, sprint] }));
       void persistToCloud((client) => insertSprintRow(client, sprint));
       return sprint;
     },
@@ -1453,7 +1493,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateSprint = useCallback(
     (sprint: WeeklySprint) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sprints: prev.sprints.map((s) => (s.id === sprint.id ? sprint : s)),
       }));
@@ -1464,7 +1504,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSprint = useCallback(
     (sprintId: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sprints: prev.sprints.filter((s) => s.id !== sprintId),
         sessions: prev.sessions.filter((ses) => ses.sprintId !== sprintId),
@@ -1490,7 +1530,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             track: session.track || activeTrack,
           };
 
-      setState((prev) => {
+      setUserState((prev) => {
         if (session.id) {
           return {
             ...prev,
@@ -1510,7 +1550,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSession = useCallback(
     (sessionId: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         sessions: prev.sessions.filter((s) => s.id !== sessionId),
       }));
@@ -1530,7 +1570,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         createdBy: activeMemberId,
         createdAt: getTodayISO(),
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         examPapers: [newPaper, ...prev.examPapers],
       }));
@@ -1565,7 +1605,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         createdBy: activeMemberId,
         createdAt: today,
       }));
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         examPapers: [...newPapers, ...prev.examPapers],
       }));
@@ -1579,7 +1619,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateExamPaper = useCallback(
     (paper: ExamPaper) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         examPapers: prev.examPapers.map((p) =>
           p.id === paper.id ? paper : p
@@ -1594,7 +1634,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteExamPaper = useCallback(
     (id: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         examPapers: prev.examPapers.filter((p) => p.id !== id),
       }));
@@ -1611,7 +1651,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         track: input.track || activeTrack,
         createdBy: input.createdBy ?? activeMemberId,
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         timelineEvents: [...prev.timelineEvents, newEvent],
       }));
@@ -1625,7 +1665,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateTimelineEvent = useCallback(
     (event: TimelineEvent) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         timelineEvents: prev.timelineEvents.map((e) =>
           e.id === event.id ? event : e
@@ -1640,7 +1680,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteTimelineEvent = useCallback(
     (id: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         timelineEvents: prev.timelineEvents.filter((e) => e.id !== id),
       }));
@@ -1668,7 +1708,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         createdAt: getTodayISO(),
         resolvedAt: null,
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         clinicQuestions: [newQ, ...prev.clinicQuestions],
       }));
@@ -1683,7 +1723,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (id: string, answer: string) => {
       const resolvedAt = getTodayISO();
       const trimmed = answer.trim();
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         clinicQuestions: prev.clinicQuestions.map((q) =>
           q.id === id
@@ -1709,7 +1749,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const reopenClinicQuestion = useCallback(
     (id: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         clinicQuestions: prev.clinicQuestions.map((q) =>
           q.id === id ? { ...q, status: "pending", resolvedAt: null } : q
@@ -1727,7 +1767,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteClinicQuestion = useCallback(
     (id: string) => {
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         clinicQuestions: prev.clinicQuestions.filter((q) => q.id !== id),
       }));
@@ -1748,7 +1788,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const upsertStudyNote = useCallback(
     (note: StudyNote) => {
-      setState((prev) => {
+      setUserState((prev) => {
         const exists = prev.studyNotes.some(
           (n) => n.topicId === note.topicId && n.track === note.track
         );
@@ -1990,7 +2030,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { error: "Nhóm phải có ít nhất 1 Quản trị viên (Admin)." };
       }
 
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         members: prev.members.filter((m) => m.id !== memberId),
         progress: prev.progress.filter((p) => p.userId !== memberId),
@@ -2055,7 +2095,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         track: input.track,
         targetSpecialty: "",
       };
-      setState((prev) => ({
+      setUserState((prev) => ({
         ...prev,
         members: [...prev.members, newMember],
       }));
@@ -2066,7 +2106,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(
     (settings: WorkspaceSettings) => {
-      setState((prev) => ({ ...prev, settings }));
+      setUserState((prev) => ({ ...prev, settings }));
       void persistToCloud((client) => upsertSettingsRow(client, settings));
     },
     [persistToCloud]
@@ -2082,7 +2122,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!parsed?.members || !parsed?.subjects || !parsed?.topics) {
         return false;
       }
-      setState({
+      setUserState({
         ...createSeedState(),
         ...parsed,
         examPapers: parsed.examPapers || [],
@@ -2098,8 +2138,179 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const resetDemoData = useCallback(() => {
     if (isCloudActive) return;
     const fresh = createSeedState();
-    setState(fresh);
+    setUserState(fresh);
   }, [isCloudActive]);
+
+
+  const syncDiffToCloud = useCallback(
+    (prev: AppState, next: AppState) => {
+      void persistToCloud(async (client, userId) => {
+        // Timeline events
+        if (prev.timelineEvents !== next.timelineEvents) {
+          const prevMap = new Map(prev.timelineEvents.map((e) => [e.id, e]));
+          const nextMap = new Map(next.timelineEvents.map((e) => [e.id, e]));
+          for (const [id, ev] of nextMap) {
+            if (prevMap.get(id) !== ev) {
+              await upsertTimelineEventRow(client, ev, userId);
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deleteTimelineEventRow(client, id);
+            }
+          }
+        }
+        // Resources
+        if (prev.resources !== next.resources) {
+          const prevMap = new Map(prev.resources.map((r) => [r.id, r]));
+          const nextMap = new Map(next.resources.map((r) => [r.id, r]));
+          for (const [id, res] of nextMap) {
+            if (!prevMap.has(id)) {
+              await insertResourceRow(client, res, userId);
+            } else if (prevMap.get(id) !== res) {
+              await updateResourceRow(client, res);
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deleteResourceRow(client, id);
+            }
+          }
+        }
+        // Topic-resource links
+        if (prev.topicResources !== next.topicResources) {
+          const key = (tr: { topicId: string; resourceId: string }) =>
+            `${tr.topicId}::${tr.resourceId}`;
+          const prevMap = new Map(prev.topicResources.map((tr) => [key(tr), tr]));
+          const nextMap = new Map(next.topicResources.map((tr) => [key(tr), tr]));
+          for (const [k, tr] of nextMap) {
+            if (prevMap.get(k) !== tr) {
+              await upsertTopicResourceRow(client, tr);
+            }
+          }
+          for (const [k, tr] of prevMap) {
+            if (!nextMap.has(k)) {
+              await deleteTopicResourceRow(client, tr.topicId, tr.resourceId);
+            }
+          }
+        }
+        // Exam papers
+        if (prev.examPapers !== next.examPapers) {
+          const prevMap = new Map(prev.examPapers.map((ep) => [ep.id, ep]));
+          const nextMap = new Map(next.examPapers.map((ep) => [ep.id, ep]));
+          for (const [id, ep] of nextMap) {
+            if (prevMap.get(id) !== ep) {
+              await upsertExamPaperRow(client, ep, userId);
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deleteExamPaperRow(client, id);
+            }
+          }
+        }
+        // Phases
+        if (prev.phases !== next.phases) {
+          const prevMap = new Map(prev.phases.map((ph) => [ph.id, ph]));
+          const nextMap = new Map(next.phases.map((ph) => [ph.id, ph]));
+          for (const [id, ph] of nextMap) {
+            if (prevMap.get(id) !== ph) {
+              await upsertPhaseRow(client, ph);
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deletePhaseRow(client, id);
+            }
+          }
+        }
+        // Topics
+        if (prev.topics !== next.topics) {
+          const prevMap = new Map(prev.topics.map((t) => [t.id, t]));
+          const nextMap = new Map(next.topics.map((t) => [t.id, t]));
+          for (const [id, t] of nextMap) {
+            if (!prevMap.has(id)) {
+              await insertTopicRow(client, t);
+            } else if (prevMap.get(id) !== t) {
+              await updateTopicRow(client, t.id, {
+                title: t.title,
+                sectionId: t.sectionId,
+                priority: t.priority,
+                lecturerTag: t.lecturerTag,
+                studyTip: t.studyTip,
+                sprintId: t.sprintId,
+              });
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deleteTopicRow(client, id);
+            }
+          }
+        }
+        // Sections
+        if (prev.sections !== next.sections) {
+          const prevMap = new Map(prev.sections.map((s) => [s.id, s]));
+          const nextMap = new Map(next.sections.map((s) => [s.id, s]));
+          for (const [id, s] of nextMap) {
+            if (!prevMap.has(id)) {
+              await insertSectionRow(client, s);
+            } else if (prevMap.get(id) !== s) {
+              await updateSectionRow(client, s.id, s.name);
+            }
+          }
+          for (const id of prevMap.keys()) {
+            if (!nextMap.has(id)) {
+              await deleteSectionRow(client, id);
+            }
+          }
+        }
+        // Progress
+        if (prev.progress !== next.progress) {
+          const pKey = (r: UserTopicProgress) => `${r.userId}::${r.topicId}`;
+          const prevMap = new Map(prev.progress.map((r) => [pKey(r), r]));
+          for (const row of next.progress) {
+            if (prevMap.get(pKey(row)) !== row) {
+              await upsertProgressRow(client, row);
+            }
+          }
+        }
+        // Settings
+        if (prev.settings !== next.settings) {
+          await upsertSettingsRow(client, next.settings);
+        }
+      });
+    },
+    [persistToCloud]
+  );
+
+  const undoLastAction = useCallback(() => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const prevSnapshot = stack[stack.length - 1];
+    const current = stateRef.current;
+    undoStackRef.current = stack.slice(0, -1);
+    redoStackRef.current = [...redoStackRef.current.slice(-34), current];
+    setUndoDepth(undoStackRef.current.length);
+    setRedoDepth(redoStackRef.current.length);
+    setState(prevSnapshot);
+    syncDiffToCloud(current, prevSnapshot);
+    flashUndoToast("Đã hoàn tác thao tác gần nhất (Ctrl+Z)");
+  }, [syncDiffToCloud, flashUndoToast]);
+
+  const redoLastAction = useCallback(() => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const nextSnapshot = stack[stack.length - 1];
+    const current = stateRef.current;
+    redoStackRef.current = stack.slice(0, -1);
+    undoStackRef.current = [...undoStackRef.current.slice(-34), current];
+    setUndoDepth(undoStackRef.current.length);
+    setRedoDepth(redoStackRef.current.length);
+    setState(nextSnapshot);
+    syncDiffToCloud(current, nextSnapshot);
+    flashUndoToast("Đã làm lại thao tác (Ctrl+Y)");
+  }, [syncDiffToCloud, flashUndoToast]);
 
   const value: StoreContextValue = {
     state,
@@ -2138,6 +2349,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateMemberSyncPrefs,
     darkMode,
     toggleDarkMode,
+    canUndo: undoDepth > 0,
+    canRedo: redoDepth > 0,
+    undoCount: undoDepth,
+    undoToast,
+    undoLastAction,
+    redoLastAction,
     commandOpen,
     setCommandOpen,
     previewResource,

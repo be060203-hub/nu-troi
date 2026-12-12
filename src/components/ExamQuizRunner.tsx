@@ -60,27 +60,27 @@ const HIGHLIGHT_STYLES: Record<
 > = {
   yellow: {
     label: "Vàng",
-    markClass: "bg-amber-200/90 text-slate-900",
+    markClass: "bg-amber-200/90 text-slate-900 dark:bg-amber-400/35 dark:text-amber-100",
     dotClass: "bg-amber-300 border-amber-500",
-    rowClass: "bg-amber-50/90 border-l-4 border-amber-400",
+    rowClass: "bg-amber-50/90 border-l-4 border-amber-400 dark:bg-amber-500/15 dark:border-amber-400",
   },
   green: {
     label: "Xanh lá",
-    markClass: "bg-emerald-200/90 text-slate-900",
+    markClass: "bg-emerald-200/90 text-slate-900 dark:bg-emerald-400/35 dark:text-emerald-100",
     dotClass: "bg-emerald-300 border-emerald-500",
-    rowClass: "bg-emerald-50/85 border-l-4 border-emerald-400",
+    rowClass: "bg-emerald-50/85 border-l-4 border-emerald-400 dark:bg-emerald-500/15 dark:border-emerald-400",
   },
   pink: {
     label: "Hồng",
-    markClass: "bg-pink-200/90 text-slate-900",
+    markClass: "bg-pink-200/90 text-slate-900 dark:bg-pink-400/35 dark:text-pink-100",
     dotClass: "bg-pink-300 border-pink-500",
-    rowClass: "bg-pink-50/85 border-l-4 border-pink-400",
+    rowClass: "bg-pink-50/85 border-l-4 border-pink-400 dark:bg-pink-500/15 dark:border-pink-400",
   },
   blue: {
     label: "Xanh dương",
-    markClass: "bg-sky-200/90 text-slate-900",
+    markClass: "bg-sky-200/90 text-slate-900 dark:bg-sky-400/35 dark:text-sky-100",
     dotClass: "bg-sky-300 border-sky-500",
-    rowClass: "bg-sky-50/85 border-l-4 border-sky-400",
+    rowClass: "bg-sky-50/85 border-l-4 border-sky-400 dark:bg-sky-500/15 dark:border-sky-400",
   },
 };
 
@@ -633,17 +633,17 @@ export function ExamQuizRunner({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-100">
+    <div data-quiz-runner-open="true" className="fixed inset-0 z-50 flex flex-col bg-slate-100 text-slate-900 dark:text-slate-100 dark:bg-slate-950 dark:text-slate-100">
       {/* Sticky Top Header */}
-      <header className="border-b border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-base font-bold text-slate-900">
+              <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100">
                 {quiz.title}
               </h2>
               {lastSavedTime && (
-                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                <span className="rounded-md bg-emerald-50 dark:bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                   Đã lưu {lastSavedTime}
                 </span>
               )}
@@ -653,20 +653,20 @@ export function ExamQuizRunner({
                 </span>
               )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <span>{stats.total} câu</span>
               <span>•</span>
               <span>
-                Ans của tôi: <strong className="text-slate-700">{stats.marked}</strong>
+                Ans của tôi: <strong className="text-slate-700 dark:text-slate-200">{stats.marked}</strong>
               </span>
               <span>•</span>
               <span>
-                Note: <strong className="text-slate-700">{stats.noted}</strong>
+                Note: <strong className="text-slate-700 dark:text-slate-200">{stats.noted}</strong>
               </span>
               {stats.edited > 0 && (
                 <>
                   <span>•</span>
-                  <span className="font-medium text-blue-700">
+                  <span className="font-medium text-blue-700 dark:text-sky-300">
                     Đã sửa: {stats.edited}
                   </span>
                 </>
@@ -682,12 +682,12 @@ export function ExamQuizRunner({
               onClick={handleUndo}
               disabled={undoStack.length === 0}
               title="Hoàn tác thao tác vừa làm (Ctrl+Z)"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Ctrl+Z</span>
               {undoStack.length > 0 && (
-                <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600">
+                <span className="rounded bg-slate-100 dark:bg-slate-800 px-1 text-[10px] text-slate-600 dark:text-slate-300">
                   {undoStack.length}
                 </span>
               )}
@@ -698,7 +698,7 @@ export function ExamQuizRunner({
               onClick={handleRedo}
               disabled={redoStack.length === 0}
               title="Làm lại bước vừa hoàn tác (Ctrl+Y)"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
@@ -718,7 +718,7 @@ export function ExamQuizRunner({
             <button
               type="button"
               onClick={handleResetAttempt}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100"
               title="Xóa hết highlight và ans cũ để làm lại từ đầu"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -728,7 +728,7 @@ export function ExamQuizRunner({
             <button
               type="button"
               onClick={toggleRevealAll}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               {allRevealed ? (
                 <>
@@ -746,7 +746,7 @@ export function ExamQuizRunner({
             <button
               type="button"
               onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
-              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-sky-500/35 bg-blue-50 dark:bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-100"
               title="Xuất file .doc (Google Docs)"
             >
               <FileText className="h-3.5 w-3.5" />
@@ -756,7 +756,7 @@ export function ExamQuizRunner({
             <button
               type="button"
               onClick={() => exportQuizToGoogleSheetCsv(quiz, attempt)}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
               title="Xuất file .csv (Google Sheets)"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -775,15 +775,15 @@ export function ExamQuizRunner({
         </div>
 
         {/* Second row: Highlighter Controls + Search + Filters */}
-        <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+        <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setHighlightEnabled((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
                 highlightEnabled
-                  ? "border-amber-300 bg-amber-50 text-amber-900"
-                  : "border-slate-200 bg-slate-50 text-slate-500"
+                  ? "border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200"
+                  : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400"
               }`}
             >
               <Highlighter className="h-3.5 w-3.5" />
@@ -791,7 +791,7 @@ export function ExamQuizRunner({
             </button>
 
             {highlightEnabled && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1">
                 {COLOR_ORDER.map((c) => (
                   <button
                     key={c}
@@ -807,7 +807,7 @@ export function ExamQuizRunner({
                     }`}
                   />
                 ))}
-                <span className="ml-1 hidden text-[11px] text-slate-500 sm:inline">
+                <span className="ml-1 hidden text-[11px] text-slate-500 dark:text-slate-400 sm:inline">
                   Quét chữ để tô · Bấm chữ tô để xóa · Ctrl+Z để quay lại
                 </span>
               </div>
@@ -822,7 +822,7 @@ export function ExamQuizRunner({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm câu hỏi, từ khóa..."
-                className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none sm:w-52"
+                className="w-44 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 py-1 pl-8 pr-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none sm:w-52"
               />
             </div>
 
@@ -842,8 +842,8 @@ export function ExamQuizRunner({
                   onClick={() => setFilterMode(tab.id)}
                   className={`rounded-md px-2 py-1 font-medium transition ${
                     filterMode === tab.id
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-white text-slate-900 dark:text-slate-100 shadow-sm"
+                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:text-slate-100"
                   }`}
                 >
                   {tab.label}
@@ -859,7 +859,7 @@ export function ExamQuizRunner({
         {/* Scrollable Question Cards */}
         <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
           {filteredQuestions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:text-slate-400">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
             </div>
           ) : (
@@ -879,7 +879,7 @@ export function ExamQuizRunner({
                 <article
                   key={q.id}
                   id={`mcq-card-${q.id}`}
-                  className="scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+                  className="scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 shadow-sm dark:bg-slate-900"
                 >
                   {isEditingThis && editDraft ? (
                     /* FULL INLINE EDITOR: Question Stem + 4 Options + Answer + Explanation + Sources */
@@ -901,7 +901,7 @@ export function ExamQuizRunner({
                           <button
                             type="button"
                             onClick={cancelEditing}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             Hủy
                           </button>
@@ -917,7 +917,7 @@ export function ExamQuizRunner({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                           Nội dung câu hỏi:
                         </label>
                         <textarea
@@ -927,17 +927,17 @@ export function ExamQuizRunner({
                             setEditDraft({ ...editDraft, stem: e.target.value })
                           }
                           placeholder="Nhập nội dung câu hỏi..."
-                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                         />
                       </div>
 
                       <div className="space-y-2">
-                        <label className="block text-xs font-semibold text-slate-700">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
                           4 phương án A, B, C, D:
                         </label>
                         {OPTION_KEYS.map((key) => (
                           <div key={key} className="flex items-center gap-2">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-bold text-slate-800">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-bold text-slate-800 dark:text-slate-100">
                               {key}
                             </span>
                             <input
@@ -953,14 +953,14 @@ export function ExamQuizRunner({
                                 })
                               }
                               placeholder={`Nội dung phương án ${key}...`}
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                             />
                           </div>
                         ))}
                       </div>
 
                       <div>
-                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                           Đáp án đúng chuẩn nhất:
                         </label>
                         <div className="flex flex-wrap items-center gap-2">
@@ -977,7 +977,7 @@ export function ExamQuizRunner({
                               className={`flex h-8 w-10 items-center justify-center rounded-lg border text-xs font-bold transition ${
                                 editDraft.correctAnswer === opt
                                   ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400"
+                                  : "border-slate-300 bg-white text-slate-700 dark:text-slate-200 hover:border-emerald-400"
                               }`}
                             >
                               {opt}
@@ -994,7 +994,7 @@ export function ExamQuizRunner({
                             className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                               editDraft.correctAnswer === null
                                 ? "border-slate-700 bg-slate-700 text-white"
-                                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                                : "border-slate-300 bg-white text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                             }`}
                           >
                             Chưa chốt
@@ -1003,7 +1003,7 @@ export function ExamQuizRunner({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                           Giải thích chi tiết:
                         </label>
                         <textarea
@@ -1016,13 +1016,13 @@ export function ExamQuizRunner({
                             })
                           }
                           placeholder="Nhập lời giải chi tiết..."
-                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
+                          className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                         />
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                             Nguồn tài liệu đối chiếu:
                           </label>
                           <input
@@ -1035,11 +1035,11 @@ export function ExamQuizRunner({
                               })
                             }
                             placeholder="VD: Giáo trình Ngoại TQ PNT 2025, trang 42"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                             Nguồn đề gốc:
                           </label>
                           <input
@@ -1052,7 +1052,7 @@ export function ExamQuizRunner({
                               })
                             }
                             placeholder="VD: Câu 15 (Trang 3) - Đề BSNT 2024"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1067,13 +1067,13 @@ export function ExamQuizRunner({
                               Câu {q.number}
                             </span>
                             {q.questionSource && (
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                                 {q.questionSource}
                               </span>
                             )}
                             {q.editedAt && (
                               <span
-                                className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
+                                className="rounded-md bg-blue-50 dark:bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-sky-300"
                                 title={`Sửa lần cuối: ${new Date(
                                   q.editedAt
                                 ).toLocaleString("vi-VN")}`}
@@ -1082,7 +1082,7 @@ export function ExamQuizRunner({
                               </span>
                             )}
                             {markedOpt && (
-                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
                                 Ans của tôi: {markedOpt}
                               </span>
                             )}
@@ -1092,7 +1092,7 @@ export function ExamQuizRunner({
                             <button
                               type="button"
                               onClick={() => startEditing(q)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-blue-300 hover:bg-blue-50 dark:bg-sky-500/15 hover:text-blue-700 dark:text-sky-300"
                               title="Chỉnh sửa nội dung câu hỏi, 4 đáp án hoặc lời giải"
                             >
                               <Pencil className="h-3.5 w-3.5" />
@@ -1109,8 +1109,8 @@ export function ExamQuizRunner({
                               }
                               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
                                 noteValue.trim()
-                                  ? "border-amber-300 bg-amber-50 text-amber-800"
-                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                  ? "border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                  : "border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               }`}
                               title="Ghi chú cá nhân"
                             >
@@ -1124,7 +1124,7 @@ export function ExamQuizRunner({
                               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
                                 isFlagged
                                   ? "border-orange-300 bg-orange-50 text-orange-700"
-                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                  : "border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               }`}
                               title="Gắn cờ xem lại"
                             >
@@ -1135,7 +1135,7 @@ export function ExamQuizRunner({
                               <button
                                 type="button"
                                 onClick={() => clearQuestionHighlights(q.id)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1 text-xs text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:text-slate-100"
                                 title="Xóa highlight của câu này"
                               >
                                 <Eraser className="h-3.5 w-3.5" />
@@ -1150,7 +1150,7 @@ export function ExamQuizRunner({
                             onMouseUp={() =>
                               handleMouseUpHighlight(q.id, "stem")
                             }
-                            className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 select-text"
+                            className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 dark:text-slate-100 select-text"
                           >
                             {renderHighlightedText(
                               q.stem || "(Chưa có nội dung câu hỏi)",
@@ -1160,7 +1160,7 @@ export function ExamQuizRunner({
                             )}
                           </p>
 
-                          <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3">
+                          <div className="mt-3 space-y-1.5 border-t border-slate-200/80 dark:border-slate-800 pt-3">
                             {OPTION_KEYS.map((key) => {
                               const isMarked = markedOpt === key;
                               const optHighlights = qHighlights[key] || [];
@@ -1170,7 +1170,7 @@ export function ExamQuizRunner({
                                   className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${
                                     isMarked
                                       ? HIGHLIGHT_STYLES.yellow.rowClass
-                                      : "hover:bg-slate-100/80"
+                                      : "hover:bg-slate-100 dark:hover:bg-slate-800/80"
                                   }`}
                                 >
                                   <button
@@ -1184,7 +1184,7 @@ export function ExamQuizRunner({
                                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
                                       isMarked
                                         ? "bg-amber-400 text-slate-950 shadow-sm"
-                                        : "border border-slate-300 bg-white text-slate-700 group-hover:border-amber-400 group-hover:bg-amber-50"
+                                        : "border border-slate-300 bg-white text-slate-700 dark:text-slate-200 group-hover:border-amber-400 group-hover:bg-amber-50"
                                     }`}
                                   >
                                     {key}
@@ -1194,7 +1194,7 @@ export function ExamQuizRunner({
                                     onMouseUp={() =>
                                       handleMouseUpHighlight(q.id, key)
                                     }
-                                    className="flex-1 text-sm leading-relaxed text-slate-800 select-text"
+                                    className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 select-text"
                                   >
                                     {renderHighlightedText(
                                       q.options[key] || "(Trống)",
@@ -1211,9 +1211,9 @@ export function ExamQuizRunner({
 
                         {/* Personal Note Box */}
                         {isNoteVisible && (
-                          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                          <div className="mt-3 rounded-xl border border-amber-200 dark:border-amber-500/35 bg-amber-50/70 p-3">
                             <div className="mb-1.5 flex items-center justify-between">
-                              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                                 <StickyNote className="h-3.5 w-3.5" />
                                 Ghi chú của tôi
                               </label>
@@ -1240,19 +1240,19 @@ export function ExamQuizRunner({
                                 noteUndoCapturedRef.current[q.id] = false;
                               }}
                               placeholder="Ghi nhanh lý do chọn ans, mẹo nhớ hoặc điểm cần lưu ý..."
-                              className="w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                              className="w-full resize-y rounded-lg border border-amber-200 dark:border-amber-500/35 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
                             />
                           </div>
                         )}
                       </div>
 
                       {/* Bottom Expandable Answer & Explanation */}
-                      <div className="border-t border-slate-200 bg-slate-50/80">
+                      <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80/80">
                         <div className="flex items-center justify-between px-4 py-2.5 sm:px-5">
                           <button
                             type="button"
                             onClick={() => toggleReveal(q.id)}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:text-blue-900"
                           >
                             {isRevealed ? (
                               <>
@@ -1271,7 +1271,7 @@ export function ExamQuizRunner({
                             <button
                               type="button"
                               onClick={() => startEditing(q)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-sky-500/35 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                               Sửa đáp án / lời giải
@@ -1280,9 +1280,9 @@ export function ExamQuizRunner({
                         </div>
 
                         {isRevealed && (
-                          <div className="space-y-2.5 border-t border-slate-200/80 bg-white px-4 py-4 sm:px-5">
+                          <div className="space-y-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-white px-4 py-4 sm:px-5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-200">
                                 <Check className="h-3.5 w-3.5" />
                                 Đáp án đúng: {q.correctAnswer || "Chưa chốt"}
                               </span>
@@ -1290,16 +1290,16 @@ export function ExamQuizRunner({
                               {q.editedAt &&
                                 q.originalCorrectAnswer &&
                                 q.originalCorrectAnswer !== q.correctAnswer && (
-                                  <span className="text-xs text-blue-700">
+                                  <span className="text-xs text-blue-700 dark:text-sky-300">
                                     (Đã sửa từ {q.originalCorrectAnswer} →{" "}
                                     {q.correctAnswer || "Chưa chốt"})
                                   </span>
                                 )}
 
                               {markedOpt && (
-                                <span className="text-xs text-slate-500">
+                                <span className="text-xs text-slate-500 dark:text-slate-400">
                                   · Ans bạn đánh dấu:{" "}
-                                  <strong className="text-slate-800">
+                                  <strong className="text-slate-800 dark:text-slate-100">
                                     {markedOpt}
                                   </strong>
                                 </span>
@@ -1307,7 +1307,7 @@ export function ExamQuizRunner({
                             </div>
 
                             {q.explanation ? (
-                              <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                              <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                                 {q.explanation}
                               </div>
                             ) : (
@@ -1341,7 +1341,7 @@ export function ExamQuizRunner({
           <button
             type="button"
             onClick={handleAddNewQuestion}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:text-sky-300"
           >
             <Plus className="h-4 w-4" />
             Thêm câu hỏi mới vào đề này
@@ -1349,9 +1349,9 @@ export function ExamQuizRunner({
         </main>
 
         {/* Right Sticky Quick Jump Palette */}
-        <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:flex">
+        <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 shadow-sm dark:bg-slate-900 lg:flex">
           <div className="border-b border-slate-100 px-3.5 py-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
               Danh sách câu ({quiz.questions.length})
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-400">
@@ -1380,7 +1380,7 @@ export function ExamQuizRunner({
                     className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
                       hasMarked
                         ? "border-amber-400 bg-amber-100 text-amber-950"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-blue-300 hover:bg-blue-50"
                     }`}
                   >
                     {q.number}
@@ -1399,7 +1399,7 @@ export function ExamQuizRunner({
             </div>
           </div>
 
-          <div className="space-y-1 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5 text-[11px] text-slate-500">
+          <div className="space-y-1 border-t border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/70/70 px-3 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded border border-amber-400 bg-amber-100" />
               <span>Đã highlight ans</span>

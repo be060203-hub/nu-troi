@@ -21,6 +21,7 @@ import {
   Settings,
   Stethoscope,
   Sun,
+  Undo2,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { cn } from "@/lib/utils";
@@ -52,6 +53,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isSuperAdmin,
     darkMode,
     toggleDarkMode,
+    canUndo,
+    undoCount,
+    undoToast,
+    undoLastAction,
+    redoLastAction,
     setCommandOpen,
     isSupabaseReady,
     authUser,
@@ -85,6 +91,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [menuOpen]);
 
+  // Global Ctrl+Z / Ctrl+Y Undo-Redo across the entire web app
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      // Let ExamQuizRunner handle its own 60-step Ctrl+Z when open
+      if (document.querySelector('[data-quiz-runner-open="true"]')) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoLastAction();
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        redoLastAction();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undoLastAction, redoLastAction]);
+
   const handleSeedCloud = async () => {
     setSeedingCloud(true);
     setSeedErr(null);
@@ -95,7 +133,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const syncDot = (() => {
     if (!isSupabaseReady || localPreviewMode) {
-      return { label: localPreviewMode ? "Dùng tạm" : "Local", dot: "bg-amber-400" };
+      return {
+        label: localPreviewMode ? "Dùng tạm" : "Local",
+        dot: "bg-amber-400",
+      };
     }
     if (syncStatus === "syncing") {
       return { label: "Đang lưu...", dot: "bg-sky-400 animate-pulse" };
@@ -112,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AuthGate>
       <div className="flex min-h-screen flex-col">
         {/* Sleek Single-Row Sticky Header */}
-        <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md">
+        <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md dark:border-slate-800/90 dark:bg-slate-950/95">
           <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4">
             {/* Brand */}
             <div className="flex items-center gap-2.5">
@@ -120,8 +161,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href="/"
                 className="flex items-center gap-2 hover:opacity-90"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/25">
-                  <Stethoscope className="h-4 w-4 text-white" />
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/25 dark:bg-surgical-500/20 dark:ring-surgical-400/35">
+                  <Stethoscope className="h-4 w-4 text-white dark:text-surgical-300" />
                 </div>
                 <span className="font-cond text-lg font-extrabold tracking-tight text-white">
                   {state.settings.groupName}
@@ -129,15 +170,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
 
               {isSuperAdmin ? (
-                <div className="hidden items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold sm:inline-flex">
+                <div className="hidden items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold dark:bg-slate-800/90 sm:inline-flex">
                   <button
                     type="button"
                     onClick={() => setActiveTrack("ngoai")}
                     className={cn(
                       "rounded-md px-2 py-0.5 transition",
                       activeTrack === "ngoai"
-                        ? "bg-white text-surgical-900"
-                        : "text-blue-100/80 hover:text-white"
+                        ? "bg-white text-surgical-900 dark:bg-surgical-500 dark:text-white"
+                        : "text-blue-100/80 hover:text-white dark:text-slate-300"
                     )}
                   >
                     Ngoại
@@ -148,8 +189,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       "rounded-md px-2 py-0.5 transition",
                       activeTrack === "noi"
-                        ? "bg-white text-surgical-900"
-                        : "text-blue-100/80 hover:text-white"
+                        ? "bg-white text-surgical-900 dark:bg-surgical-500 dark:text-white"
+                        : "text-blue-100/80 hover:text-white dark:text-slate-300"
                     )}
                   >
                     Nội
@@ -177,8 +218,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
                       active
-                        ? "bg-white/18 text-white shadow-xs"
-                        : "text-blue-100/80 hover:bg-white/10 hover:text-white"
+                        ? "bg-white/18 text-white shadow-xs dark:bg-surgical-500/25 dark:text-sky-200 dark:ring-1 dark:ring-surgical-400/30"
+                        : "text-blue-100/80 hover:bg-white/10 hover:text-white dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white"
                     )}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -188,17 +229,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </nav>
 
-            {/* Right Controls: Search + Unified Account/Menu Dropdown */}
+            {/* Right Controls: Undo + Search + Unified Account/Menu Dropdown */}
             <div className="flex items-center gap-2">
+              {canUndo && (
+                <button
+                  type="button"
+                  onClick={undoLastAction}
+                  title={`Hoàn tác thao tác gần nhất (Ctrl+Z · ${undoCount} bước)`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Hoàn tác</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
                 title="Tìm kiếm nhanh (Ctrl+K)"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-blue-100 transition hover:bg-white/20 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-blue-100 transition hover:bg-white/20 hover:text-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Search className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">Tìm nhanh</span>
-                <kbd className="hidden rounded border border-white/20 bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/90 sm:inline">
+                <kbd className="hidden rounded border border-white/20 bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/90 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 sm:inline">
                   Ctrl K
                 </kbd>
               </button>
@@ -219,7 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
                 >
                   <span
                     className="h-2.5 w-2.5 rounded-full ring-1 ring-white/60"
@@ -228,17 +281,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="max-w-[84px] truncate">
                     {activeMember.shortName}
                   </span>
-                  <ChevronDown className="h-3.5 w-3.5 text-blue-200" />
+                  <ChevronDown className="h-3.5 w-3.5 text-blue-200 dark:text-slate-400" />
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                  <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                     {/* Sync status header */}
                     <div className="border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
-                      <p className="truncate text-xs font-bold">
+                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
                         {activeMember.fullName}
                       </p>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                         <span
                           className={cn("h-2 w-2 rounded-full", syncDot.dot)}
                         />
@@ -255,7 +308,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         <select
                           value={activeMember.id}
                           onChange={(e) => setActiveMemberId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         >
                           {state.members.map((m) => (
                             <option key={m.id} value={m.id}>
@@ -276,12 +329,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             key={item.href}
                             href={item.href}
                             className={cn(
-                              "flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition hover:bg-slate-50 dark:hover:bg-slate-800",
+                              "flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800",
                               active &&
-                                "bg-surgical-50 font-semibold text-surgical-700 dark:bg-surgical-950/40 dark:text-surgical-300"
+                                "bg-surgical-50 font-semibold text-surgical-700 dark:bg-surgical-500/20 dark:text-sky-300"
                             )}
                           >
-                            <Icon className="h-3.5 w-3.5 text-slate-400" />
+                            <Icon className="h-3.5 w-3.5 text-slate-400 dark:text-slate-400" />
                             {item.label}
                           </Link>
                         );
@@ -296,18 +349,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         className="flex w-full items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         {darkMode ? (
-                          <Sun className="h-3.5 w-3.5 text-amber-500" />
+                          <Sun className="h-3.5 w-3.5 text-amber-400" />
                         ) : (
                           <Moon className="h-3.5 w-3.5 text-slate-400" />
                         )}
-                        {darkMode ? "Giao diện Sáng" : "Giao diện Tối"}
+                        {darkMode ? "Chuyển Giao diện Sáng" : "Chuyển Giao diện Tối"}
                       </button>
 
                       {isSupabaseReady && authUser && (
                         <button
                           type="button"
                           onClick={() => signOut()}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
                         >
                           <LogOut className="h-3.5 w-3.5" />
                           Đăng xuất
@@ -363,7 +416,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* Mobile Bottom Nav — 4 primary tabs */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 lg:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active =
@@ -377,7 +430,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={cn(
                   "flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold",
                   active
-                    ? "text-surgical-700 dark:text-surgical-300"
+                    ? "text-surgical-700 dark:text-sky-300"
                     : "text-slate-500 dark:text-slate-400"
                 )}
               >
@@ -387,6 +440,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
+
+        {/* Global Undo/Redo Floating Toast */}
+        {undoToast && (
+          <div className="fixed bottom-16 right-4 z-[60] flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/95 px-3.5 py-2 text-xs font-semibold text-slate-100 shadow-2xl backdrop-blur-md lg:bottom-5">
+            <Undo2 className="h-3.5 w-3.5 text-amber-400" />
+            <span>{undoToast}</span>
+          </div>
+        )}
 
         <CommandSearch />
         <DrivePreviewModal />

@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import type { ProgressStatus, TopicPriority } from "@/types";
 import {
   cn,
@@ -1271,22 +1272,24 @@ function SyllabusContent() {
                 <label className="font-semibold text-slate-700 dark:text-slate-300">
                   Thuộc chương / phân môn
                 </label>
-                <select
-                  value={newTopicSectionId}
-                  onChange={(e) => setNewTopicSectionId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                >
-                  {mySections.map((sec) => {
-                    const sub = state.subjects.find(
-                      (s) => s.id === sec.subjectId
-                    );
-                    return (
-                      <option key={sec.id} value={sec.id}>
-                        {sub?.name} — {sec.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    value={newTopicSectionId}
+                    onChange={setNewTopicSectionId}
+                    options={mySections.map((sec) => {
+                      const sub = state.subjects.find(
+                        (s) => s.id === sec.subjectId
+                      );
+                      return {
+                        value: sec.id,
+                        label: sec.name,
+                        sublabel: sub?.name,
+                      };
+                    })}
+                    placeholder="Chọn chương / phân môn..."
+                    searchPlaceholder="Gõ tên môn hoặc chương..."
+                  />
+                </div>
               </div>
 
               <div>
@@ -1394,22 +1397,24 @@ function SyllabusContent() {
                 <label className="font-semibold text-slate-700 dark:text-slate-300">
                   Nạp vào chương
                 </label>
-                <select
-                  value={importSectionId}
-                  onChange={(e) => setImportSectionId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                >
-                  {mySections.map((sec) => {
-                    const sub = state.subjects.find(
-                      (s) => s.id === sec.subjectId
-                    );
-                    return (
-                      <option key={sec.id} value={sec.id}>
-                        {sub?.name} — {sec.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    value={importSectionId}
+                    onChange={setImportSectionId}
+                    options={mySections.map((sec) => {
+                      const sub = state.subjects.find(
+                        (s) => s.id === sec.subjectId
+                      );
+                      return {
+                        value: sec.id,
+                        label: sec.name,
+                        sublabel: sub?.name,
+                      };
+                    })}
+                    placeholder="Chọn chương cần nạp..."
+                    searchPlaceholder="Gõ tên môn hoặc chương..."
+                  />
+                </div>
               </div>
 
               <div>

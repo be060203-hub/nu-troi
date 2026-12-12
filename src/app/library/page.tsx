@@ -2,713 +2,714 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  BookMarked,
+  BookOpen,
   ChevronDown,
   ChevronRight,
+  Edit3,
   ExternalLink,
   Eye,
+  FileText,
   FolderOpen,
-  Pencil,
+  Link2,
   Plus,
+  Presentation,
   Search,
   Trash2,
+  Unlink,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import type {
-  ReferenceTier,
-  Resource,
-  ResourceTrack,
-  ResourceType,
-} from "@/types";
-import {
-  cn,
-  REFERENCE_TIER_META,
-  RESOURCE_TYPE_META,
-  RESOURCE_TYPE_ORDER,
-  SUBJECT_COLOR_HEX,
-  TRACK_META,
-} from "@/lib/utils";
-import { ResourceTypeBadge } from "@/components/StatusBadge";
-import { DRIVE_FOLDERS } from "@/data/driveBooks";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import type { Resource, ResourceTrack } from "@/types";
+import { cn, SUBJECT_COLOR_HEX, TRACK_META } from "@/lib/utils";
 
-const GENERAL_KEY = "__general__";
+function normalizeText(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
 
 export default function LibraryPage() {
   const {
+    state,
     activeTrack,
     mySubjects,
+    mySections,
     myTopics,
     visibleResources,
+    setPreviewResource,
     addResource,
     updateResource,
     deleteResource,
-    setPreviewResource,
+    linkResourceToTopic,
+    unlinkResourceFromTopic,
   } = useStore();
 
-  const [tierFilter, setTierFilter] = useState<"all" | ReferenceTier>("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | ResourceType>("all");
-  const [search, setSearch] = useState("");
-  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>("");
+  const [onlyTopicsWithSlides, setOnlyTopicsWithSlides] = useState(false);
+  const [collapsedSubjects, setCollapsedSubjects] = useState<
+    Record<string, boolean>
+  >({});
 
-  // Toggle states
-  const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
-
-  // Add / Edit modal
+  // Streamlined 4-field Add/Edit Resource Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingResource, setEditingResource] = useState<Resource | null>(null);
-  const [title, setTitle] = useState("");
-  const [resType, setResType] = useState<ResourceType>("book");
-  const [refTier, setRefTier] = useState<ReferenceTier>("primary");
-  const [resTrack, setResTrack] = useState<ResourceTrack>(activeTrack);
-  const [driveUrl, setDriveUrl] = useState("");
-  const [subjectId, setSubjectId] = useState<string>("sub_ngoai");
-  const [examYear, setExamYear] = useState("");
-  const [sourceLabel, setSourceLabel] = useState("");
-  const [linkTopicId, setLinkTopicId] = useState("");
-  const [pageHint, setPageHint] = useState("");
+  const [formTitle, setFormTitle] = useState("");
+  const [formUrl, setFormUrl] = useState("");
+  const [formSubjectId, setFormSubjectId] = useState<string>("");
+  const [formTopicId, setFormTopicId] = useState<string>("");
 
-  const displayedSubjects = useMemo(
-    () => [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder),
+  const subjectMap = useMemo(
+    () => new Map(mySubjects.map((s) => [s.id, s])),
     [mySubjects]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return visibleResources
-      .filter((r) =>
-        tierFilter === "all"
-          ? true
-          : (r.referenceTier || "primary") === tierFilter
-      )
-      .filter((r) => (typeFilter === "all" ? true : r.resourceType === typeFilter))
-      .filter((r) => {
-        if (!q) return true;
-        return (
-          r.title.toLowerCase().includes(q) ||
-          r.sourceLabel.toLowerCase().includes(q) ||
-          String(r.examYear || "").includes(q)
-        );
-      });
-  }, [visibleResources, tierFilter, typeFilter, search]);
+  const sectionMap = useMemo(
+    () => new Map(mySections.map((s) => [s.id, s])),
+    [mySections]
+  );
 
-  const subjectGroups = useMemo(() => {
-    const groups: Array<{
-      key: string;
-      name: string;
-      subjectId: string | null;
-      primaryItems: Resource[];
-      secondaryItems: Resource[];
-    }> = displayedSubjects.map((sub) => {
-      const items = filtered.filter((r) => r.subjectId === sub.id);
-      return {
-        key: sub.id,
-        name: sub.name,
-        subjectId: sub.id,
-        primaryItems: items.filter(
-          (r) => (r.referenceTier || "primary") === "primary"
-        ),
-        secondaryItems: items.filter(
-          (r) => (r.referenceTier || "primary") === "secondary"
-        ),
-      };
-    });
+  const resourceMap = useMemo(
+    () => new Map(visibleResources.map((r) => [r.id, r])),
+    [visibleResources]
+  );
 
-    const generalItems = filtered.filter((r) => !r.subjectId);
-    groups.push({
-      key: GENERAL_KEY,
-      name: "Tài liệu chung & Quy chế PNT",
-      subjectId: null,
-      primaryItems: generalItems.filter(
-        (r) => (r.referenceTier || "primary") === "primary"
-      ),
-      secondaryItems: generalItems.filter(
-        (r) => (r.referenceTier || "primary") === "secondary"
-      ),
-    });
-
-    return groups.filter((g) =>
-      search.trim() || typeFilter !== "all" || tierFilter !== "all"
-        ? g.primaryItems.length + g.secondaryItems.length > 0
-        : true
-    );
-  }, [displayedSubjects, filtered, search, typeFilter, tierFilter]);
-
-  const typeCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: visibleResources.length };
-    for (const t of RESOURCE_TYPE_ORDER) counts[t] = 0;
-    for (const r of visibleResources) {
-      counts[r.resourceType] = (counts[r.resourceType] || 0) + 1;
+  // Map topicId -> linked Resource[]
+  const topicSlidesMap = useMemo(() => {
+    const map = new Map<string, Resource[]>();
+    for (const tr of state.topicResources) {
+      const res = resourceMap.get(tr.resourceId);
+      if (!res) continue;
+      const list = map.get(tr.topicId) || [];
+      if (!list.some((item) => item.id === res.id)) {
+        list.push(res);
+      }
+      map.set(tr.topicId, list);
     }
-    return counts;
-  }, [visibleResources]);
+    return map;
+  }, [state.topicResources, resourceMap]);
 
-  const isSubjectOpen = (key: string) =>
-    search.trim() !== "" || typeFilter !== "all" || tierFilter !== "all"
-      ? true
-      : (openSubjects[key] ?? true);
+  // Reverse map resourceId -> first linked topicId (for editing)
+  const resourceFirstTopicMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const tr of state.topicResources) {
+      if (!map.has(tr.resourceId)) {
+        map.set(tr.resourceId, tr.topicId);
+      }
+    }
+    return map;
+  }, [state.topicResources]);
 
-  const openCreateModal = (
-    preSubjectId?: string | null,
-    preTier: ReferenceTier = "primary"
-  ) => {
-    setEditingResource(null);
-    setTitle("");
-    setResType("book");
-    setRefTier(preTier);
-    setResTrack(activeTrack);
-    setDriveUrl("");
-    setSubjectId(
-      preSubjectId === null
-        ? "none"
-        : preSubjectId || displayedSubjects[0]?.id || "none"
+  const subjectFilterOptions = useMemo(
+    () => [
+      { value: "", label: "Tất cả môn học" },
+      ...mySubjects.map((s) => ({
+        value: s.id,
+        label: s.name,
+        
+      })),
+    ],
+    [mySubjects]
+  );
+
+  const modalSubjectOptions = useMemo(
+    () => [
+      { value: "", label: "Tài liệu chung (không gắn môn riêng)" },
+      ...mySubjects.map((s) => ({
+        value: s.id,
+        label: s.name,
+        
+      })),
+    ],
+    [mySubjects]
+  );
+
+  // Searchable topic options in modal — prioritize topics matching formSubjectId
+  const modalTopicOptions = useMemo(() => {
+    const matching: Array<{ value: string; label: string; sublabel: string }> =
+      [];
+    const others: Array<{ value: string; label: string; sublabel: string }> =
+      [];
+
+    for (const t of myTopics) {
+      const sec = sectionMap.get(t.sectionId);
+      const sub = sec ? subjectMap.get(sec.subjectId) : undefined;
+      const item = {
+        value: t.id,
+        label: t.title,
+        sublabel: [sub?.name, sec?.name].filter(Boolean).join(" · "),
+      };
+      if (!formSubjectId || sec?.subjectId === formSubjectId) {
+        matching.push(item);
+      } else {
+        others.push(item);
+      }
+    }
+
+    return [
+      {
+        value: "",
+        label: "Không gắn bài cụ thể (chỉ lưu theo môn)",
+        sublabel: "",
+      },
+      ...matching,
+      ...others,
+    ];
+  }, [myTopics, sectionMap, subjectMap, formSubjectId]);
+
+  const normQuery = normalizeText(query.trim());
+
+  // COLUMN 1: Resources grouped by Subject
+  const subjectResourceGroups = useMemo(() => {
+    const filtered = visibleResources.filter((r) => {
+      if (selectedSubjectFilter && r.subjectId !== selectedSubjectFilter) {
+        return false;
+      }
+      if (normQuery) {
+        const subName = r.subjectId
+          ? subjectMap.get(r.subjectId)?.name || ""
+          : "";
+        return (
+          normalizeText(r.title).includes(normQuery) ||
+          normalizeText(r.sourceLabel).includes(normQuery) ||
+          normalizeText(subName).includes(normQuery)
+        );
+      }
+      return true;
+    });
+
+    const groups: Array<{
+      id: string;
+      name: string;
+      colorHex: string;
+      items: Resource[];
+    }> = [];
+
+    const targetSubjects = selectedSubjectFilter
+      ? mySubjects.filter((s) => s.id === selectedSubjectFilter)
+      : mySubjects;
+
+    for (const sub of targetSubjects) {
+      const items = filtered.filter((r) => r.subjectId === sub.id);
+      groups.push({
+        id: sub.id,
+        name: sub.name,
+        colorHex: SUBJECT_COLOR_HEX[sub.id] || "#0284c7",
+        items,
+      });
+    }
+
+    const generalItems = filtered.filter(
+      (r) => !r.subjectId || !subjectMap.has(r.subjectId)
     );
-    setExamYear("");
-    setSourceLabel("");
-    setLinkTopicId("");
-    setPageHint("");
+    if (!selectedSubjectFilter && generalItems.length > 0) {
+      groups.push({
+        id: "__general__",
+        name: "Tài liệu chung cả khối",
+        colorHex: "#64748b",
+        items: generalItems,
+      });
+    }
+
+    return groups;
+  }, [
+    visibleResources,
+    mySubjects,
+    subjectMap,
+    selectedSubjectFilter,
+    normQuery,
+  ]);
+
+  // COLUMN 2: Topics in Syllabus with their Slides/Resources
+  const filteredSyllabusTopics = useMemo(() => {
+    return myTopics
+      .map((topic) => {
+        const sec = sectionMap.get(topic.sectionId);
+        const sub = sec ? subjectMap.get(sec.subjectId) : undefined;
+        const slides = topicSlidesMap.get(topic.id) || [];
+        return { topic, sec, sub, slides };
+      })
+      .filter(({ topic, sec, sub, slides }) => {
+        if (selectedSubjectFilter && sec?.subjectId !== selectedSubjectFilter) {
+          return false;
+        }
+        if (onlyTopicsWithSlides && slides.length === 0) {
+          return false;
+        }
+        if (normQuery) {
+          const hitTopic = normalizeText(topic.title).includes(normQuery);
+          const hitSub = sub ? normalizeText(sub.name).includes(normQuery) : false;
+          const hitSlide = slides.some((s) =>
+            normalizeText(s.title).includes(normQuery)
+          );
+          return hitTopic || hitSub || hitSlide;
+        }
+        return true;
+      });
+  }, [
+    myTopics,
+    sectionMap,
+    subjectMap,
+    topicSlidesMap,
+    selectedSubjectFilter,
+    onlyTopicsWithSlides,
+    normQuery,
+  ]);
+
+  const totalTopicsWithSlides = useMemo(() => {
+    let count = 0;
+    for (const t of myTopics) {
+      if ((topicSlidesMap.get(t.id)?.length || 0) > 0) count++;
+    }
+    return count;
+  }, [myTopics, topicSlidesMap]);
+
+  const openAddModal = (preset?: { subjectId?: string; topicId?: string }) => {
+    setEditingResource(null);
+    setFormTitle("");
+    setFormUrl("");
+    setFormSubjectId(preset?.subjectId ?? selectedSubjectFilter ?? "");
+    setFormTopicId(preset?.topicId ?? "");
     setModalOpen(true);
   };
 
   const openEditModal = (res: Resource) => {
     setEditingResource(res);
-    setTitle(res.title);
-    setResType(res.resourceType);
-    setRefTier(res.referenceTier || "primary");
-    setResTrack(res.track || activeTrack);
-    setDriveUrl(res.driveUrl);
-    setSubjectId(res.subjectId || "none");
-    setExamYear(res.examYear ? String(res.examYear) : "");
-    setSourceLabel(res.sourceLabel);
-    setLinkTopicId("");
-    setPageHint("");
+    setFormTitle(res.title);
+    setFormUrl(res.driveUrl);
+    setFormSubjectId(res.subjectId || "");
+    setFormTopicId(resourceFirstTopicMap.get(res.id) || "");
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSaveResource = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !driveUrl.trim()) return;
+    if (!formTitle.trim() || !formUrl.trim()) return;
+
+    const cleanSubjectId = formSubjectId || null;
+
     if (editingResource) {
       updateResource({
         ...editingResource,
-        title: title.trim(),
-        resourceType: resType,
-        referenceTier: refTier,
-        track: resTrack,
-        driveUrl: driveUrl.trim(),
-        subjectId: subjectId === "none" ? null : subjectId,
-        examYear: examYear ? Number(examYear) : null,
-        sourceLabel: sourceLabel.trim(),
+        title: formTitle.trim(),
+        driveUrl: formUrl.trim(),
+        subjectId: cleanSubjectId,
+        resourceType: formTopicId ? "slide" : editingResource.resourceType,
       });
+      const prevTopicId = resourceFirstTopicMap.get(editingResource.id) || "";
+      if (prevTopicId && prevTopicId !== formTopicId) {
+        unlinkResourceFromTopic(prevTopicId, editingResource.id);
+      }
+      if (formTopicId && formTopicId !== prevTopicId) {
+        linkResourceToTopic(formTopicId, editingResource.id, "");
+      }
     } else {
       addResource({
-        title: title.trim(),
-        resourceType: resType,
-        referenceTier: refTier,
-        track: resTrack,
-        driveUrl: driveUrl.trim(),
-        subjectId: subjectId === "none" ? null : subjectId,
-        examYear: examYear ? Number(examYear) : null,
-        sourceLabel: sourceLabel.trim(),
-        topicLinks: linkTopicId ? [{ topicId: linkTopicId, pageHint }] : [],
+        title: formTitle.trim(),
+        driveUrl: formUrl.trim(),
+        subjectId: cleanSubjectId,
+        resourceType: formTopicId ? "slide" : "book",
+        sourceLabel: formTopicId ? "Slide bài giảng" : "Giáo trình / TLTK",
+        track: activeTrack as ResourceTrack,
+        referenceTier: "primary",
+        topicLinks: formTopicId
+          ? [{ topicId: formTopicId, pageHint: "" }]
+          : [],
       });
     }
+
     setModalOpen(false);
   };
 
-  const renderResourceRow = (res: Resource) => (
-    <div
-      key={res.id}
-      className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2.5 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900/80"
-    >
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ResourceTypeBadge type={res.resourceType} />
-          {res.examYear && (
-            <span className="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-              {res.examYear}
-            </span>
-          )}
-          {res.track === "both" && (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-              Dùng chung 2 khối
-            </span>
-          )}
-        </div>
-        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
-          {res.title}
-        </p>
-        {res.sourceLabel && (
-          <p className="text-[11px] text-slate-500 line-clamp-1">
-            {res.sourceLabel}
-          </p>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => setPreviewResource(res)}
-          className="inline-flex items-center gap-1 rounded-lg bg-surgical-50 px-2.5 py-1.5 text-[11px] font-semibold text-surgical-700 hover:bg-surgical-100 dark:bg-surgical-900/50 dark:text-surgical-300"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          Xem
-        </button>
-        <a
-          href={res.driveUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          Drive
-        </a>
-        <button
-          type="button"
-          onClick={() => openEditModal(res)}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-          title="Sửa tài liệu"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => deleteResource(res.id)}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-          title="Xóa tài liệu"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </div>
-  );
+  const toggleSubjectCollapse = (id: string) => {
+    setCollapsedSubjects((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <BookMarked className="h-5 w-5 text-surgical-600" />
-            Thư viện TLTK · {TRACK_META[activeTrack].shortLabel}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Phân tách rõ TLTK Chính (Sách &amp; Slide PNT) và TLTK Phụ (YDS,
-            YHN, Khóa trước...) theo từng môn của {TRACK_META[activeTrack].shortLabel}.
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-white">
+            <FolderOpen className="h-5 w-5 text-surgical-600 dark:text-sky-400" />
+            Thư viện Tài liệu · {TRACK_META[activeTrack].shortLabel}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Cột trái: Tài liệu theo từng Môn học · Cột phải: Slide theo từng Bài
+            trong đề cương tuyển sinh.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openCreateModal(undefined, "primary")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-surgical-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Thêm tài liệu
-          </button>
+        <button
+          type="button"
+          onClick={() => openAddModal()}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
+        >
+          <Plus className="h-4 w-4" />
+          Thêm tài liệu / Slide
+        </button>
+      </div>
+
+      {/* Compact Filter Bar */}
+      <div className="glass-card flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm nhanh tên sách, slide, hoặc bài học trong đề cương..."
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          />
+        </div>
+        <div className="w-full sm:w-64">
+          <SearchableSelect
+            value={selectedSubjectFilter}
+            onChange={setSelectedSubjectFilter}
+            options={subjectFilterOptions}
+            placeholder="Lọc theo môn học..."
+            searchPlaceholder="Gõ tên môn học..."
+          />
         </div>
       </div>
 
-      {/* Collapsible Drive Folders Strip */}
-      {DRIVE_FOLDERS.length > 0 && (
-        <div className="glass-card overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setFoldersOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50/60 dark:text-slate-200 dark:hover:bg-slate-800/40"
-          >
-            <span className="flex items-center gap-2">
-              <FolderOpen className="h-4 w-4 text-amber-500" />
-              Lối tắt nhanh Thư mục Google Drive ({DRIVE_FOLDERS.length} thư mục)
-            </span>
-            {foldersOpen ? (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            )}
-          </button>
-          {foldersOpen && (
-            <div className="flex flex-wrap gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-              {DRIVE_FOLDERS.map((folder) => (
-                <a
-                  key={folder.id}
-                  href={folder.driveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={folder.description}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-surgical-300 hover:text-surgical-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                  <span>{folder.title}</span>
-                  <ExternalLink className="h-3 w-3 opacity-50 shrink-0" />
-                </a>
-              ))}
+      {/* 2-COLUMN LAYOUT */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
+        {/* COLUMN 1: Tài liệu theo từng Môn học */}
+        <section className="glass-card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Tài liệu theo từng Môn học
+              </h2>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Top Filter Bar: Search + Tier + Type */}
-      <div className="glass-card p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm tên sách, slide, ghi chú khóa trước, năm..."
-              className="w-full rounded-xl border border-slate-200 bg-white/80 py-1.5 pl-8 pr-3 text-xs focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-            />
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {visibleResources.length} tài liệu
+            </span>
           </div>
 
-          {/* Tier Filter Pills */}
-          <div className="inline-flex rounded-xl bg-slate-100/90 p-0.5 dark:bg-slate-800 text-xs">
-            {(
-              [
-                ["all", "Tất cả"],
-                ["primary", "TLTK Chính"],
-                ["secondary", "TLTK Phụ"],
-              ] as const
-            ).map(([k, label]) => (
+          <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+            {subjectResourceGroups.map((group) => {
+              const collapsed = !!collapsedSubjects[group.id];
+              return (
+                <div key={group.id} className="p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleSubjectCollapse(group.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      {collapsed ? (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: group.colorHex }}
+                      />
+                      <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {group.name}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {group.items.length}
+                      </span>
+                    </button>
+
+                    {group.id !== "__general__" && (
+                      <button
+                        type="button"
+                        onClick={() => openAddModal({ subjectId: group.id })}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Thêm
+                      </button>
+                    )}
+                  </div>
+
+                  {!collapsed && (
+                    <div className="mt-2.5 space-y-2">
+                      {group.items.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-2.5 text-center text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                          Chưa có tài liệu cho môn này.
+                        </p>
+                      ) : (
+                        group.items.map((res) => (
+                          <div
+                            key={res.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 transition hover:border-surgical-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-sky-500/50"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {res.title}
+                              </p>
+                              {res.sourceLabel && (
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                  {res.sourceLabel}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewResource(res)}
+                                title="Xem nhanh"
+                                className="rounded-lg bg-surgical-600/10 px-2 py-1 text-[11px] font-semibold text-surgical-700 hover:bg-surgical-600/20 dark:bg-sky-500/20 dark:text-sky-300 dark:hover:bg-sky-500/30"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <a
+                                href={res.driveUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Mở link gốc"
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(res)}
+                                title="Sửa"
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteResource(res.id)}
+                                title="Xóa (Ctrl+Z để hoàn tác)"
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* COLUMN 2: Tài liệu theo từng Bài học (Slide) trong Đề cương tuyển sinh */}
+        <section className="glass-card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <Presentation className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Slide theo từng Bài trong Đề cương
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <button
-                key={k}
                 type="button"
-                onClick={() => setTierFilter(k)}
+                onClick={() => setOnlyTopicsWithSlides((v) => !v)}
                 className={cn(
-                  "rounded-lg px-3 py-1 font-semibold transition",
-                  tierFilter === k
-                    ? "bg-white text-surgical-700 shadow-sm dark:bg-slate-900 dark:text-white"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
+                  "rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                  onlyTopicsWithSlides
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                 )}
               >
-                {label}
+                {onlyTopicsWithSlides
+                  ? `Chỉ bài có slide (${totalTopicsWithSlides})`
+                  : `Tất cả bài (${myTopics.length})`}
               </button>
-            ))}
+            </div>
           </div>
-        </div>
 
-        {/* Resource Type Pills */}
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTypeFilter("all")}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-semibold transition",
-              typeFilter === "all"
-                ? "bg-surgical-700 text-white"
-                : "border border-slate-200 bg-white/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            )}
-          >
-            <span>Tất cả loại</span>
-            <span className="font-mono text-[10px] opacity-80">
-              ({typeCounts.all})
-            </span>
-          </button>
-          {RESOURCE_TYPE_ORDER.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTypeFilter(t)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-semibold transition",
-                typeFilter === t
-                  ? "bg-surgical-700 text-white"
-                  : "border border-slate-200 bg-white/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              )}
-            >
-              <span>{RESOURCE_TYPE_META[t].label}</span>
-              <span className="font-mono text-[10px] opacity-80">
-                ({typeCounts[t] || 0})
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Specialty Shelves (Strictly Track-Scoped) */}
-      <div className="space-y-3">
-        {subjectGroups.map((group) => {
-          const isOpen = isSubjectOpen(group.key);
-          const hex = group.subjectId
-            ? SUBJECT_COLOR_HEX[group.subjectId] || "#2350C6"
-            : "#64748B";
-          const totalCount =
-            group.primaryItems.length + group.secondaryItems.length;
-
-          return (
-            <section
-              key={group.key}
-              className="glass-card overflow-hidden"
-            >
-              <div
-                onClick={() =>
-                  setOpenSubjects((prev) => ({
-                    ...prev,
-                    [group.key]: !isOpen,
-                  }))
-                }
-                className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {isOpen ? (
-                    <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                  )}
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: hex }}
-                  />
-                  <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {group.name}
-                  </h3>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {totalCount}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openCreateModal(group.subjectId, "primary");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          <div className="max-h-[72vh] divide-y divide-slate-200/70 overflow-y-auto dark:divide-slate-800">
+            {filteredSyllabusTopics.length === 0 ? (
+              <p className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Không tìm thấy bài học nào khớp bộ lọc.
+              </p>
+            ) : (
+              filteredSyllabusTopics.map(({ topic, sec, sub, slides }) => (
+                <div
+                  key={topic.id}
+                  className="px-4 py-3 transition hover:bg-slate-50/70 dark:hover:bg-slate-900/60"
                 >
-                  <Plus className="h-3 w-3" />
-                  Thêm
-                </button>
-              </div>
-
-              {isOpen && (
-                <div className="border-t border-slate-100 p-4 space-y-4 dark:border-slate-800">
-                  {/* Section 1: TLTK Chính */}
-                  {tierFilter !== "secondary" && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-teal-600" />
-                          <h4 className="text-xs font-bold text-teal-800 dark:text-teal-300">
-                            TLTK Chính (Sách &amp; Slide trường PNT) ·{" "}
-                            {group.primaryItems.length}
-                          </h4>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openCreateModal(group.subjectId, "primary")
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 dark:bg-teal-950/50 dark:text-teal-300"
-                        >
-                          <Plus className="h-3 w-3" />
-                          Thêm TLTK chính
-                        </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {sub && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {sub.name}
+                          </span>
+                        )}
+                        {sec && (
+                          <span className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                            {sec.name}
+                          </span>
+                        )}
                       </div>
-
-                      {group.primaryItems.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400 dark:border-slate-800">
-                          Chưa có TLTK chính trong mục này.
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                          {group.primaryItems.map(renderResourceRow)}
-                        </div>
-                      )}
+                      <p className="mt-1 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {topic.title}
+                      </p>
                     </div>
-                  )}
 
-                  {/* Section 2: TLTK Phụ */}
-                  {tierFilter !== "primary" && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-slate-400" />
-                          <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            TLTK Phụ (Trường khác &amp; Mở rộng: YDS, YHN, Khóa
-                            trước...) · {group.secondaryItems.length}
-                          </h4>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openCreateModal(group.subjectId, "secondary")
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAddModal({
+                          subjectId: sec?.subjectId || "",
+                          topicId: topic.id,
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Gắn slide
+                    </button>
+                  </div>
+
+                  {slides.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {slides.map((sl) => (
+                        <div
+                          key={sl.id}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-800 dark:text-sky-200"
                         >
-                          <Plus className="h-3 w-3" />
-                          Thêm TLTK phụ
-                        </button>
-                      </div>
-
-                      {group.secondaryItems.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400 dark:border-slate-800">
-                          Chưa có TLTK phụ trong mục này.
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                          {group.secondaryItems.map(renderResourceRow)}
+                          <FileText className="h-3 w-3 shrink-0" />
+                          <button
+                            type="button"
+                            onClick={() => setPreviewResource(sl)}
+                            className="max-w-[200px] truncate hover:underline"
+                            title={sl.title}
+                          >
+                            {sl.title}
+                          </button>
+                          <a
+                            href={sl.driveUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Mở link"
+                            className="ml-0.5 text-sky-600 hover:text-sky-800 dark:text-sky-300 dark:hover:text-white"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              unlinkResourceFromTopic(topic.id, sl.id)
+                            }
+                            title="Gỡ khỏi bài này"
+                            className="ml-0.5 text-slate-400 hover:text-rose-500"
+                          >
+                            <Unlink className="h-3 w-3" />
+                          </button>
                         </div>
-                      )}
+                      ))}
                     </div>
                   )}
                 </div>
-              )}
-            </section>
-          );
-        })}
+              ))
+            )}
+          </div>
+        </section>
       </div>
 
-      {/* Add / Edit Resource Modal */}
+      {/* Streamlined 4-Field Add/Edit Resource Modal */}
       {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setModalOpen(false)}
-        >
-          <form
-            onSubmit={handleSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {editingResource
-                  ? "Chỉnh sửa tài liệu"
-                  : "Thêm tài liệu vào Thư viện"}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+                <Link2 className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+                {editingResource ? "Chỉnh sửa tài liệu" : "Thêm tài liệu / Slide"}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <input
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Tên tài liệu (VD: Slide Nhiễm trùng đường mật — Thầy Cương)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-            <input
-              required
-              type="url"
-              value={driveUrl}
-              onChange={(e) => setDriveUrl(e.target.value)}
-              placeholder="Link Google Drive / Docs / URL tham khảo"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            {/* Tier + Track */}
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={refTier}
-                onChange={(e) => setRefTier(e.target.value as ReferenceTier)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-semibold dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value="primary">
-                  {REFERENCE_TIER_META.primary.label}
-                </option>
-                <option value="secondary">
-                  {REFERENCE_TIER_META.secondary.label}
-                </option>
-              </select>
-
-              <select
-                value={resTrack}
-                onChange={(e) => setResTrack(e.target.value as ResourceTrack)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value={activeTrack}>
-                  Chỉ {TRACK_META[activeTrack].shortLabel}
-                </option>
-                <option value="both">Dùng chung cả 2 khối</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <select
-                value={resType}
-                onChange={(e) => setResType(e.target.value as ResourceType)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              >
-                {RESOURCE_TYPE_ORDER.map((k) => (
-                  <option key={k} value={k}>
-                    {RESOURCE_TYPE_META[k].label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value="none">Tài liệu chung</option>
-                {displayedSubjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-
-              <input
-                type="number"
-                value={examYear}
-                onChange={(e) => setExamYear(e.target.value)}
-                placeholder="Năm (2024)"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
-            <input
-              value={sourceLabel}
-              onChange={(e) => setSourceLabel(e.target.value)}
-              placeholder="Ghi chú nguồn (VD: Bộ môn Ngoại PNT / BV Bình Dân)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            {!editingResource && (
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <select
-                  value={linkTopicId}
-                  onChange={(e) => setLinkTopicId(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-                >
-                  <option value="">-- Gắn vào bài (tùy chọn) --</option>
-                  {myTopics.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </select>
+            <form onSubmit={handleSaveResource} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Tên tài liệu / Slide *
+                </label>
                 <input
-                  value={pageHint}
-                  onChange={(e) => setPageHint(e.target.value)}
-                  placeholder="Số trang / Slide..."
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  required
+                  autoFocus
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="VD: Slide Áp xe gan (BM Ngoại PNT), Giáo trình Sản 2025..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-            )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-              >
-                {editingResource ? "Lưu thay đổi" : "Lưu vào Thư viện"}
-              </button>
-            </div>
-          </form>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Đường dẫn Google Drive / URL *
+                </label>
+                <input
+                  required
+                  type="url"
+                  value={formUrl}
+                  onChange={(e) => setFormUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Môn học
+                </label>
+                <SearchableSelect
+                  value={formSubjectId}
+                  onChange={setFormSubjectId}
+                  options={modalSubjectOptions}
+                  placeholder="Chọn môn học..."
+                  searchPlaceholder="Gõ tên môn học..."
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Gắn vào bài học trong đề cương (Slide — tuỳ chọn)
+                </label>
+                <SearchableSelect
+                  value={formTopicId}
+                  onChange={setFormTopicId}
+                  options={modalTopicOptions}
+                  placeholder="Tìm & chọn bài học để gắn slide..."
+                  searchPlaceholder="Gõ từ khóa tên bài (VD: áp xe gan, ung thư đại tràng)..."
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
+                >
+                  {editingResource ? "Lưu thay đổi" : "Lưu vào Thư viện"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

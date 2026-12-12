@@ -1,183 +1,152 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CalendarClock,
-  CalendarPlus,
-  CheckCircle2,
   ChevronDown,
-  ChevronUp,
-  Pencil,
+  ChevronRight,
+  Clock,
+  Edit3,
+  Flag,
+  Layers,
   Plus,
-  RefreshCw,
+  Search,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { TimelineChart } from "@/components/TimelineChart";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import type {
-  ExamPaper,
-  GroupSession,
   StudyPhase,
   TimelineEvent,
   TimelineEventCategory,
   TimelineTimeSlot,
-  WeeklySprint,
 } from "@/types";
 import {
-  addDaysISO,
   cn,
-  formatDateTimeVN,
   formatDateVN,
   getTodayISO,
   TIME_SLOT_META,
   TIMELINE_EVENT_META,
-  topicHref,
+  TRACK_META,
 } from "@/lib/utils";
-import { PriorityBadge, ProgressPill } from "@/components/StatusBadge";
-import { TimelineChart } from "@/components/TimelineChart";
 
-const TIME_SLOTS: TimelineTimeSlot[] = ["morning", "afternoon", "all_day"];
+function daysUntil(isoDate: string): number {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const target = new Date(y, (m || 1) - 1, d || 1);
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - todayMidnight.getTime()) / 86400000);
+}
+
+const CATEGORIES: TimelineEventCategory[] = [
+  "exam",
+  "school",
+  "study",
+  "meeting",
+  "milestone",
+];
+
+const TIME_SLOTS: TimelineTimeSlot[] = ["all_day", "morning", "afternoon"];
+
+const CAT_PILL_STYLE: Record<TimelineEventCategory, string> = {
+  exam: "bg-rose-500/15 text-rose-700 border-rose-500/30 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40",
+  school:
+    "bg-indigo-500/15 text-indigo-700 border-indigo-500/30 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/40",
+  study:
+    "bg-teal-500/15 text-teal-700 border-teal-500/30 dark:bg-teal-500/20 dark:text-teal-300 dark:border-teal-500/40",
+  meeting:
+    "bg-sky-500/15 text-sky-700 border-sky-500/30 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/40",
+  milestone:
+    "bg-amber-500/15 text-amber-700 border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40",
+};
 
 export default function TimelinePage() {
+  const router = useRouter();
   const {
-    activeMember,
+    state,
+    activeTrack,
     mySubjects,
-    myTopics,
     visiblePhases,
-    visibleSprints,
-    visibleSessions,
-    getProgress,
-    assignTopicToSprint,
-    markTopicReviewed,
-    addPhase,
-    updatePhase,
-    deletePhase,
-    addSprint,
-    updateSprint,
-    deleteSprint,
-    upsertSession,
-    deleteSession,
+    visibleTimelineEvents,
     addTimelineEvent,
     updateTimelineEvent,
     deleteTimelineEvent,
-    updateExamPaper,
+    addPhase,
+    updatePhase,
+    deletePhase,
   } = useStore();
 
   const today = getTodayISO();
-  const [selectedSprintId, setSelectedSprintId] = useState<string>(
-    visibleSprints[0]?.id || ""
+  const trackExamDate =
+    activeTrack === "noi"
+      ? state.settings.examDateNoi || state.settings.examDate
+      : state.settings.examDate;
+  const remainingDays = daysUntil(trackExamDate);
+
+  const [query, setQuery] = useState("");
+  const [catFilter, setCatFilter] = useState<TimelineEventCategory | "all">(
+    "all"
   );
-  const [secondaryOpen, setSecondaryOpen] = useState(false);
+  const [showPast, setShowPast] = useState(false);
+  const [showPhases, setShowPhases] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  // Assign topics modal
-  const [assignModalOpen, setAssignModalOpen] = useState(false);
-
-  // Event modal (add/edit with timeSlot pills)
+  // Event modal state
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<TimelineEvent | null>(null);
   const [evTitle, setEvTitle] = useState("");
-  const [evCategory, setEvCategory] = useState<TimelineEventCategory>("school");
-  const [evTimeSlot, setEvTimeSlot] = useState<TimelineTimeSlot>("morning");
+  const [evCategory, setEvCategory] = useState<TimelineEventCategory>("study");
   const [evStartDate, setEvStartDate] = useState(today);
-  const [evEndDate, setEvEndDate] = useState(today);
-  const [evNote, setEvNote] = useState("");
-  const [evSubjectId, setEvSubjectId] = useState<string>("none");
+  const [evEndDate, setEvEndDate] = useState("");
+  const [evTimeSlot, setEvTimeSlot] = useState<TimelineTimeSlot>("all_day");
+  const [evSubjectId, setEvSubjectId] = useState<string>("");
+  const [evNotes, setEvNotes] = useState("");
 
-  // Phase modal (add/edit)
+  // Phase modal state (compact optional)
   const [phaseModalOpen, setPhaseModalOpen] = useState(false);
   const [editingPhase, setEditingPhase] = useState<StudyPhase | null>(null);
   const [phName, setPhName] = useState("");
   const [phStart, setPhStart] = useState(today);
-  const [phEnd, setPhEnd] = useState(addDaysISO(today, 30));
-  const [phDesc, setPhDesc] = useState("");
+  const [phEnd, setPhEnd] = useState(today);
+  const [phGoal, setPhGoal] = useState("");
 
-  // Sprint modal (add/edit)
-  const [sprintModalOpen, setSprintModalOpen] = useState(false);
-  const [editingSprint, setEditingSprint] = useState<WeeklySprint | null>(null);
-  const [spPhaseId, setSpPhaseId] = useState(visiblePhases[0]?.id || "ph_1");
-  const [spTitle, setSpTitle] = useState("");
-  const [spStart, setSpStart] = useState(today);
-  const [spEnd, setSpEnd] = useState(addDaysISO(today, 6));
-  const [spGoal, setSpGoal] = useState("");
+  const flashSaved = (msg: string) => {
+    setSaveNotice(msg);
+    setTimeout(() => setSaveNotice(null), 2200);
+  };
 
-  // Session modal (edit)
-  const [sessionModalOpen, setSessionModalOpen] = useState(false);
-  const [editingSessionId, setEditingSessionId] = useState<string | undefined>(
-    undefined
-  );
-  const [sesTitle, setSesTitle] = useState("");
-  const [sesDateTime, setSesDateTime] = useState(`${today}T20:00`);
-  const [sesAgenda, setSesAgenda] = useState("");
-  const [sesNotes, setSesNotes] = useState("");
-
-  // Quick ExamPaper review modal
-  const [editingExamPaper, setEditingExamPaper] = useState<ExamPaper | null>(
-    null
-  );
-  const [epReviewDate, setEpReviewDate] = useState("");
-  const [epReviewTime, setEpReviewTime] = useState("");
-
-  const activePhase = useMemo(
-    () =>
-      visiblePhases.find((p) => p.startDate <= today && today <= p.endDate) ||
-      visiblePhases[0],
-    [visiblePhases, today]
+  const subjectMap = useMemo(
+    () => new Map(mySubjects.map((s) => [s.id, s])),
+    [mySubjects]
   );
 
-  const selectedSprint = useMemo(
-    () =>
-      visibleSprints.find((s) => s.id === selectedSprintId) ||
-      visibleSprints[0],
-    [visibleSprints, selectedSprintId]
+  const subjectOptions = useMemo(
+    () => [
+      { value: "", label: "Chung cả khối (không gắn môn riêng)" },
+      ...mySubjects.map((s) => ({
+        value: s.id,
+        label: s.name,
+        
+      })),
+    ],
+    [mySubjects]
   );
 
-  const sprintTopics = useMemo(() => {
-    if (!selectedSprint) return [];
-    return myTopics.filter((t) => t.sprintId === selectedSprint.id);
-  }, [myTopics, selectedSprint]);
-
-  const sprintSession = useMemo(() => {
-    if (!selectedSprint) return null;
-    return (
-      visibleSessions.find((ses) => ses.sprintId === selectedSprint.id) || null
-    );
-  }, [visibleSessions, selectedSprint]);
-
-  // Personal Spaced Repetition queue
-  const srQueue = useMemo(() => {
-    const overdue: Array<{ id: string; title: string; next: string; count: number }> = [];
-    const dueToday: Array<{ id: string; title: string; next: string; count: number }> = [];
-    const upcoming: Array<{ id: string; title: string; next: string; count: number }> = [];
-
-    for (const t of myTopics) {
-      const p = getProgress(activeMember.id, t.id);
-      if (!p.nextReviewAt) continue;
-      const item = {
-        id: t.id,
-        title: t.title,
-        next: p.nextReviewAt,
-        count: p.reviewCount,
-      };
-      if (p.nextReviewAt < today) overdue.push(item);
-      else if (p.nextReviewAt === today) dueToday.push(item);
-      else upcoming.push(item);
-    }
-    upcoming.sort((a, b) => a.next.localeCompare(b.next));
-    return { overdue, dueToday, upcoming: upcoming.slice(0, 6) };
-  }, [myTopics, getProgress, activeMember.id, today]);
-
-  // Open helpers
-  const openAddForDate = (dateISO: string, timeSlot: TimelineTimeSlot) => {
+  const openAddEvent = (
+    dateISO?: string,
+    slot: TimelineTimeSlot = "all_day"
+  ) => {
     setEditingEvent(null);
     setEvTitle("");
-    setEvCategory("school");
-    setEvTimeSlot(timeSlot);
-    setEvStartDate(dateISO);
-    setEvEndDate(dateISO);
-    setEvNote("");
-    setEvSubjectId("none");
+    setEvCategory("study");
+    setEvStartDate(dateISO || today);
+    setEvEndDate("");
+    setEvTimeSlot(slot);
+    setEvSubjectId("");
+    setEvNotes("");
     setEventModalOpen(true);
   };
 
@@ -185,1025 +154,680 @@ export default function TimelinePage() {
     setEditingEvent(ev);
     setEvTitle(ev.title);
     setEvCategory(ev.category);
-    setEvTimeSlot(ev.timeSlot || "all_day");
     setEvStartDate(ev.startDate);
-    setEvEndDate(ev.endDate);
-    setEvNote(ev.note);
-    setEvSubjectId(ev.subjectId || "none");
+    setEvEndDate(ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : "");
+    setEvTimeSlot(ev.timeSlot || "all_day");
+    setEvSubjectId(ev.subjectId || "");
+    setEvNotes(ev.note || "");
     setEventModalOpen(true);
+  };
+
+  const handleSaveEvent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evTitle.trim() || !evStartDate) return;
+
+    const cleanEnd =
+      evEndDate && evEndDate >= evStartDate ? evEndDate : evStartDate;
+
+    if (editingEvent) {
+      updateTimelineEvent({
+        ...editingEvent,
+        title: evTitle.trim(),
+        category: evCategory,
+        startDate: evStartDate,
+        endDate: cleanEnd,
+        timeSlot: evTimeSlot,
+        subjectId: evSubjectId || null,
+        note: evNotes.trim(),
+      });
+      flashSaved("Đã tự động cập nhật sự kiện");
+    } else {
+      addTimelineEvent({
+        title: evTitle.trim(),
+        category: evCategory,
+        startDate: evStartDate,
+        endDate: cleanEnd,
+        timeSlot: evTimeSlot,
+        subjectId: evSubjectId || null,
+        note: evNotes.trim(),
+        track: activeTrack,
+      });
+      flashSaved("Đã thêm & đồng bộ vào Timeline");
+    }
+    setEventModalOpen(false);
+  };
+
+  const handleDeleteEvent = (id: string) => {
+    deleteTimelineEvent(id);
+    setEventModalOpen(false);
+    flashSaved("Đã xóa sự kiện (bấm Ctrl+Z để hoàn tác)");
   };
 
   const openAddPhase = () => {
     setEditingPhase(null);
     setPhName("");
     setPhStart(today);
-    setPhEnd(addDaysISO(today, 30));
-    setPhDesc("");
+    setPhEnd(today);
+    setPhGoal("");
     setPhaseModalOpen(true);
   };
 
-  const openEditPhase = (phase: StudyPhase) => {
-    setEditingPhase(phase);
-    setPhName(phase.name);
-    setPhStart(phase.startDate);
-    setPhEnd(phase.endDate);
-    setPhDesc(phase.description);
+  const openEditPhase = (ph: StudyPhase) => {
+    setEditingPhase(ph);
+    setPhName(ph.name);
+    setPhStart(ph.startDate);
+    setPhEnd(ph.endDate);
+    setPhGoal(ph.description);
     setPhaseModalOpen(true);
   };
 
-  const openAddSprint = () => {
-    setEditingSprint(null);
-    setSpPhaseId(visiblePhases[0]?.id || "ph_1");
-    setSpTitle("");
-    setSpStart(today);
-    setSpEnd(addDaysISO(today, 6));
-    setSpGoal("");
-    setSprintModalOpen(true);
+  const handleSavePhase = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!phName.trim() || !phStart || !phEnd) return;
+    if (editingPhase) {
+      updatePhase({
+        ...editingPhase,
+        name: phName.trim(),
+        startDate: phStart,
+        endDate: phEnd >= phStart ? phEnd : phStart,
+        description: phGoal.trim(),
+      });
+      flashSaved("Đã cập nhật giai đoạn");
+    } else {
+      addPhase({
+        name: phName.trim(),
+        startDate: phStart,
+        endDate: phEnd >= phStart ? phEnd : phStart,
+        description: phGoal.trim(),
+        track: activeTrack,
+      });
+      flashSaved("Đã thêm giai đoạn");
+    }
+    setPhaseModalOpen(false);
   };
 
-  const openEditSprint = (sprint: WeeklySprint) => {
-    setEditingSprint(sprint);
-    setSpPhaseId(sprint.phaseId);
-    setSpTitle(sprint.title);
-    setSpStart(sprint.startDate);
-    setSpEnd(sprint.endDate);
-    setSpGoal(sprint.goal);
-    setSprintModalOpen(true);
-  };
+  // Filtered & grouped events
+  const { todayEvents, upcomingEvents, pastEvents } = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = visibleTimelineEvents.filter((ev) => {
+      if (catFilter !== "all" && ev.category !== catFilter) return false;
+      if (q) {
+        const subName = ev.subjectId
+          ? subjectMap.get(ev.subjectId)?.name.toLowerCase() || ""
+          : "";
+        return (
+          ev.title.toLowerCase().includes(q) ||
+          ev.note.toLowerCase().includes(q) ||
+          subName.includes(q)
+        );
+      }
+      return true;
+    });
 
-  const openEditSession = (ses?: GroupSession | null) => {
-    if (!selectedSprint && !ses) return;
-    setEditingSessionId(ses?.id);
-    setSesTitle(ses?.title || `Họp bình đề ${selectedSprint?.title || ""}`);
-    setSesDateTime(
-      ses?.scheduledAt
-        ? ses.scheduledAt.slice(0, 16)
-        : `${selectedSprint?.endDate || today}T20:00`
+    const tList: TimelineEvent[] = [];
+    const uList: TimelineEvent[] = [];
+    const pList: TimelineEvent[] = [];
+
+    for (const ev of filtered) {
+      const end = ev.endDate || ev.startDate;
+      if (ev.startDate <= today && today <= end) {
+        tList.push(ev);
+      } else if (ev.startDate > today) {
+        uList.push(ev);
+      } else {
+        pList.push(ev);
+      }
+    }
+
+    tList.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    uList.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    pList.sort((a, b) => b.startDate.localeCompare(a.startDate));
+
+    return { todayEvents: tList, upcomingEvents: uList, pastEvents: pList };
+  }, [visibleTimelineEvents, catFilter, query, today, subjectMap]);
+
+  const renderEventRow = (ev: TimelineEvent, isPast = false) => {
+    const sub = ev.subjectId ? subjectMap.get(ev.subjectId) : null;
+    const slot = ev.timeSlot || "all_day";
+    const diff = daysUntil(ev.startDate);
+    const rangeText =
+      ev.endDate && ev.endDate !== ev.startDate
+        ? `${formatDateVN(ev.startDate)} → ${formatDateVN(ev.endDate)}`
+        : formatDateVN(ev.startDate);
+
+    return (
+      <div
+        key={ev.id}
+        onClick={() => openEditEvent(ev)}
+        className={cn(
+          "group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 transition hover:border-surgical-400 hover:shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-sky-500/60",
+          isPast && "opacity-70 hover:opacity-100"
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                "rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                CAT_PILL_STYLE[ev.category]
+              )}
+            >
+              {TIMELINE_EVENT_META[ev.category]?.label || ev.category}
+            </span>
+            {sub && (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {sub.name}
+              </span>
+            )}
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {rangeText} · {TIME_SLOT_META[slot].shortLabel}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {ev.title}
+          </p>
+          {ev.note && (
+            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              {ev.note}
+            </p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {!isPast && diff > 0 && (
+            <span className="hidden rounded-lg bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 sm:inline-block">
+              Còn {diff} ngày
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openEditEvent(ev);
+            }}
+            title="Sửa sự kiện"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteEvent(ev.id);
+            }}
+            title="Xóa sự kiện"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
     );
-    setSesAgenda(
-      ses?.agenda ||
-        "1. Tự đánh đề trước ở nhà.\n2. Thảo luận các câu lệch đáp án.\n3. Chốt câu hỏi gửi Thầy/Cô."
-    );
-    setSesNotes(ses?.meetingNotes || "");
-    setSessionModalOpen(true);
-  };
-
-  const openEditExamPaper = (paper: ExamPaper) => {
-    setEditingExamPaper(paper);
-    setEpReviewDate(paper.reviewDate || "");
-    setEpReviewTime(paper.reviewTime || "20:00");
   };
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <CalendarClock className="h-5 w-5 text-surgical-600" />
-            Lịch ôn thi BSNT &amp; Kế hoạch Tuần
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Bấm trực tiếp vào bất kỳ ngày hoặc buổi Sáng/Chiều trên lịch để thêm
-            nhanh lịch thi, lịch trường, họp sửa đề.
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-white">
+            <CalendarClock className="h-5 w-5 text-surgical-600 dark:text-sky-400" />
+            Timeline Lộ trình · {TRACK_META[activeTrack].shortLabel}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Bấm trực tiếp vào ngày hoặc sự kiện để thêm/sửa — mọi thay đổi tự
+            động lưu &amp; đồng bộ ngay (hỗ trợ Ctrl+Z).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {saveNotice && (
+            <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              {saveNotice}
+            </span>
+          )}
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+            <Flag className="h-3.5 w-3.5" />
+            <span>
+              Thi BSNT: {remainingDays > 0 ? `còn ${remainingDays} ngày` : formatDateVN(trackExamDate)}
+            </span>
+          </div>
           <button
             type="button"
-            onClick={() => openAddForDate(today, "morning")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-3 py-2 text-xs font-semibold text-white hover:bg-surgical-800"
+            onClick={() => setShowPhases((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <CalendarPlus className="h-3.5 w-3.5" />
-            Thêm lịch mới
+            <Layers className="h-3.5 w-3.5" />
+            Giai đoạn ({visiblePhases.length})
           </button>
           <button
             type="button"
-            onClick={openAddPhase}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            onClick={() => openAddEvent()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Thêm chặng
-          </button>
-          <button
-            type="button"
-            onClick={openAddSprint}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Thêm tuần
+            <Plus className="h-4 w-4" />
+            Thêm sự kiện
           </button>
         </div>
       </div>
 
-      {/* Hero Centerpiece: Notion Calendar */}
-      <TimelineChart
-        onAddForDate={openAddForDate}
-        onEditEvent={openEditEvent}
-        onEditExamPaper={openEditExamPaper}
-        onEditSession={(ses) => openEditSession(ses)}
-        onEditPhase={openEditPhase}
-      />
-
-      {/* Compact Collapsible Secondary Section: 3 Chặng + Tuần học & Họp + SR */}
-      <div className="glass-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setSecondaryOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50"
-        >
-          <span>
-            3 Chặng ôn thi, Tuần học &amp; Hàng đợi Ôn lặp lại (SR)
-          </span>
-          {secondaryOpen ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
-          )}
-        </button>
-
-        {secondaryOpen && (
-          <div className="border-t border-slate-100 p-4 space-y-5 dark:border-slate-800">
-            {/* 3 Phases */}
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-              {visiblePhases.map((phase, idx) => {
-                const isCurrent = activePhase?.id === phase.id;
-                const accentColors = [
-                  "border-l-teal-500",
-                  "border-l-sky-500",
-                  "border-l-amber-500",
-                ];
-                return (
-                  <div
-                    key={phase.id}
-                    className={cn(
-                      "rounded-xl border border-l-4 px-3.5 py-2.5 transition",
-                      accentColors[idx % accentColors.length],
-                      isCurrent
-                        ? "border-surgical-400 bg-surgical-50/50 dark:border-surgical-700 dark:bg-surgical-950/30"
-                        : "border-slate-200 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/30"
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-semibold text-slate-500">
-                        {formatDateVN(phase.startDate)} →{" "}
-                        {formatDateVN(phase.endDate)}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {isCurrent && (
-                          <span className="rounded-full bg-surgical-700 px-2 py-0.5 text-[10px] font-semibold text-white">
-                            Đang chạy
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEditPhase(phase)}
-                          className="rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800"
-                          title="Sửa chặng"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <h4 className="mt-1 text-xs font-bold text-slate-900 dark:text-white">
-                      {phase.name}
-                    </h4>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
-                      {phase.description}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Sprint & Session + SR Queue */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Left: Sprint + Topics */}
-              <div className="lg:col-span-7 space-y-3 rounded-xl border border-slate-200 p-3.5 dark:border-slate-800">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={selectedSprint?.id || ""}
-                      onChange={(e) => setSelectedSprintId(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    >
-                      {visibleSprints.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                        </option>
-                      ))}
-                    </select>
-                    {selectedSprint && (
-                      <button
-                        type="button"
-                        onClick={() => openEditSprint(selectedSprint)}
-                        className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                        title="Sửa tuần học"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setAssignModalOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Gán bài
-                  </button>
+      {/* Collapsible Phases Bar */}
+      {showPhases && (
+        <div className="glass-card p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              Các giai đoạn ôn thi
+            </h2>
+            <button
+              type="button"
+              onClick={openAddPhase}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Thêm giai đoạn
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {visiblePhases.map((ph) => (
+              <div
+                key={ph.id}
+                onClick={() => openEditPhase(ph)}
+                className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50/70 p-3 transition hover:border-surgical-400 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-sky-500/60"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    {ph.name}
+                  </p>
+                  <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 </div>
-
-                {selectedSprint && (
-                  <p className="text-[11px] text-slate-500">
-                    <span className="font-mono">
-                      {formatDateVN(selectedSprint.startDate)} →{" "}
-                      {formatDateVN(selectedSprint.endDate)}
-                    </span>{" "}
-                    · {selectedSprint.goal || "Chưa đặt mục tiêu"}
+                <p className="mt-1 text-[11px] font-medium text-sky-600 dark:text-sky-400">
+                  {formatDateVN(ph.startDate)} → {formatDateVN(ph.endDate)}
+                </p>
+                {ph.description && (
+                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    {ph.description}
                   </p>
                 )}
-
-                <div className="space-y-1.5">
-                  {sprintTopics.length === 0 ? (
-                    <p className="py-3 text-center text-xs text-slate-400">
-                      Chưa có bài học nào gán vào tuần này.
-                    </p>
-                  ) : (
-                    sprintTopics.map((topic) => {
-                      const myStatus = getProgress(
-                        activeMember.id,
-                        topic.id
-                      ).status;
-                      return (
-                        <div
-                          key={topic.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-1.5 text-xs dark:border-slate-800"
-                        >
-                          <div className="min-w-0 flex items-center gap-2">
-                            <Link
-                              href={topicHref(topic.id)}
-                              className="truncate font-semibold text-slate-800 hover:text-surgical-700 dark:text-slate-100"
-                            >
-                              {topic.title}
-                            </Link>
-                            <PriorityBadge priority={topic.priority} />
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <ProgressPill status={myStatus} compact />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                assignTopicToSprint(topic.id, null)
-                              }
-                              className="rounded p-1 text-slate-400 hover:text-rose-600"
-                              title="Gỡ khỏi tuần"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
               </div>
-
-              {/* Right: Session + Personal SR Queue */}
-              <div className="lg:col-span-5 space-y-3">
-                {/* Session */}
-                <div className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="flex items-center gap-1.5 text-xs font-bold">
-                      <Users className="h-3.5 w-3.5 text-surgical-600" />
-                      Buổi họp bình đề
-                    </h4>
-                    {sprintSession ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditSession(sprintSession)}
-                          className="rounded p-1 text-slate-400 hover:text-slate-700"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteSession(sprintSession.id)}
-                          className="rounded p-1 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ) : (
-                      selectedSprint && (
-                        <button
-                          type="button"
-                          onClick={() => openEditSession(null)}
-                          className="text-[11px] font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
-                        >
-                          + Tạo lịch họp
-                        </button>
-                      )
-                    )}
-                  </div>
-                  {sprintSession ? (
-                    <div className="text-xs space-y-1">
-                      <p className="font-semibold text-slate-800 dark:text-slate-100">
-                        {sprintSession.title} ·{" "}
-                        <span className="font-mono text-[11px] text-sky-600">
-                          {formatDateTimeVN(sprintSession.scheduledAt)}
-                        </span>
-                      </p>
-                      <p className="whitespace-pre-wrap text-[11px] text-slate-500">
-                        {sprintSession.agenda}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400">
-                      Chưa có lịch họp cho tuần này.
-                    </p>
-                  )}
-                </div>
-
-                {/* Personal SR Queue */}
-                <div className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800 space-y-2">
-                  <h4 className="flex items-center gap-1.5 text-xs font-bold">
-                    <RefreshCw className="h-3.5 w-3.5 text-surgical-600" />
-                    Ôn lặp lại của tôi ({activeMember.shortName})
-                  </h4>
-                  {[
-                    { label: "Quá hạn", items: srQueue.overdue, tone: "text-rose-600" },
-                    { label: "Hôm nay", items: srQueue.dueToday, tone: "text-amber-600" },
-                    { label: "Sắp tới", items: srQueue.upcoming, tone: "text-slate-500" },
-                  ].map((group) => (
-                    <div key={group.label} className="space-y-1">
-                      <p className={cn("text-[10px] font-bold uppercase", group.tone)}>
-                        {group.label} ({group.items.length})
-                      </p>
-                      {group.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-2.5 py-1 text-xs dark:border-slate-800"
-                        >
-                          <Link
-                            href={topicHref(item.id)}
-                            className="truncate font-medium hover:text-surgical-700"
-                          >
-                            {item.title}
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => markTopicReviewed(item.id)}
-                            className="shrink-0 rounded bg-surgical-50 p-1 text-surgical-700 hover:bg-surgical-100 dark:bg-surgical-900/50 dark:text-surgical-300"
-                            title="Đánh dấu đã ôn"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Modal: Assign topics to sprint */}
-      {assignModalOpen && selectedSprint && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setAssignModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">
-                Chọn bài gán vào: {selectedSprint.title}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAssignModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="max-h-80 overflow-y-auto space-y-1.5">
-              {myTopics.map((t) => {
-                const inSprint = t.sprintId === selectedSprint.id;
-                return (
-                  <label
-                    key={t.id}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-100 px-3 py-2 text-xs hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"
-                  >
-                    <span className="font-medium">{t.title}</span>
-                    <input
-                      type="checkbox"
-                      checked={inSprint}
-                      onChange={() =>
-                        assignTopicToSprint(
-                          t.id,
-                          inSprint ? null : selectedSprint.id
-                        )
-                      }
-                      className="h-4 w-4 accent-surgical-700"
-                    />
-                  </label>
-                );
-              })}
-            </div>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Modal: Add / Edit TimelineEvent (with Sáng / Chiều / Cả ngày pill buttons) */}
+      {/* Interactive Calendar */}
+      <TimelineChart
+        onAddForDate={(dateISO, slot) => openAddEvent(dateISO, slot)}
+        onEditEvent={(ev) => openEditEvent(ev)}
+        onEditExamPaper={() => router.push("/exams")}
+        onEditSession={() => openAddEvent()}
+        onEditPhase={(ph) => openEditPhase(ph)}
+      />
+
+      {/* Scientific Grouped Schedule List */}
+      <div className="glass-card p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative min-w-[200px] flex-1 max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Tìm sự kiện, môn học..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCatFilter("all")}
+              className={cn(
+                "rounded-lg px-2.5 py-1 text-xs font-semibold transition",
+                catFilter === "all"
+                  ? "bg-surgical-600 text-white dark:bg-sky-600"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              )}
+            >
+              Tất cả ({visibleTimelineEvents.length})
+            </button>
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCatFilter(cat)}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 text-xs font-semibold transition",
+                  catFilter === cat
+                    ? "bg-surgical-600 text-white dark:bg-sky-600"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                )}
+              >
+                {TIMELINE_EVENT_META[cat].label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          {/* Today */}
+          {todayEvents.length > 0 && (
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <Clock className="h-3.5 w-3.5" />
+                Hôm nay ({todayEvents.length})
+              </h3>
+              <div className="space-y-2">
+                {todayEvents.map((ev) => renderEventRow(ev, false))}
+              </div>
+            </section>
+          )}
+
+          {/* Upcoming */}
+          <section>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Sắp tới ({upcomingEvents.length})
+            </h3>
+            {upcomingEvents.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                Chưa có sự kiện sắp tới. Bấm &ldquo;Thêm sự kiện&rdquo; hoặc bấm
+                vào 1 ô ngày trên lịch để tạo nhanh.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {upcomingEvents.map((ev) => renderEventRow(ev, false))}
+              </div>
+            )}
+          </section>
+
+          {/* Past (Collapsible) */}
+          {pastEvents.length > 0 && (
+            <section>
+              <button
+                type="button"
+                onClick={() => setShowPast((v) => !v)}
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                {showPast ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+                Đã qua ({pastEvents.length})
+              </button>
+              {showPast && (
+                <div className="mt-2 space-y-2">
+                  {pastEvents.map((ev) => renderEventRow(ev, true))}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Unified Add/Edit Event Modal */}
       {eventModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setEventModalOpen(false)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!evTitle.trim()) return;
-              const payload = {
-                title: evTitle.trim(),
-                category: evCategory,
-                timeSlot: evTimeSlot,
-                startDate: evStartDate || today,
-                endDate: evEndDate >= evStartDate ? evEndDate : evStartDate,
-                note: evNote.trim(),
-                subjectId: evSubjectId === "none" ? null : evSubjectId,
-              };
-              if (editingEvent) {
-                updateTimelineEvent({ ...editingEvent, ...payload });
-              } else {
-                addTimelineEvent(payload);
-              }
-              setEventModalOpen(false);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {editingEvent ? "Sửa lịch trên biểu đồ" : "Thêm lịch mới"}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingEvent ? "Chỉnh sửa sự kiện" : "Thêm sự kiện vào Timeline"}
               </h3>
               <button
                 type="button"
                 onClick={() => setEventModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <input
-              required
-              autoFocus
-              value={evTitle}
-              onChange={(e) => setEvTitle(e.target.value)}
-              placeholder="Tên lịch (VD: Ôn Toán XSTK / Thi giữa kỳ / Lâm sàng)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
+            <form onSubmit={handleSaveEvent} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Tên sự kiện *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  value={evTitle}
+                  onChange={(e) => setEvTitle(e.target.value)}
+                  placeholder="VD: Ôn Ngoại Tiêu Hóa, Thi thử Sản, Sửa đề 2024..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
 
-            {/* TimeSlot Pill Selector */}
-            <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-500">
-                Buổi
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {TIME_SLOTS.map((slot) => (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Phân loại
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEvCategory(cat)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition",
+                        evCategory === cat
+                          ? "border-surgical-600 bg-surgical-600 text-white dark:border-sky-500 dark:bg-sky-600"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      )}
+                    >
+                      {TIMELINE_EVENT_META[cat].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Từ ngày *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={evStartDate}
+                    onChange={(e) => setEvStartDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Đến ngày (tuỳ chọn)
+                  </label>
+                  <input
+                    type="date"
+                    value={evEndDate}
+                    min={evStartDate}
+                    onChange={(e) => setEvEndDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Khung giờ
+                  </label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {TIME_SLOTS.map((slot) => (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => setEvTimeSlot(slot)}
+                        className={cn(
+                          "rounded-lg border py-2 text-[11px] font-semibold transition",
+                          evTimeSlot === slot
+                            ? "border-surgical-600 bg-surgical-600 text-white dark:border-sky-500 dark:bg-sky-600"
+                            : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        )}
+                      >
+                        {TIME_SLOT_META[slot].shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Môn học liên quan
+                </label>
+                <SearchableSelect
+                  value={evSubjectId}
+                  onChange={setEvSubjectId}
+                  options={subjectOptions}
+                  placeholder="Chọn môn học..."
+                  searchPlaceholder="Gõ tên môn học..."
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Ghi chú ngắn
+                </label>
+                <input
+                  value={evNotes}
+                  onChange={(e) => setEvNotes(e.target.value)}
+                  placeholder="Link họp, địa điểm, chương mục cần ôn..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                {editingEvent ? (
                   <button
-                    key={slot}
                     type="button"
-                    onClick={() => setEvTimeSlot(slot)}
-                    className={cn(
-                      "rounded-xl border py-2 text-xs font-semibold transition",
-                      evTimeSlot === slot
-                        ? "border-surgical-600 bg-surgical-700 text-white"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    )}
+                    onClick={() => handleDeleteEvent(editingEvent.id)}
+                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
                   >
-                    {TIME_SLOT_META[slot].label}
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa
                   </button>
-                ))}
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEventModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
+                  >
+                    {editingEvent ? "Lưu thay đổi" : "Thêm ngay"}
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={evCategory}
-                onChange={(e) =>
-                  setEvCategory(e.target.value as TimelineEventCategory)
-                }
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              >
-                {(
-                  Object.keys(TIMELINE_EVENT_META) as TimelineEventCategory[]
-                ).map((k) => (
-                  <option key={k} value={k}>
-                    {TIMELINE_EVENT_META[k].label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={evSubjectId}
-                onChange={(e) => setEvSubjectId(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value="none">Chung</option>
-                {mySubjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-slate-500">
-                  Từ ngày
-                </label>
-                <input
-                  required
-                  type="date"
-                  value={evStartDate}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setEvStartDate(next);
-                    if (evEndDate < next) setEvEndDate(next);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-slate-500">
-                  Đến ngày
-                </label>
-                <input
-                  required
-                  type="date"
-                  min={evStartDate}
-                  value={evEndDate}
-                  onChange={(e) => setEvEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-            </div>
-
-            <textarea
-              rows={2}
-              value={evNote}
-              onChange={(e) => setEvNote(e.target.value)}
-              placeholder="Ghi chú thêm..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="flex items-center justify-between pt-1">
-              {editingEvent ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    deleteTimelineEvent(editingEvent.id);
-                    setEventModalOpen(false);
-                  }}
-                  className="rounded-xl px-3 py-2 font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                >
-                  Xóa
-                </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEventModalOpen(false)}
-                  className="rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-                >
-                  Lưu lịch
-                </button>
-              </div>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* Modal: Add / Edit Phase */}
+      {/* Compact Phase Modal */}
       {phaseModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setPhaseModalOpen(false)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!phName.trim()) return;
-              const safeEnd = phEnd >= phStart ? phEnd : phStart;
-              if (editingPhase) {
-                updatePhase({
-                  ...editingPhase,
-                  name: phName.trim(),
-                  startDate: phStart,
-                  endDate: safeEnd,
-                  description: phDesc.trim(),
-                });
-              } else {
-                addPhase({
-                  name: phName.trim(),
-                  startDate: phStart,
-                  endDate: safeEnd,
-                  description: phDesc.trim(),
-                });
-              }
-              setPhaseModalOpen(false);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {editingPhase ? "Chỉnh sửa Chặng ôn" : "Thêm Chặng ôn mới"}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingPhase ? "Chỉnh sửa giai đoạn" : "Thêm giai đoạn ôn thi"}
               </h3>
               <button
                 type="button"
                 onClick={() => setPhaseModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-
-            <input
-              required
-              value={phName}
-              onChange={(e) => setPhName(e.target.value)}
-              placeholder="Tên chặng (VD: Chặng 1: Quét lý thuyết)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                required
-                type="date"
-                value={phStart}
-                onChange={(e) => setPhStart(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                required
-                type="date"
-                min={phStart}
-                value={phEnd}
-                onChange={(e) => setPhEnd(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
-            <textarea
-              rows={2}
-              value={phDesc}
-              onChange={(e) => setPhDesc(e.target.value)}
-              placeholder="Mô tả trọng tâm của chặng..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="flex items-center justify-between pt-1">
-              {editingPhase ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    deletePhase(editingPhase.id);
-                    setPhaseModalOpen(false);
-                  }}
-                  className="rounded-xl px-3 py-2 font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                >
-                  Xóa chặng
-                </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPhaseModalOpen(false)}
-                  className="rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-                >
-                  Lưu
-                </button>
+            <form onSubmit={handleSavePhase} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Tên giai đoạn *
+                </label>
+                <input
+                  required
+                  value={phName}
+                  onChange={(e) => setPhName(e.target.value)}
+                  placeholder="VD: Giai đoạn 1 — Tổng ôn nền tảng"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
               </div>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal: Add / Edit Sprint */}
-      {sprintModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setSprintModalOpen(false)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!spTitle.trim()) return;
-              const safeStart = spStart || today;
-              const safeEnd =
-                spEnd && spEnd >= safeStart ? spEnd : addDaysISO(safeStart, 6);
-              if (editingSprint) {
-                updateSprint({
-                  ...editingSprint,
-                  phaseId: spPhaseId,
-                  title: spTitle.trim(),
-                  startDate: safeStart,
-                  endDate: safeEnd,
-                  goal: spGoal.trim(),
-                });
-              } else {
-                const created = addSprint({
-                  phaseId: spPhaseId,
-                  weekNumber: visibleSprints.length + 1,
-                  title: spTitle.trim(),
-                  startDate: safeStart,
-                  endDate: safeEnd,
-                  goal: spGoal.trim(),
-                });
-                setSelectedSprintId(created.id);
-              }
-              setSprintModalOpen(false);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {editingSprint ? "Chỉnh sửa Tuần học" : "Tạo tuần học mới"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSprintModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <select
-              value={spPhaseId}
-              onChange={(e) => setSpPhaseId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            >
-              {visiblePhases.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-
-            <input
-              required
-              value={spTitle}
-              onChange={(e) => setSpTitle(e.target.value)}
-              placeholder="VD: Tuần 7: Đánh nguyên đề Ngoại 2022–2024"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                required
-                type="date"
-                value={spStart}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setSpStart(next);
-                  if (spEnd < next) setSpEnd(addDaysISO(next, 6));
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                required
-                type="date"
-                min={spStart}
-                value={spEnd}
-                onChange={(e) => setSpEnd(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
-            <textarea
-              rows={2}
-              value={spGoal}
-              onChange={(e) => setSpGoal(e.target.value)}
-              placeholder="Mục tiêu tuần..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="flex items-center justify-between pt-1">
-              {editingSprint ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    deleteSprint(editingSprint.id);
-                    setSprintModalOpen(false);
-                  }}
-                  className="rounded-xl px-3 py-2 font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                >
-                  Xóa tuần
-                </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSprintModalOpen(false)}
-                  className="rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-                >
-                  Lưu
-                </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Từ ngày
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={phStart}
+                    onChange={(e) => setPhStart(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Đến ngày
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={phEnd}
+                    min={phStart}
+                    onChange={(e) => setPhEnd(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
               </div>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal: Edit Group Session */}
-      {sessionModalOpen && selectedSprint && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setSessionModalOpen(false)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!sesTitle.trim()) return;
-              upsertSession({
-                id: editingSessionId,
-                sprintId: selectedSprint.id,
-                title: sesTitle.trim(),
-                scheduledAt:
-                  sesDateTime.length === 16
-                    ? `${sesDateTime}:00`
-                    : sesDateTime,
-                hostId: activeMember.id,
-                agenda: sesAgenda,
-                meetingNotes: sesNotes,
-              });
-              setSessionModalOpen(false);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Lịch họp bình đề</h3>
-              <button
-                type="button"
-                onClick={() => setSessionModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <input
-              required
-              value={sesTitle}
-              onChange={(e) => setSesTitle(e.target.value)}
-              placeholder="Tiêu đề buổi họp"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <input
-              required
-              type="datetime-local"
-              value={sesDateTime}
-              onChange={(e) => setSesDateTime(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <textarea
-              rows={3}
-              value={sesAgenda}
-              onChange={(e) => setSesAgenda(e.target.value)}
-              placeholder="Nội dung / Agenda buổi họp..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <textarea
-              rows={2}
-              value={sesNotes}
-              onChange={(e) => setSesNotes(e.target.value)}
-              placeholder="Ghi chú chốt sau họp..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-            />
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setSessionModalOpen(false)}
-                className="rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-              >
-                Lưu lịch họp
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Quick Modal: Edit ExamPaper reviewDate/Time */}
-      {editingExamPaper && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setEditingExamPaper(null)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              updateExamPaper({
-                ...editingExamPaper,
-                reviewDate: epReviewDate || null,
-                reviewTime: epReviewTime || null,
-              });
-              setEditingExamPaper(null);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Đặt lịch họp sửa đề</h3>
-              <button
-                type="button"
-                onClick={() => setEditingExamPaper(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="font-semibold text-slate-800 dark:text-slate-100">
-              {editingExamPaper.title}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="date"
-                value={epReviewDate}
-                onChange={(e) => setEpReviewDate(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                type="time"
-                value={epReviewTime}
-                onChange={(e) => setEpReviewTime(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-            <div className="flex items-center justify-between pt-1">
-              <Link
-                href="/exams"
-                className="text-surgical-700 font-semibold hover:underline dark:text-surgical-300"
-              >
-                Mở trang Đề thi →
-              </Link>
-              <button
-                type="submit"
-                className="rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-              >
-                Lưu lịch
-              </button>
-            </div>
-          </form>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Mục tiêu chính
+                </label>
+                <input
+                  value={phGoal}
+                  onChange={(e) => setPhGoal(e.target.value)}
+                  placeholder="VD: Hoàn thành 100% bài Ngoại + Sản"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                {editingPhase ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deletePhase(editingPhase.id);
+                      setPhaseModalOpen(false);
+                      flashSaved("Đã xóa giai đoạn");
+                    }}
+                    className="text-xs font-semibold text-rose-500 hover:underline"
+                  >
+                    Xóa giai đoạn
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPhaseModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+                  >
+                    Lưu
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

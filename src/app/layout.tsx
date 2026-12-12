@@ -10,14 +10,30 @@ export const metadata: Metadata = {
     "Không gian học nhóm chuẩn y khoa cho thành viên ôn thi Bác sĩ Nội trú ĐHYK Phạm Ngọc Thạch (Khối Ngoại & Khối Nội).",
 };
 
+const DARK_INIT_SCRIPT = `
+(function(){
+  try {
+    var t = localStorage.getItem("nu-troi-theme");
+    if (t === "light") {
+      document.documentElement.classList.remove("dark");
+    } else {
+      document.documentElement.classList.add("dark");
+    }
+  } catch (e) {
+    document.documentElement.classList.add("dark");
+  }
+})();
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" suppressHydrationWarning>
+    <html lang="vi" className="dark" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: DARK_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

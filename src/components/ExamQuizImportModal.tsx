@@ -20,6 +20,7 @@ import {
 } from "@/lib/examQuizParser";
 import { downloadSampleTxtTemplate } from "@/lib/examQuizExporter";
 import { cn } from "@/lib/utils";
+import { SearchableSelect } from "./SearchableSelect";
 
 interface ExamQuizImportModalProps {
   open: boolean;
@@ -250,7 +251,7 @@ export function ExamQuizImportModal({
                 ? `Nạp lại đề cho: ${targetPaper.title}`
                 : "Thêm đề thi mới"}
             </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Chọn nạp từ file .txt theo mẫu có sẵn hoặc tự nhập thủ công từng câu.
             </p>
           </div>
@@ -318,18 +319,20 @@ export function ExamQuizImportModal({
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Môn học
               </label>
-              <select
+              <SearchableSelect
                 value={subjectOverride}
-                onChange={(e) => setSubjectOverride(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800"
-              >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-                <option value="none">Đề chung / Tổng hợp</option>
-              </select>
+                onChange={setSubjectOverride}
+                options={[
+                  ...subjects.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    
+                  })),
+                  { value: "none", label: "Đề chung / Tổng hợp" },
+                ]}
+                placeholder="Chọn môn học..."
+                searchPlaceholder="Gõ tên môn học..."
+              />
             </div>
           </div>
 
@@ -400,7 +403,7 @@ export function ExamQuizImportModal({
                       <CheckCircle2 className="h-4 w-4" />
                       Nhận diện được {parsed.questions.length} câu hỏi
                     </span>
-                    <span className="text-slate-500">
+                    <span className="text-slate-500 dark:text-slate-400">
                       Có đáp án: <strong>{withAnswerCount}</strong> · Có giải
                       thích: <strong>{withExplanationCount}</strong>
                     </span>
@@ -485,7 +488,7 @@ export function ExamQuizImportModal({
                           "flex h-7 w-8 items-center justify-center rounded-lg border text-xs font-bold transition",
                           q.correctAnswer === opt
                             ? "border-emerald-600 bg-emerald-600 text-white"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-emerald-400"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-emerald-400"
                         )}
                       >
                         {opt}
@@ -524,7 +527,7 @@ export function ExamQuizImportModal({
                     createEmptyManualQuestion(),
                   ])
                 }
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-surgical-400 bg-surgical-50/40 py-2.5 text-xs font-semibold text-surgical-700 hover:bg-surgical-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-surgical-400 bg-surgical-50/40 py-2.5 text-xs font-semibold text-surgical-700 hover:bg-surgical-50 dark:border-sky-500/50 dark:bg-sky-950/30 dark:text-sky-300 dark:hover:bg-sky-950/50"
               >
                 <Plus className="h-4 w-4" />
                 Thêm câu hỏi tiếp theo
@@ -533,7 +536,7 @@ export function ExamQuizImportModal({
           )}
 
           {errorMsg && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300">
               {errorMsg}
             </div>
           )}
@@ -541,7 +544,7 @@ export function ExamQuizImportModal({
 
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3.5 dark:border-slate-800">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             {mode === "txt"
               ? parsed
                 ? `${parsed.questions.length} câu sẵn sàng`
