@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Sparkles,
   FileText,
   FileUp,
   PenLine,
@@ -19,6 +20,7 @@ import {
   SAMPLE_GOOGLE_DOC_TEMPLATE,
 } from "@/lib/examQuizParser";
 import { downloadSampleTxtTemplate } from "@/lib/examQuizExporter";
+import { AI_SKILL_DE_THI_MD, downloadTextFile } from "@/lib/txtTemplatesAndSkills";
 import { cn } from "@/lib/utils";
 import { SearchableSelect } from "./SearchableSelect";
 
@@ -362,10 +364,21 @@ export function ExamQuizImportModal({
                     onClick={() =>
                       downloadSampleTxtTemplate(SAMPLE_GOOGLE_DOC_TEMPLATE)
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-surgical-300 bg-white px-2.5 py-1.5 font-semibold text-surgical-700 hover:bg-surgical-50 dark:bg-slate-800 dark:text-surgical-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-surgical-300 bg-white px-2.5 py-1.5 font-semibold text-surgical-700 hover:bg-surgical-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Tải file mẫu (.txt)
+                    Tải form mẫu (.txt)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile("nu-troi-tao-de-skill.md", AI_SKILL_DE_THI_MD)
+                    }
+                    title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .txt"
+                    className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-300 dark:hover:bg-purple-500/25"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Tải Skill AI (.md)
                   </button>
                 </div>
 

@@ -13,6 +13,7 @@ const HIGHLIGHT_BG_HEX: Record<HighlightColor, string> = {
   green: "#bbf7d0",
   pink: "#fbcfe8",
   blue: "#bfdbfe",
+  red: "#fecdd3",
 };
 
 function escapeHtml(s: string): string {

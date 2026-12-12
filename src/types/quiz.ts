@@ -1,6 +1,6 @@
 export type QuizOptionKey = "A" | "B" | "C" | "D";
 
-export type HighlightColor = "yellow" | "green" | "pink" | "blue";
+export type HighlightColor = "yellow" | "green" | "pink" | "blue" | "red";
 
 export interface TextHighlight {
   text: string;
@@ -49,8 +49,59 @@ export interface QuizAttempt {
   updatedAt: string;
 }
 
+export interface SharedMemberQuizAttempt {
+  examPaperId: string;
+  memberId: string;
+  memberName: string;
+  track: "ngoai" | "noi";
+  highlightColor: HighlightColor;
+  selectedAnswers: Record<string, QuizOptionKey>;
+  textHighlights: Record<string, Record<string, TextHighlight[]>>;
+  notes: Record<string, string>;
+  flaggedQuestionIds: string[];
+  updatedAt: string;
+}
+
 const QUIZ_BANK_STORAGE_KEY = "nu-troi-quiz-bank-v1";
 const QUIZ_ATTEMPTS_STORAGE_KEY = "nu-troi-quiz-attempts-v1";
+const MEMBER_COLOR_STORAGE_KEY = "nu-troi-member-highlight-colors-v1";
+
+export function loadMemberHighlightColor(memberId: string): HighlightColor {
+  if (typeof window === "undefined") return "yellow";
+  try {
+    const raw = window.localStorage.getItem(MEMBER_COLOR_STORAGE_KEY);
+    if (!raw) return "yellow";
+    const map = JSON.parse(raw);
+    const val = map?.[memberId];
+    if (
+      val === "yellow" ||
+      val === "green" ||
+      val === "pink" ||
+      val === "blue" ||
+      val === "red"
+    ) {
+      return val;
+    }
+    return "yellow";
+  } catch {
+    return "yellow";
+  }
+}
+
+export function saveMemberHighlightColor(
+  memberId: string,
+  color: HighlightColor
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(MEMBER_COLOR_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const next = { ...(map && typeof map === "object" ? map : {}), [memberId]: color };
+    window.localStorage.setItem(MEMBER_COLOR_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
 
 export function loadQuizBank(): Record<string, QuizBankItem> {
   if (typeof window === "undefined") return {};
@@ -114,7 +165,6 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
     const saved = all?.[examPaperId];
     if (!saved || typeof saved !== "object") return fallback;
 
-    // Migrate old highlightedPhrases into textHighlights.stem if needed
     const mergedTextHighlights: Record<string, Record<string, TextHighlight[]>> = {
       ...(saved.textHighlights || {}),
     };

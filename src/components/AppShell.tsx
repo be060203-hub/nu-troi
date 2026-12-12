@@ -31,9 +31,8 @@ import { DrivePreviewModal } from "./DrivePreviewModal";
 
 const PRIMARY_NAV = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
-  { href: "/syllabus", label: "Đề cương", icon: FileSpreadsheet },
+  { href: "/syllabus", label: "Tài liệu", icon: FolderOpen },
   { href: "/exams", label: "Đề thi", icon: FileCheck2 },
-  { href: "/library", label: "Thư viện", icon: FolderOpen },
 ];
 
 const SECONDARY_NAV = [
@@ -210,7 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const active =
                   item.href === "/"
                     ? pathname === "/"
-                    : pathname.startsWith(item.href);
+                    : (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
                 return (
                   <Link
                     key={item.href}
@@ -323,7 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <div className="py-1">
                       {SECONDARY_NAV.map((item) => {
                         const Icon = item.icon;
-                        const active = pathname.startsWith(item.href);
+                        const active = (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
                         return (
                           <Link
                             key={item.href}
@@ -422,7 +421,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const active =
               item.href === "/"
                 ? pathname === "/"
-                : pathname.startsWith(item.href);
+                : (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
             return (
               <Link
                 key={item.href}

@@ -1,88 +1,56 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
+  Download,
   ExternalLink,
-  Eye,
-  FileText,
-  FolderOpen,
-  Lightbulb,
-  MessageCircleQuestion,
-  NotebookPen,
+  FileUp,
   Pencil,
-  Plus,
-  RefreshCw,
-  SlidersHorizontal,
-  Trash2,
+  Presentation,
+  Sparkles,
+  StickyNote,
+  X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import type { ProgressStatus, TopicPriority } from "@/types";
 import {
   cn,
-  formatDateVN,
   PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
-  TRACK_META,
 } from "@/lib/utils";
-import {
-  PriorityBadge,
-  ProgressPill,
-  ResourceTypeBadge,
-} from "@/components/StatusBadge";
+import { PriorityBadge } from "@/components/StatusBadge";
 import { StudyNoteWorkspace } from "@/components/StudyNoteWorkspace";
-import { Tooltip } from "@/components/Tooltip";
+import {
+  AI_SKILL_SOAN_BAI_MD,
+  downloadTextFile,
+  parseStudyNoteTxt,
+  STUDY_NOTE_TXT_TEMPLATE,
+} from "@/lib/txtTemplatesAndSkills";
 
-const STATUS_KEYS: ProgressStatus[] = [
+const STATUS_CYCLE: ProgressStatus[] = [
   "not_started",
   "in_progress",
   "round_1",
   "round_2",
   "mastered",
-  "needs_review",
 ];
 
 function TopicDetailContent({ id }: { id: string }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialTab =
-    searchParams.get("tab") === "personal" ? "personal" : "note";
-  const [activeTab, setActiveTab] = useState<"note" | "personal">(initialTab);
-
-  useEffect(() => {
-    const t = searchParams.get("tab");
-    if (t === "note" || t === "personal") {
-      setActiveTab(t);
-    }
-  }, [searchParams]);
-
   const {
     state,
     activeMember,
-    activeTrack,
     myTopics,
     mySections,
     visibleResources,
     getProgress,
     updateTopicStatus,
-    markTopicReviewed,
     updatePersonalNote,
     updateTopic,
-    deleteTopic,
-    linkResourceToTopic,
-    unlinkResourceFromTopic,
+    replaceStudyNoteSections,
     setPreviewResource,
-    addClinicQuestion,
   } = useStore();
-
-  const [attachResId, setAttachResId] = useState(
-    visibleResources[0]?.id || ""
-  );
-  const [attachPageHint, setAttachPageHint] = useState("");
-  const [newClinicQ, setNewClinicQ] = useState("");
-  const [newClinicLecturer, setNewClinicLecturer] = useState("");
 
   const topic =
     myTopics.find((t) => t.id === id) || state.topics.find((t) => t.id === id);
@@ -92,61 +60,86 @@ function TopicDetailContent({ id }: { id: string }) {
   const subject = state.subjects.find((su) => su.id === section?.subjectId);
   const myProg = topic ? getProgress(activeMember.id, topic.id) : null;
 
+  // Compact modals: Personal Note, Import .txt, Edit Topic
+  const [personalNoteOpen, setPersonalNoteOpen] = useState(false);
+  const [localNote, setLocalNote] = useState(myProg?.personalNote || "");
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importTxt, setImportTxt] = useState("");
+  const [importErr, setImportErr] = useState<string | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(topic?.title || "");
-  const [editSectionId, setEditSectionId] = useState(topic?.sectionId || "");
   const [editPriority, setEditPriority] = useState<TopicPriority>(
     topic?.priority || "medium"
   );
-  const [editLecturer, setEditLecturer] = useState(topic?.lecturerTag || "");
   const [editTip, setEditTip] = useState(topic?.studyTip || "");
-  const [localNote, setLocalNote] = useState(myProg?.personalNote || "");
 
   useEffect(() => {
     if (myProg) {
       setLocalNote(myProg.personalNote || "");
     }
-  }, [activeMember.id, topic?.id]);
+  }, [activeMember.id, topic?.id, myProg?.personalNote]);
 
-  const attachedResources = useMemo(() => {
+  const attachedSlides = useMemo(() => {
     return state.topicResources
       .filter((tr) => tr.topicId === id)
-      .map((tr) => ({
-        link: tr,
-        resource:
-          visibleResources.find((r) => r.id === tr.resourceId) ||
-          state.resources.find((r) => r.id === tr.resourceId),
-      }))
-      .filter((item) => item.resource);
+      .map((tr) =>
+        visibleResources.find((r) => r.id === tr.resourceId) ||
+        state.resources.find((r) => r.id === tr.resourceId)
+      )
+      .filter((r): r is NonNullable<typeof r> => Boolean(r));
   }, [state.topicResources, visibleResources, state.resources, id]);
-
-  const topicClinicQuestions = useMemo(() => {
-    return state.clinicQuestions.filter((cq) => cq.topicId === id);
-  }, [state.clinicQuestions, id]);
 
   if (!topic || !myProg) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+      <div className="glass-card p-8 text-center">
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Không tìm thấy bài học này trong đề cương.
+          Không tìm thấy bài học này trong Tài liệu.
         </p>
         <Link
           href="/syllabus"
-          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-surgical-700 hover:underline"
+          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-surgical-600 hover:underline dark:text-sky-400"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại Đề cương
+          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại Tài liệu
         </Link>
       </div>
     );
   }
 
-  const startEditing = () => {
-    setEditTitle(topic.title);
-    setEditSectionId(topic.sectionId);
-    setEditPriority(topic.priority);
-    setEditLecturer(topic.lecturerTag || "");
-    setEditTip(topic.studyTip || "");
-    setEditing((v) => !v);
+  const stMeta = PROGRESS_STATUS_META[myProg.status];
+  const hasPersonalNote = Boolean((myProg.personalNote || "").trim());
+
+  const cycleStatus = () => {
+    const idx = STATUS_CYCLE.indexOf(myProg.status);
+    const next = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+    updateTopicStatus(topic.id, next);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImportErr(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      setImportTxt(txt);
+    } catch {
+      setImportErr("Không đọc được file .txt đã chọn.");
+    }
+    e.target.value = "";
+  };
+
+  const handleApplyImport = () => {
+    setImportErr(null);
+    const parsed = parseStudyNoteTxt(importTxt);
+    if (parsed.length === 0) {
+      setImportErr("Chưa nhận diện được nội dung hợp lệ từ file .txt.");
+      return;
+    }
+    replaceStudyNoteSections(topic.id, parsed);
+    setImportOpen(false);
+    setImportTxt("");
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -154,513 +147,317 @@ function TopicDetailContent({ id }: { id: string }) {
     if (!editTitle.trim()) return;
     updateTopic(topic.id, {
       title: editTitle.trim(),
-      sectionId: editSectionId,
       priority: editPriority,
-      lecturerTag: editLecturer.trim() || undefined,
       studyTip: editTip.trim() || undefined,
     });
     setEditing(false);
   };
 
   return (
-    <div className="space-y-5">
-      {/* Compact Header */}
-      <div className="glass-card rounded-2xl border border-slate-200 bg-white/90 p-4 dark:border-slate-800 dark:bg-slate-900/90 sm:p-5">
+    <div className="space-y-4">
+      {/* Ultra-Clean Top Header Bar */}
+      <div className="glass-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href={subject ? `/syllabus?subject=${subject.id}` : "/syllabus"}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-surgical-700"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-surgical-600 dark:text-slate-400 dark:hover:text-sky-300"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {subject && (
               <span
                 className="h-2 w-2 rounded-full"
                 style={{
-                  backgroundColor: SUBJECT_COLOR_HEX[subject.id] || "#2350C6",
+                  backgroundColor: SUBJECT_COLOR_HEX[subject.id] || "#0284c7",
                 }}
               />
             )}
-            {subject?.name} / {section?.name}
+            <span>
+              {subject?.name} / {section?.name}
+            </span>
           </Link>
-          <div className="flex items-center gap-2">
-            <PriorityBadge priority={topic.priority} />
-            {topic.lecturerTag && (
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                {topic.lecturerTag}
-              </span>
-            )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Quick status cycle */}
             <button
               type="button"
-              onClick={startEditing}
+              onClick={cycleStatus}
+              title="Bấm để đổi trạng thái học"
               className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
-                editing
-                  ? "border-surgical-600 bg-surgical-50 text-surgical-700 dark:bg-surgical-900/40 dark:text-surgical-300"
-                  : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
+                stMeta.bgClass,
+                stMeta.textClass
               )}
             >
-              <Pencil className="h-3 w-3" />
-              {editing ? "Đóng sửa" : "Sửa bài"}
+              {stMeta.label}
             </button>
-          </div>
-        </div>
 
-        <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
-            {topic.title}
-          </h2>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={myProg.status}
-              onChange={(e) =>
-                updateTopicStatus(topic.id, e.target.value as ProgressStatus)
-              }
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            >
-              {STATUS_KEYS.map((st) => (
-                <option key={st} value={st}>
-                  {activeMember.shortName}: {PROGRESS_STATUS_META[st].label}
-                </option>
-              ))}
-            </select>
-
+            {/* Compact Personal Note button */}
             <button
               type="button"
-              onClick={() => markTopicReviewed(topic.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-surgical-800"
+              onClick={() => setPersonalNoteOpen(true)}
+              className={cn(
+                "relative inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition",
+                hasPersonalNote
+                  ? "border-amber-400/50 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              )}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Đã ôn xong hôm nay
+              <StickyNote className="h-3.5 w-3.5" />
+              Ghi chú riêng
+              {hasPersonalNote && (
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+              )}
+            </button>
+
+            {/* Import .txt for Study Note */}
+            <button
+              type="button"
+              onClick={() => {
+                setImportErr(null);
+                setImportTxt("");
+                setImportOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              Import .txt
+            </button>
+
+            {/* Edit topic metadata */}
+            <button
+              type="button"
+              onClick={() => {
+                setEditTitle(topic.title);
+                setEditPriority(topic.priority);
+                setEditTip(topic.studyTip || "");
+                setEditing((v) => !v);
+              }}
+              title="Sửa tên bài / bẫy đề"
+              className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <Pencil className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
-        {/* Inline Edit Topic Form */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+            {topic.title}
+          </h1>
+          <PriorityBadge priority={topic.priority} />
+        </div>
+
+        {/* Attached Slides Strip (if any) */}
+        {attachedSlides.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {attachedSlides.map((sl) => (
+              <span
+                key={sl.id}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200"
+              >
+                <Presentation className="h-3 w-3 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setPreviewResource(sl)}
+                  className="max-w-[240px] truncate hover:underline"
+                >
+                  {sl.title}
+                </button>
+                <a
+                  href={sl.driveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                >
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Inline Edit Form (only when toggled) */}
         {editing && (
           <form
             onSubmit={handleSaveEdit}
-            className="mt-4 space-y-3 rounded-xl border border-surgical-200 bg-surgical-50/40 p-4 text-xs dark:border-surgical-800 dark:bg-surgical-950/20"
+            className="mt-3 grid grid-cols-1 gap-2.5 border-t border-slate-200 pt-3 dark:border-slate-800 sm:grid-cols-3"
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Tên bài học
-                </label>
-                <input
-                  required
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Chương / Phân môn
-                </label>
-                <select
-                  value={editSectionId}
-                  onChange={(e) => setEditSectionId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                >
-                  {mySections.map((sec) => (
-                    <option key={sec.id} value={sec.id}>
-                      {sec.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Mức độ trọng tâm
-                </label>
-                <select
-                  value={editPriority}
-                  onChange={(e) =>
-                    setEditPriority(e.target.value as TopicPriority)
-                  }
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                >
-                  <option value="high">High-yield</option>
-                  <option value="medium">Đề cương</option>
-                  <option value="low">Ngoài ĐC hay ra</option>
-                </select>
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Thầy/Cô · Bệnh viện
-                </label>
-                <input
-                  value={editLecturer}
-                  onChange={(e) => setEditLecturer(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Lưu ý ôn &amp; Bẫy đề
-                </label>
-                <input
-                  value={editTip}
-                  onChange={(e) => setEditTip(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between pt-1">
+            <input
+              required
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              placeholder="Tên bài học..."
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:col-span-2"
+            />
+            <select
+              value={editPriority}
+              onChange={(e) => setEditPriority(e.target.value as TopicPriority)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="high">High-yield</option>
+              <option value="medium">Đề cương</option>
+              <option value="low">Ngoài ĐC</option>
+            </select>
+            <input
+              value={editTip}
+              onChange={(e) => setEditTip(e.target.value)}
+              placeholder="Lưu ý bẫy đề (tuỳ chọn)..."
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:col-span-2"
+            />
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`Xóa bài "${topic.title}" khỏi đề cương?`)) {
-                    deleteTopic(topic.id);
-                    router.push("/syllabus");
-                  }
-                }}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                onClick={() => setEditing(false)}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                Xóa bài này
+                Hủy
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-surgical-700 px-4 py-1.5 font-semibold text-white hover:bg-surgical-800"
+                className="rounded-xl bg-surgical-600 px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-sky-600"
               >
-                Lưu thay đổi
+                Lưu
               </button>
             </div>
           </form>
         )}
       </div>
 
-      {/* 2 Clean Tabs */}
-      <div className="glass-card flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white/85 p-1.5 dark:border-slate-800 dark:bg-slate-900/85">
-        <button
-          type="button"
-          onClick={() => setActiveTab("note")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition",
-            activeTab === "note"
-              ? "bg-surgical-600 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-          )}
-        >
-          <FileText className="h-3.5 w-3.5" />
-          Bài soạn chung ({TRACK_META[activeTrack].shortLabel})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("personal")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition",
-            activeTab === "personal"
-              ? "bg-surgical-600 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-          )}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Tiến độ, Ghi chú cá nhân &amp; Tài liệu ({attachedResources.length})
-        </button>
-      </div>
+      {/* FULL-WIDTH BÀI SOẠN CHUNG (No Right Sidebar!) */}
+      <StudyNoteWorkspace topicId={topic.id} topicTitle={topic.title} />
 
-      {activeTab === "note" ? (
-        <StudyNoteWorkspace topicId={topic.id} topicTitle={topic.title} />
-      ) : (
-        /* 2-Column Compact Layout */
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Left Column: Prominent Personal Note + Study Tip + Attached Resources */}
-          <div className="space-y-4 lg:col-span-7">
-            {/* Personal Note */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                  <NotebookPen className="h-4 w-4 text-surgical-600" />
-                  Ghi chú cá nhân của tôi ({activeMember.shortName})
-                </h3>
-                <span className="text-[11px] text-slate-400">
-                  Riêng tư · Tự động lưu
-                </span>
-              </div>
-              <textarea
-                rows={7}
-                value={localNote}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLocalNote(val);
-                  updatePersonalNote(topic.id, val);
-                }}
-                onBlur={() => updatePersonalNote(topic.id, localNote)}
-                placeholder="Ghi chú riêng của bạn: điểm hay quên, mốc số liệu, bẫy trắc nghiệm..."
-                className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed focus:border-surgical-500 focus:outline-none focus:ring-2 focus:ring-surgical-500/20 dark:border-slate-700 dark:bg-slate-800"
-              />
+      {/* COMPACT PERSONAL NOTE MODAL */}
+      {personalNoteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                <StickyNote className="h-4 w-4 text-amber-500" />
+                Ghi chú riêng của {activeMember.shortName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPersonalNoteOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-
-            {topic.studyTip && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
-                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  <Lightbulb className="h-4 w-4" />
-                  Lưu ý ôn &amp; Bẫy đề
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-amber-950 dark:text-amber-100">
-                  {topic.studyTip}
-                </p>
-              </div>
-            )}
-
-            {/* Attached Books & Resources */}
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                  <FolderOpen className="h-4 w-4 text-surgical-600" />
-                  Sách &amp; Tài liệu gắn kèm ({attachedResources.length})
-                </h3>
-                <Link
-                  href="/library"
-                  className="text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-400"
-                >
-                  Mở Thư viện →
-                </Link>
-              </div>
-
-              {attachedResources.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-800">
-                  Chưa có sách hoặc tài liệu nào gắn vào bài này. Chọn từ Thư
-                  viện bên dưới để gắn kèm số trang.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {attachedResources.map(({ link, resource }) => {
-                    if (!resource) return null;
-                    return (
-                      <div
-                        key={resource.id}
-                        className="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center dark:border-slate-800"
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <ResourceTypeBadge type={resource.resourceType} />
-                            {link.pageHint && (
-                              <span className="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                {link.pageHint}
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                            {resource.title}
-                          </p>
-                          <p className="truncate text-[11px] text-slate-500">
-                            {resource.sourceLabel}
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewResource(resource)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-surgical-50 px-2.5 py-1.5 text-[11px] font-semibold text-surgical-700 hover:bg-surgical-100 dark:bg-surgical-900/50 dark:text-surgical-300"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Xem nhanh
-                          </button>
-                          <Tooltip label="Mở tài liệu ở tab mới">
-                            <a
-                              href={resource.driveUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          </Tooltip>
-                          <Tooltip label="Gỡ tài liệu khỏi bài học">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                unlinkResourceFromTopic(topic.id, resource.id)
-                              }
-                              className="rounded-lg border border-slate-200 p-1.5 text-rose-500 hover:bg-rose-50 dark:border-slate-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Attach from Library */}
-              <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-                <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-12">
-                  <select
-                    value={attachResId}
-                    onChange={(e) => setAttachResId(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 sm:col-span-6 dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    {visibleResources.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.title}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={attachPageHint}
-                    onChange={(e) => setAttachPageHint(e.target.value)}
-                    placeholder="Trang / slide (VD: Tr. 112)"
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 sm:col-span-4 dark:border-slate-700 dark:bg-slate-800"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!attachResId) return;
-                      linkResourceToTopic(topic.id, attachResId, attachPageHint);
-                      setAttachPageHint("");
-                    }}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-surgical-700 px-3 py-2 font-semibold text-white hover:bg-surgical-800 sm:col-span-2"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Gắn
-                  </button>
-                </div>
-              </div>
+            <p className="mb-2 text-[11px] text-slate-500 dark:text-slate-400">
+              Ghi chú này chỉ hiển thị cho riêng bạn và tự động lưu khi gõ.
+            </p>
+            <textarea
+              rows={7}
+              autoFocus
+              value={localNote}
+              onChange={(e) => {
+                setLocalNote(e.target.value);
+                updatePersonalNote(topic.id, e.target.value);
+              }}
+              placeholder="Ghi mẹo nhớ nhanh, bẫy trắc nghiệm, liều thuốc hay quên..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-900 outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPersonalNoteOpen(false)}
+                className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+              >
+                Xong
+              </button>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Right Column: Personal SR Schedule + Clinic Q&A */}
-          <div className="space-y-4 lg:col-span-5">
-            {/* Spaced Repetition */}
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                  <RefreshCw className="h-4 w-4 text-surgical-600" />
-                  Lịch ôn Spaced Repetition
-                </h3>
-                <ProgressPill status={myProg.status} compact />
-              </div>
-
-              <div className="space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Số lượt đã ôn:</span>
-                  <span className="font-mono font-semibold">
-                    {myProg.reviewCount} lượt
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Ôn gần nhất:</span>
-                  <span className="font-mono">
-                    {formatDateVN(myProg.lastReviewedAt)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Lịch ôn kế tiếp:</span>
-                  <span className="font-mono font-semibold text-surgical-700 dark:text-surgical-300">
-                    {formatDateVN(myProg.nextReviewAt)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11px] text-slate-500">
-                  Đặt lịch tiếp:
-                </span>
-                {[1, 3, 7, 14, 30].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => markTopicReviewed(topic.id, d)}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium transition hover:border-surgical-500 hover:bg-surgical-50 dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    +{d}d
-                  </button>
-                ))}
-              </div>
+      {/* IMPORT BÀI SOẠN (.TXT) + SKILL AI MODAL */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Import Bài soạn chung từ file .txt
+              </h3>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            {/* Clinic Q&A */}
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                  <MessageCircleQuestion className="h-4 w-4 text-amber-600" />
-                  Câu hỏi Thầy/Cô ({topicClinicQuestions.length})
-                </h3>
-                <Link
-                  href="/clinic-qa"
-                  className="text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-400"
-                >
-                  Sổ hỏi chung →
-                </Link>
-              </div>
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".txt,.md"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => importFileRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600"
+              >
+                <FileUp className="h-3.5 w-3.5" />
+                Chọn file .txt
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile("form-mau-bai-soan.txt", STUDY_NOTE_TXT_TEMPLATE)
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Tải form mẫu (.txt)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile("nu-troi-soan-bai-skill.md", AI_SKILL_SOAN_BAI_MD)
+                }
+                title="Tải file Skill để nạp vào AI soạn bài đúng chuẩn import .txt"
+                className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Tải Skill AI (.md)
+              </button>
+            </div>
 
-              {topicClinicQuestions.length > 0 && (
-                <div className="space-y-2">
-                  {topicClinicQuestions.map((cq) => (
-                    <div
-                      key={cq.id}
-                      className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-surgical-700 dark:text-surgical-300">
-                          {cq.targetLecturer}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded px-2 py-0.5 text-[10px] font-semibold",
-                            cq.status === "resolved"
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                          )}
-                        >
-                          {cq.status === "resolved" ? "Đã chốt" : "Chờ hỏi"}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-slate-800 dark:text-slate-200">
-                        {cq.question}
-                      </p>
-                      {cq.answer && (
-                        <p className="mt-1.5 rounded-lg bg-emerald-50/70 p-2 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
-                          <strong>Đáp án:</strong> {cq.answer}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <textarea
+              rows={9}
+              value={importTxt}
+              onChange={(e) => {
+                setImportTxt(e.target.value);
+                setImportErr(null);
+              }}
+              placeholder={`# 1. Đại cương & Định nghĩa\n- ...\n\n# 2. Nguyên nhân & Bệnh sinh\n- ...`}
+              className="w-full rounded-xl border border-slate-200 bg-white p-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
 
-              <div className="space-y-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
-                <input
-                  value={newClinicLecturer}
-                  onChange={(e) => setNewClinicLecturer(e.target.value)}
-                  placeholder="Hỏi ai? (VD: Thầy Cương · BV Bình Dân)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-                <textarea
-                  rows={2}
-                  value={newClinicQ}
-                  onChange={(e) => setNewClinicQ(e.target.value)}
-                  placeholder="Nhập câu hỏi cần hỏi khi đi lâm sàng / giảng đường..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newClinicQ.trim()) return;
-                    addClinicQuestion({
-                      topicId: topic.id,
-                      subjectId: subject?.id || null,
-                      question: newClinicQ,
-                      targetLecturer:
-                        newClinicLecturer ||
-                        topic.lecturerTag ||
-                        "Giảng viên bộ môn",
-                    });
-                    setNewClinicQ("");
-                    setNewClinicLecturer("");
-                  }}
-                  className="rounded-xl bg-amber-600 px-3.5 py-1.5 font-semibold text-white hover:bg-amber-700"
-                >
-                  + Thêm câu hỏi
-                </button>
-              </div>
+            {importErr && (
+              <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+                {importErr}
+              </p>
+            )}
+
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyImport}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                Nạp vào Bài soạn chung
+              </button>
             </div>
           </div>
         </div>
@@ -673,8 +470,8 @@ export function TopicDetailView({ id }: { id: string }) {
   return (
     <Suspense
       fallback={
-        <div className="glass-card rounded-2xl border border-slate-200 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/80">
-          Đang tải chi tiết bài học...
+        <div className="glass-card p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          Đang tải Bài soạn...
         </div>
       }
     >

@@ -22,14 +22,24 @@ import {
   StickyNote,
   Trash2,
   Undo2,
+  Users,
   X,
 } from "lucide-react";
 import {
   exportQuizToGoogleDoc,
   exportQuizToGoogleSheetCsv,
 } from "@/lib/examQuizExporter";
+import { useStore } from "@/context/StoreContext";
+import { getSupabaseClient } from "@/lib/supabase";
 import {
+  fetchQuizAttemptsFromCloud,
+  subscribeQuizAttemptsRealtime,
+  upsertQuizAttemptRow,
+} from "@/lib/supabaseSync";
+import {
+  loadMemberHighlightColor,
   loadQuizAttempt,
+  saveMemberHighlightColor,
   saveQuizAttempt,
   saveQuizBankItem,
   type HighlightColor,
@@ -37,6 +47,7 @@ import {
   type QuizBankItem,
   type QuizOptionKey,
   type QuizQuestion,
+  type SharedMemberQuizAttempt,
   type TextHighlight,
 } from "@/types/quiz";
 
@@ -56,35 +67,58 @@ const MAX_HISTORY = 60;
 
 const HIGHLIGHT_STYLES: Record<
   HighlightColor,
-  { label: string; markClass: string; dotClass: string; rowClass: string }
+  {
+    label: string;
+    markClass: string;
+    dotClass: string;
+    rowClass: string;
+    btnClass: string;
+    pillClass: string;
+  }
 > = {
   yellow: {
     label: "Vàng",
     markClass: "bg-amber-200/90 text-slate-900 dark:bg-amber-400/35 dark:text-amber-100",
-    dotClass: "bg-amber-300 border-amber-500",
+    dotClass: "bg-amber-400 border-amber-500",
     rowClass: "bg-amber-50/90 border-l-4 border-amber-400 dark:bg-amber-500/15 dark:border-amber-400",
+    btnClass: "bg-amber-400 text-slate-950 shadow-sm",
+    pillClass: "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-400/50",
   },
   green: {
     label: "Xanh lá",
     markClass: "bg-emerald-200/90 text-slate-900 dark:bg-emerald-400/35 dark:text-emerald-100",
-    dotClass: "bg-emerald-300 border-emerald-500",
+    dotClass: "bg-emerald-400 border-emerald-500",
     rowClass: "bg-emerald-50/85 border-l-4 border-emerald-400 dark:bg-emerald-500/15 dark:border-emerald-400",
+    btnClass: "bg-emerald-500 text-white shadow-sm",
+    pillClass: "bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-400/50",
   },
   pink: {
     label: "Hồng",
     markClass: "bg-pink-200/90 text-slate-900 dark:bg-pink-400/35 dark:text-pink-100",
-    dotClass: "bg-pink-300 border-pink-500",
+    dotClass: "bg-pink-400 border-pink-500",
     rowClass: "bg-pink-50/85 border-l-4 border-pink-400 dark:bg-pink-500/15 dark:border-pink-400",
+    btnClass: "bg-pink-500 text-white shadow-sm",
+    pillClass: "bg-pink-100 text-pink-900 border-pink-300 dark:bg-pink-500/25 dark:text-pink-200 dark:border-pink-400/50",
   },
   blue: {
     label: "Xanh dương",
     markClass: "bg-sky-200/90 text-slate-900 dark:bg-sky-400/35 dark:text-sky-100",
-    dotClass: "bg-sky-300 border-sky-500",
+    dotClass: "bg-sky-400 border-sky-500",
     rowClass: "bg-sky-50/85 border-l-4 border-sky-400 dark:bg-sky-500/15 dark:border-sky-400",
+    btnClass: "bg-sky-500 text-white shadow-sm",
+    pillClass: "bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-500/25 dark:text-sky-200 dark:border-sky-400/50",
+  },
+  red: {
+    label: "Đỏ",
+    markClass: "bg-rose-200/90 text-slate-900 dark:bg-rose-500/35 dark:text-rose-100",
+    dotClass: "bg-rose-500 border-rose-600",
+    rowClass: "bg-rose-50/85 border-l-4 border-rose-500 dark:bg-rose-500/15 dark:border-rose-500",
+    btnClass: "bg-rose-500 text-white shadow-sm",
+    pillClass: "bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-500/25 dark:text-rose-200 dark:border-rose-400/50",
   },
 };
 
-const COLOR_ORDER: HighlightColor[] = ["yellow", "green", "pink", "blue"];
+const COLOR_ORDER: HighlightColor[] = ["yellow", "green", "pink", "blue", "red"];
 
 type FilterMode = "all" | "noted" | "flagged" | "edited" | "marked";
 
@@ -168,8 +202,98 @@ export function ExamQuizRunner({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Highlight toolbar state
+  const { activeMember, activeTrack, isSupabaseReady, authUser } = useStore();
   const [highlightEnabled, setHighlightEnabled] = useState(true);
-  const [activeColor, setActiveColor] = useState<HighlightColor>("yellow");
+  const [activeColor, setActiveColor] = useState<HighlightColor>(() =>
+    loadMemberHighlightColor(activeMember.id)
+  );
+  const [teamAttempts, setTeamAttempts] = useState<SharedMemberQuizAttempt[]>([]);
+  const [showTeamHighlights, setShowTeamHighlights] = useState(true);
+
+  const handleSelectMemberColor = (color: HighlightColor) => {
+    setActiveColor(color);
+    saveMemberHighlightColor(activeMember.id, color);
+  };
+
+  // Load & subscribe to teammates' shared highlights/answers in real time
+  useEffect(() => {
+    if (!isSupabaseReady || !authUser) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    let cancelled = false;
+    const loadTeam = async () => {
+      const { rows } = await fetchQuizAttemptsFromCloud(client, quiz.examPaperId);
+      if (cancelled) return;
+      const mapped: SharedMemberQuizAttempt[] = rows.map((r) => ({
+        examPaperId: r.exam_paper_id,
+        memberId: r.member_id,
+        memberName: r.member_name,
+        track: r.track,
+        highlightColor:
+          r.highlight_color === "green" ||
+          r.highlight_color === "pink" ||
+          r.highlight_color === "blue" ||
+          r.highlight_color === "red"
+            ? r.highlight_color
+            : "yellow",
+        selectedAnswers: (r.selected_answers || {}) as Record<string, QuizOptionKey>,
+        textHighlights: (r.text_highlights || {}) as Record<string, Record<string, TextHighlight[]>>,
+        notes: (r.notes || {}) as Record<string, string>,
+        flaggedQuestionIds: Array.isArray(r.flagged_question_ids)
+          ? r.flagged_question_ids
+          : [],
+        updatedAt: r.updated_at,
+      }));
+      setTeamAttempts(mapped);
+    };
+
+    void loadTeam();
+    const unsub = subscribeQuizAttemptsRealtime(client, quiz.examPaperId, () => {
+      void loadTeam();
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [isSupabaseReady, authUser, quiz.examPaperId]);
+
+  // Auto-sync current member's highlights & answers to Supabase (debounced)
+  useEffect(() => {
+    if (!isSupabaseReady || !authUser) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const timer = setTimeout(() => {
+      void upsertQuizAttemptRow(client, {
+        examPaperId: quiz.examPaperId,
+        memberId: activeMember.id,
+        memberName: activeMember.shortName || activeMember.fullName,
+        track: activeTrack,
+        highlightColor: activeColor,
+        selectedAnswers: attempt.selectedAnswers || {},
+        textHighlights: attempt.textHighlights || {},
+        notes: attempt.notes || {},
+        flaggedQuestionIds: attempt.flaggedQuestionIds || [],
+      });
+    }, 550);
+
+    return () => clearTimeout(timer);
+  }, [
+    isSupabaseReady,
+    authUser,
+    quiz.examPaperId,
+    activeMember.id,
+    activeMember.shortName,
+    activeMember.fullName,
+    activeTrack,
+    activeColor,
+    attempt.selectedAnswers,
+    attempt.textHighlights,
+    attempt.notes,
+    attempt.flaggedQuestionIds,
+  ]);
 
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -791,25 +915,57 @@ export function ExamQuizRunner({
             </button>
 
             {highlightEnabled && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Màu của {activeMember.shortName}:
+                </span>
                 {COLOR_ORDER.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    onClick={() => setActiveColor(c)}
-                    title={`Màu ${HIGHLIGHT_STYLES[c].label}`}
+                    onClick={() => handleSelectMemberColor(c)}
+                    title={`Đặt màu cố định: ${HIGHLIGHT_STYLES[c].label}`}
                     className={`h-4 w-4 rounded-full border-2 transition ${
                       HIGHLIGHT_STYLES[c].dotClass
                     } ${
                       activeColor === c
-                        ? "scale-110 ring-2 ring-slate-400 ring-offset-1"
-                        : "opacity-65 hover:opacity-100"
+                        ? "scale-110 ring-2 ring-sky-400 ring-offset-1 dark:ring-offset-slate-800"
+                        : "opacity-60 hover:opacity-100"
                     }`}
                   />
                 ))}
-                <span className="ml-1 hidden text-[11px] text-slate-500 dark:text-slate-400 sm:inline">
-                  Quét chữ để tô · Bấm chữ tô để xóa · Ctrl+Z để quay lại
-                </span>
+              </div>
+            )}
+
+            {teamAttempts.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowTeamHighlights((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                    showTeamHighlights
+                      ? "border-sky-400/50 bg-sky-50 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200"
+                      : "border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                  }`}
+                  title="Bật/tắt hiển thị highlight của các thành viên khác trong khối"
+                >
+                  <Users className="h-3 w-3" />
+                  Nhóm ({teamAttempts.length})
+                </button>
+                {teamAttempts.map((ta) => {
+                  const ansCount = Object.keys(ta.selectedAnswers || {}).length;
+                  const style = HIGHLIGHT_STYLES[ta.highlightColor] || HIGHLIGHT_STYLES.yellow;
+                  return (
+                    <span
+                      key={ta.memberId}
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${style.pillClass}`}
+                      title={`${ta.memberName} đã chọn ${ansCount}/${quiz.questions.length} câu`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${style.dotClass}`} />
+                      {ta.memberName} ({ansCount})
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -822,11 +978,11 @@ export function ExamQuizRunner({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm câu hỏi, từ khóa..."
-                className="w-44 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 py-1 pl-8 pr-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none sm:w-52"
+                className="w-44 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 py-1 pl-8 pr-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none sm:w-52"
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs">
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
               {(
                 [
                   { id: "all", label: `Tất cả (${stats.total})` },
@@ -842,8 +998,8 @@ export function ExamQuizRunner({
                   onClick={() => setFilterMode(tab.id)}
                   className={`rounded-md px-2 py-1 font-medium transition ${
                     filterMode === tab.id
-                      ? "bg-white text-slate-900 dark:text-slate-100 shadow-sm"
-                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:text-slate-100"
+                      ? "bg-white text-slate-900 shadow-sm dark:bg-sky-600 dark:text-white"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                   }`}
                 >
                   {tab.label}
@@ -859,7 +1015,7 @@ export function ExamQuizRunner({
         {/* Scrollable Question Cards */}
         <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
           {filteredQuestions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 dark:border-slate-700 dark:bg-slate-900 text-center text-sm text-slate-500 dark:text-slate-400">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
             </div>
           ) : (
@@ -883,9 +1039,9 @@ export function ExamQuizRunner({
                 >
                   {isEditingThis && editDraft ? (
                     /* FULL INLINE EDITOR: Question Stem + 4 Options + Answer + Explanation + Sources */
-                    <div className="space-y-3 bg-blue-50/35 p-4 sm:p-5">
+                    <div className="space-y-3 bg-blue-50/35 p-4 dark:bg-slate-800/60 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900 dark:text-sky-200">
                           <Pencil className="h-3.5 w-3.5" />
                           Chỉnh sửa Câu {q.number} (Đề bài, 4 đáp án &amp; lời giải)
                         </span>
@@ -1154,24 +1310,49 @@ export function ExamQuizRunner({
                           >
                             {renderHighlightedText(
                               q.stem || "(Chưa có nội dung câu hỏi)",
-                              qHighlights.stem || [],
+                              [
+                                ...(qHighlights.stem || []),
+                                ...(showTeamHighlights
+                                  ? teamAttempts
+                                      .filter((ta) => ta.memberId !== activeMember.id)
+                                      .flatMap((ta) => ta.textHighlights?.[q.id]?.stem || [])
+                                  : []),
+                              ],
                               (phrase) =>
                                 removeTextHighlight(q.id, "stem", phrase)
                             )}
                           </p>
 
-                          <div className="mt-3 space-y-1.5 border-t border-slate-200/80 dark:border-slate-800 pt-3">
+                          <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
                             {OPTION_KEYS.map((key) => {
                               const isMarked = markedOpt === key;
-                              const optHighlights = qHighlights[key] || [];
+                              const myStyle = HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
+                              const otherPickers = showTeamHighlights
+                                ? teamAttempts.filter(
+                                    (ta) =>
+                                      ta.memberId !== activeMember.id &&
+                                      ta.selectedAnswers?.[q.id] === key
+                                  )
+                                : [];
+                              const teamOptHighlights: TextHighlight[] = showTeamHighlights
+                                ? teamAttempts
+                                    .filter((ta) => ta.memberId !== activeMember.id)
+                                    .flatMap((ta) => ta.textHighlights?.[q.id]?.[key] || [])
+                                : [];
+                              const mergedOptHighlights = [
+                                ...(qHighlights[key] || []),
+                                ...teamOptHighlights,
+                              ];
+                              const rowHighlightClass = isMarked
+                                ? myStyle.rowClass
+                                : otherPickers.length > 0
+                                ? (HIGHLIGHT_STYLES[otherPickers[0].highlightColor] || HIGHLIGHT_STYLES.yellow).rowClass
+                                : "hover:bg-slate-100 dark:hover:bg-slate-800/80";
+
                               return (
                                 <div
                                   key={key}
-                                  className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${
-                                    isMarked
-                                      ? HIGHLIGHT_STYLES.yellow.rowClass
-                                      : "hover:bg-slate-100 dark:hover:bg-slate-800/80"
-                                  }`}
+                                  className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${rowHighlightClass}`}
                                 >
                                   <button
                                     type="button"
@@ -1183,8 +1364,8 @@ export function ExamQuizRunner({
                                     }
                                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
                                       isMarked
-                                        ? "bg-amber-400 text-slate-950 shadow-sm"
-                                        : "border border-slate-300 bg-white text-slate-700 dark:text-slate-200 group-hover:border-amber-400 group-hover:bg-amber-50"
+                                        ? myStyle.btnClass
+                                        : "border border-slate-300 bg-white text-slate-700 group-hover:border-sky-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:group-hover:border-sky-400"
                                     }`}
                                   >
                                     {key}
@@ -1196,11 +1377,39 @@ export function ExamQuizRunner({
                                     }
                                     className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 select-text"
                                   >
-                                    {renderHighlightedText(
-                                      q.options[key] || "(Trống)",
-                                      optHighlights,
-                                      (phrase) =>
-                                        removeTextHighlight(q.id, key, phrase)
+                                    <div>
+                                      {renderHighlightedText(
+                                        q.options[key] || "(Trống)",
+                                        mergedOptHighlights,
+                                        (phrase) =>
+                                          removeTextHighlight(q.id, key, phrase)
+                                      )}
+                                    </div>
+                                    {(isMarked || otherPickers.length > 0) && (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                                        {isMarked && (
+                                          <span
+                                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${myStyle.pillClass}`}
+                                          >
+                                            <span className={`h-1.5 w-1.5 rounded-full ${myStyle.dotClass}`} />
+                                            {activeMember.shortName}
+                                          </span>
+                                        )}
+                                        {otherPickers.map((picker) => {
+                                          const ps =
+                                            HIGHLIGHT_STYLES[picker.highlightColor] ||
+                                            HIGHLIGHT_STYLES.yellow;
+                                          return (
+                                            <span
+                                              key={picker.memberId}
+                                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${ps.pillClass}`}
+                                            >
+                                              <span className={`h-1.5 w-1.5 rounded-full ${ps.dotClass}`} />
+                                              {picker.memberName}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
                                     )}
                                   </div>
                                 </div>
@@ -1211,7 +1420,7 @@ export function ExamQuizRunner({
 
                         {/* Personal Note Box */}
                         {isNoteVisible && (
-                          <div className="mt-3 rounded-xl border border-amber-200 dark:border-amber-500/35 bg-amber-50/70 p-3">
+                          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/35 dark:bg-amber-950/30">
                             <div className="mb-1.5 flex items-center justify-between">
                               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                                 <StickyNote className="h-3.5 w-3.5" />
@@ -1240,19 +1449,19 @@ export function ExamQuizRunner({
                                 noteUndoCapturedRef.current[q.id] = false;
                               }}
                               placeholder="Ghi nhanh lý do chọn ans, mẹo nhớ hoặc điểm cần lưu ý..."
-                              className="w-full resize-y rounded-lg border border-amber-200 dark:border-amber-500/35 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                              className="w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 dark:border-amber-500/35 dark:bg-slate-900 text-xs leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
                             />
                           </div>
                         )}
                       </div>
 
                       {/* Bottom Expandable Answer & Explanation */}
-                      <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80/80">
+                      <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70">
                         <div className="flex items-center justify-between px-4 py-2.5 sm:px-5">
                           <button
                             type="button"
                             onClick={() => toggleReveal(q.id)}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:text-blue-900"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:text-blue-900 dark:text-sky-200"
                           >
                             {isRevealed ? (
                               <>
@@ -1271,7 +1480,7 @@ export function ExamQuizRunner({
                             <button
                               type="button"
                               onClick={() => startEditing(q)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-sky-500/35 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 dark:border-sky-500/40 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                               Sửa đáp án / lời giải
@@ -1280,9 +1489,9 @@ export function ExamQuizRunner({
                         </div>
 
                         {isRevealed && (
-                          <div className="space-y-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-white px-4 py-4 sm:px-5">
+                          <div className="space-y-2.5 border-t border-slate-200/80 bg-white px-4 py-4 dark:border-slate-800 dark:bg-slate-950/80 sm:px-5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                                 <Check className="h-3.5 w-3.5" />
                                 Đáp án đúng: {q.correctAnswer || "Chưa chốt"}
                               </span>
@@ -1317,8 +1526,8 @@ export function ExamQuizRunner({
                             )}
 
                             {q.referenceSource && (
-                              <div className="flex items-start gap-1.5 rounded-lg bg-teal-50/80 px-3 py-2 text-xs text-teal-900">
-                                <BookMarked className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
+                              <div className="flex items-start gap-1.5 rounded-lg bg-teal-50/80 px-3 py-2 text-xs text-teal-900 dark:bg-teal-950/60 dark:text-teal-200 dark:border dark:border-teal-800/60">
+                                <BookMarked className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
                                 <div>
                                   <span className="font-semibold">
                                     Nguồn tài liệu:{" "}
@@ -1341,7 +1550,7 @@ export function ExamQuizRunner({
           <button
             type="button"
             onClick={handleAddNewQuestion}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:text-sky-300"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 dark:border-slate-700 dark:bg-slate-900/70 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:text-sky-300"
           >
             <Plus className="h-4 w-4" />
             Thêm câu hỏi mới vào đề này
@@ -1350,7 +1559,7 @@ export function ExamQuizRunner({
 
         {/* Right Sticky Quick Jump Palette */}
         <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 shadow-sm dark:bg-slate-900 lg:flex">
-          <div className="border-b border-slate-100 px-3.5 py-2.5">
+          <div className="border-b border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
               Danh sách câu ({quiz.questions.length})
             </h3>
@@ -1379,7 +1588,7 @@ export function ExamQuizRunner({
                     }`}
                     className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
                       hasMarked
-                        ? "border-amber-400 bg-amber-100 text-amber-950"
+                        ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
                         : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-blue-300 hover:bg-blue-50"
                     }`}
                   >
@@ -1399,7 +1608,7 @@ export function ExamQuizRunner({
             </div>
           </div>
 
-          <div className="space-y-1 border-t border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/70/70 px-3 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="space-y-1 border-t border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/90 px-3 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded border border-amber-400 bg-amber-100" />
               <span>Đã highlight ans</span>

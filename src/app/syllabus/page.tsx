@@ -1,297 +1,362 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  Check,
+  BookOpen,
   ChevronDown,
   ChevronRight,
+  Download,
+  Edit3,
   ExternalLink,
   Eye,
-  FileSpreadsheet,
   FileText,
+  FileUp,
+  FolderOpen,
   FolderPlus,
-  Lightbulb,
   NotebookPen,
-  Pencil,
   Plus,
-  RefreshCw,
-  RotateCcw,
+  Presentation,
   Search,
+  Sparkles,
   Trash2,
-  Upload,
+  Unlink,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { SearchableSelect } from "@/components/SearchableSelect";
-import type { ProgressStatus, TopicPriority } from "@/types";
+import { PriorityBadge } from "@/components/StatusBadge";
+import type { ProgressStatus, Resource, ResourceTrack, Topic, TopicPriority } from "@/types";
 import {
   cn,
-  formatDateVN,
-  isProgressCompleted,
-  normalizeSyllabusPrefs,
   PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
-  SUBJECT_PRESETS,
-  topicHref,
   TRACK_META,
 } from "@/lib/utils";
 import {
-  PriorityBadge,
-  ProgressPill,
-  ResourceTypeBadge,
-} from "@/components/StatusBadge";
+  AI_SKILL_SOAN_BAI_MD,
+  downloadTextFile,
+  SYLLABUS_TOPICS_TXT_TEMPLATE,
+} from "@/lib/txtTemplatesAndSkills";
 
-const STATUS_OPTIONS: ProgressStatus[] = [
+function normalizeVN(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+const STATUS_CYCLE: ProgressStatus[] = [
   "not_started",
   "in_progress",
   "round_1",
   "round_2",
   "mastered",
-  "needs_review",
 ];
 
-type PersonalFilter =
-  | "all"
-  | "not_started"
-  | "in_progress"
-  | "completed"
-  | "needs_review";
-
-function SyllabusContent() {
+function UnifiedDocumentsContent() {
   const searchParams = useSearchParams();
-  const paramSubject = searchParams.get("subject");
-
   const {
     state,
     activeMember,
     activeTrack,
-    trackMembers,
-    trackStudyNotes,
     mySubjects,
     mySections,
     myTopics,
-    updateMySyllabusSubjects,
-    resetMySyllabusCustomizations,
+    visibleResources,
     getProgress,
     updateTopicStatus,
-    markTopicReviewed,
-    updatePersonalNote,
+    getStudyNote,
+    addSection,
+    updateSection,
+    deleteSection,
     addTopic,
     updateTopic,
     deleteTopic,
     importTopicsToSection,
-    addSection,
-    updateSection,
-    deleteSection,
+    addResource,
+    updateResource,
+    deleteResource,
+    unlinkResourceFromTopic,
     setPreviewResource,
   } = useStore();
 
-  const syllabusPrefs = useMemo(
-    () => normalizeSyllabusPrefs(activeMember.syllabusPrefs),
-    [activeMember.syllabusPrefs]
+  const initialSub = searchParams.get("subject") || mySubjects[0]?.id || "";
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initialSub);
+  const [query, setQuery] = useState("");
+  const [topicFilter, setTopicFilter] = useState<"all" | "notes" | "slides">("all");
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  // Sync selectedSubjectId when track changes
+  useEffect(() => {
+    if (!mySubjects.some((s) => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(mySubjects[0]?.id || "");
+    }
+  }, [mySubjects, selectedSubjectId]);
+
+  const activeSubject = useMemo(
+    () => mySubjects.find((s) => s.id === selectedSubjectId) || mySubjects[0] || null,
+    [mySubjects, selectedSubjectId]
   );
 
-  const customizedCount =
-    syllabusPrefs.hiddenSectionIds.length +
-    syllabusPrefs.hiddenTopicIds.length +
-    Object.keys(syllabusPrefs.topicOverrides).length +
-    Object.keys(syllabusPrefs.sectionOverrides).length;
+  // Map resourceId -> Resource
+  const resourceMap = useMemo(
+    () => new Map(visibleResources.map((r) => [r.id, r])),
+    [visibleResources]
+  );
 
-  const toggleMySubject = (subId: string) => {
-    const exists = syllabusPrefs.selectedSubjectIds.includes(subId);
-    if (exists && syllabusPrefs.selectedSubjectIds.length <= 1) return;
-    const next = exists
-      ? syllabusPrefs.selectedSubjectIds.filter((id) => id !== subId)
-      : [...syllabusPrefs.selectedSubjectIds, subId];
-    updateMySyllabusSubjects(next);
+  // Map topicId -> linked Slides/Resources
+  const topicSlidesMap = useMemo(() => {
+    const map = new Map<string, Resource[]>();
+    for (const tr of state.topicResources) {
+      const res = resourceMap.get(tr.resourceId);
+      if (!res) continue;
+      const list = map.get(tr.topicId) || [];
+      if (!list.some((item) => item.id === res.id)) list.push(res);
+      map.set(tr.topicId, list);
+    }
+    return map;
+  }, [state.topicResources, resourceMap]);
+
+  // Set of resourceIds linked strictly as topic slides
+  const linkedSlideIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const tr of state.topicResources) {
+      const res = resourceMap.get(tr.resourceId);
+      if (res && res.resourceType === "slide") set.add(res.id);
+    }
+    return set;
+  }, [state.topicResources, resourceMap]);
+
+  // Sections of active subject
+  const subjectSections = useMemo(
+    () =>
+      activeSubject
+        ? mySections.filter((sec) => sec.subjectId === activeSubject.id)
+        : [],
+    [mySections, activeSubject]
+  );
+
+  const normQ = normalizeVN(query.trim());
+
+  // Column 1 data: Sections + filtered topics
+  const filteredSectionsWithTopics = useMemo(() => {
+    return subjectSections.map((sec) => {
+      const topics = myTopics.filter((t) => {
+        if (t.sectionId !== sec.id) return false;
+        const note = getStudyNote(t.id, activeTrack);
+        const hasNote = Boolean(
+          note &&
+            note.sections.some((s) => s.contentHtml && s.contentHtml.trim().length > 15)
+        );
+        const slides = topicSlidesMap.get(t.id) || [];
+        if (topicFilter === "notes" && !hasNote) return false;
+        if (topicFilter === "slides" && slides.length === 0) return false;
+        if (normQ) {
+          const matchTitle = normalizeVN(t.title).includes(normQ);
+          const matchSlide = slides.some((sl) =>
+            normalizeVN(sl.title).includes(normQ)
+          );
+          const matchSec = normalizeVN(sec.name).includes(normQ);
+          return matchTitle || matchSlide || matchSec;
+        }
+        return true;
+      });
+      return { sec, topics };
+    });
+  }, [subjectSections, myTopics, getStudyNote, activeTrack, topicSlidesMap, topicFilter, normQ]);
+
+  // Column 2 data: Books & textbooks for active subject
+  const subjectBooks = useMemo(() => {
+    if (!activeSubject) return [];
+    return visibleResources.filter((r) => {
+      if (r.subjectId !== activeSubject.id) return false;
+      // Exclude slide-only items already attached to a specific topic
+      if (r.resourceType === "slide" && linkedSlideIds.has(r.id)) return false;
+      if (normQ) {
+        return (
+          normalizeVN(r.title).includes(normQ) ||
+          normalizeVN(r.sourceLabel).includes(normQ)
+        );
+      }
+      return true;
+    });
+  }, [activeSubject, visibleResources, linkedSlideIds, normQ]);
+
+  // --- Modals ---
+  // 1. Add/Edit Topic Modal
+  const [topicModalOpen, setTopicModalOpen] = useState(false);
+  const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
+  const [tSectionId, setTSectionId] = useState("");
+  const [tTitle, setTTitle] = useState("");
+  const [tPriority, setTPriority] = useState<TopicPriority>("medium");
+
+  // 2. Add/Edit Book or Slide Modal (streamlined)
+  const [resModalOpen, setResModalOpen] = useState(false);
+  const [editingRes, setEditingRes] = useState<Resource | null>(null);
+  const [resMode, setResMode] = useState<"book" | "slide">("book");
+  const [resTitle, setResTitle] = useState("");
+  const [resUrl, setResUrl] = useState("");
+  const [resTopicId, setResTopicId] = useState("");
+
+  // 3. Import Topics (.txt) Modal
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSecId, setImportSecId] = useState("");
+  const [importText, setImportText] = useState("");
+  const importFileRef = useRef<HTMLInputElement>(null);
+
+  // 4. Add/Rename Chapter prompt
+  const [secModalOpen, setSecModalOpen] = useState(false);
+  const [editingSecId, setEditingSecId] = useState<string | null>(null);
+  const [secNameInput, setSecNameInput] = useState("");
+
+  const openAddTopic = (secId?: string) => {
+    setEditingTopic(null);
+    setTSectionId(secId || subjectSections[0]?.id || "");
+    setTTitle("");
+    setTPriority("medium");
+    setTopicModalOpen(true);
   };
 
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<PersonalFilter>("all");
+  const openEditTopic = (t: Topic) => {
+    setEditingTopic(t);
+    setTSectionId(t.sectionId);
+    setTTitle(t.title);
+    setTPriority(t.priority);
+    setTopicModalOpen(true);
+  };
 
-  // Collapsible states
-  const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>(() => {
-    const init: Record<string, boolean> = {};
-    for (const s of state.subjects) {
-      init[s.id] = paramSubject ? s.id === paramSubject : true;
-    }
-    return init;
-  });
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (paramSubject) {
-      setOpenSubjects((prev) => {
-        const next: Record<string, boolean> = { ...prev };
-        for (const s of state.subjects) {
-          next[s.id] = s.id === paramSubject;
-        }
-        return next;
+  const handleSaveTopic = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tTitle.trim() || !tSectionId) return;
+    if (editingTopic) {
+      updateTopic(editingTopic.id, {
+        title: tTitle.trim(),
+        sectionId: tSectionId,
+        priority: tPriority,
+      });
+    } else {
+      addTopic({
+        sectionId: tSectionId,
+        title: tTitle.trim(),
+        priority: tPriority,
       });
     }
-  }, [paramSubject, state.subjects]);
-
-  // Quick status popover per topic row
-  const [statusPopoverId, setStatusPopoverId] = useState<string | null>(null);
-
-  // Slide-over Drawer state
-  const [drawerTopicId, setDrawerTopicId] = useState<string | null>(null);
-  const [drawerEditMode, setDrawerEditMode] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editSectionId, setEditSectionId] = useState("");
-  const [editPriority, setEditPriority] = useState<TopicPriority>("medium");
-  const [editLecturer, setEditLecturer] = useState("");
-  const [editTip, setEditTip] = useState("");
-  const [localPersonalNote, setLocalPersonalNote] = useState("");
-
-  // Section inline rename / add
-  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
-  const [editingSectionName, setEditingSectionName] = useState("");
-  const [addingSectionSubId, setAddingSectionSubId] = useState<string | null>(
-    null
-  );
-  const [newSectionName, setNewSectionName] = useState("");
-
-  // Add topic modal
-  const [addOpen, setAddOpen] = useState(false);
-  const [newTopicSectionId, setNewTopicSectionId] = useState(
-    mySections[0]?.id || ""
-  );
-  const [newTopicTitle, setNewTopicTitle] = useState("");
-  const [newTopicPriority, setNewTopicPriority] =
-    useState<TopicPriority>("high");
-  const [newTopicLecturer, setNewTopicLecturer] = useState("");
-  const [newTopicTip, setNewTopicTip] = useState("");
-
-  // Import CSV modal
-  const [importOpen, setImportOpen] = useState(false);
-  const [importSectionId, setImportSectionId] = useState(
-    mySections[0]?.id || ""
-  );
-  const [importRaw, setImportRaw] = useState("");
-  const [importFeedback, setImportFeedback] = useState<string | null>(null);
-
-  const drawerTopic = useMemo(
-    () => myTopics.find((t) => t.id === drawerTopicId) || null,
-    [myTopics, drawerTopicId]
-  );
-
-  const drawerProg = useMemo(
-    () => (drawerTopic ? getProgress(activeMember.id, drawerTopic.id) : null),
-    [drawerTopic, getProgress, activeMember.id]
-  );
-
-  const drawerResources = useMemo(() => {
-    if (!drawerTopic) return [];
-    return state.topicResources
-      .filter((tr) => tr.topicId === drawerTopic.id)
-      .map((tr) => ({
-        link: tr,
-        resource: state.resources.find((r) => r.id === tr.resourceId),
-      }))
-      .filter((item) => item.resource);
-  }, [drawerTopic, state.topicResources, state.resources]);
-
-  const openDrawer = (topicId: string, startInEdit = false) => {
-    const t = myTopics.find((x) => x.id === topicId);
-    if (!t) return;
-    const p = getProgress(activeMember.id, t.id);
-    setDrawerTopicId(t.id);
-    setDrawerEditMode(startInEdit);
-    setEditTitle(t.title);
-    setEditSectionId(t.sectionId);
-    setEditPriority(t.priority);
-    setEditLecturer(t.lecturerTag || "");
-    setEditTip(t.studyTip || "");
-    setLocalPersonalNote(p.personalNote || "");
+    setTopicModalOpen(false);
   };
 
-  // Sync localPersonalNote if activeMember changes while drawer is open
-  useEffect(() => {
-    if (drawerTopic && drawerProg) {
-      setLocalPersonalNote(drawerProg.personalNote || "");
-    }
-  }, [activeMember.id, drawerTopicId]);
-
-  const matchesFilter = (topicId: string, title: string, lecturerTag?: string, studyTip?: string) => {
-    const q = search.trim().toLowerCase();
-    const prog = getProgress(activeMember.id, topicId);
-    if (q) {
-      const hit =
-        title.toLowerCase().includes(q) ||
-        (lecturerTag || "").toLowerCase().includes(q) ||
-        (studyTip || "").toLowerCase().includes(q) ||
-        (prog.personalNote || "").toLowerCase().includes(q);
-      if (!hit) return false;
-    }
-    if (statusFilter === "not_started") return prog.status === "not_started";
-    if (statusFilter === "in_progress") return prog.status === "in_progress";
-    if (statusFilter === "completed") return isProgressCompleted(prog.status);
-    if (statusFilter === "needs_review") return prog.status === "needs_review";
-    return true;
+  const openAddResource = (mode: "book" | "slide", presetTopicId = "") => {
+    setEditingRes(null);
+    setResMode(mode);
+    setResTitle("");
+    setResUrl("");
+    setResTopicId(presetTopicId);
+    setResModalOpen(true);
   };
 
-  const handleSaveTopicEdit = (e: React.FormEvent) => {
+  const openEditResource = (res: Resource) => {
+    setEditingRes(res);
+    setResMode(res.resourceType === "slide" ? "slide" : "book");
+    setResTitle(res.title);
+    setResUrl(res.driveUrl);
+    setResTopicId("");
+    setResModalOpen(true);
+  };
+
+  const handleSaveResource = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!drawerTopic || !editTitle.trim()) return;
-    updateTopic(drawerTopic.id, {
-      title: editTitle.trim(),
-      sectionId: editSectionId,
-      priority: editPriority,
-      lecturerTag: editLecturer.trim() || undefined,
-      studyTip: editTip.trim() || undefined,
-    });
-    setDrawerEditMode(false);
-  };
-
-  const handleAddTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTopicTitle.trim() || !newTopicSectionId) return;
-    addTopic({
-      sectionId: newTopicSectionId,
-      title: newTopicTitle.trim(),
-      priority: newTopicPriority,
-      lecturerTag: newTopicLecturer.trim() || undefined,
-      studyTip: newTopicTip.trim() || undefined,
-    });
-    setNewTopicTitle("");
-    setNewTopicLecturer("");
-    setNewTopicTip("");
-    setAddOpen(false);
-  };
-
-  const handleImport = (e: React.FormEvent) => {
-    e.preventDefault();
-    const count = importTopicsToSection(importSectionId, importRaw);
-    if (count > 0) {
-      setImportFeedback(`Đã thêm thành công ${count} bài học vào đề cương!`);
-      setImportRaw("");
-      setTimeout(() => {
-        setImportFeedback(null);
-        setImportOpen(false);
-      }, 1200);
+    if (!resTitle.trim() || !resUrl.trim()) return;
+    if (editingRes) {
+      updateResource({
+        ...editingRes,
+        title: resTitle.trim(),
+        driveUrl: resUrl.trim(),
+      });
+    } else {
+      addResource({
+        title: resTitle.trim(),
+        driveUrl: resUrl.trim(),
+        subjectId: activeSubject?.id || null,
+        resourceType: resMode === "slide" ? "slide" : "book",
+        sourceLabel: resMode === "slide" ? "Slide bài giảng" : "Sách / Giáo trình",
+        track: activeTrack as ResourceTrack,
+        referenceTier: "primary",
+        topicLinks:
+          resMode === "slide" && resTopicId
+            ? [{ topicId: resTopicId, pageHint: "" }]
+            : [],
+      });
     }
+    setResModalOpen(false);
   };
 
-  const isSectionOpen = (secId: string) => {
-    if (search.trim() || statusFilter !== "all") return true;
-    return openSections[secId] ?? true;
+  const handleImportTxtFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      setImportText(txt);
+    } catch {
+      // ignore
+    }
+    e.target.value = "";
   };
+
+  const handleConfirmImportTopics = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importSecId || !importText.trim()) return;
+    importTopicsToSection(importSecId, importText);
+    setImportOpen(false);
+    setImportText("");
+  };
+
+  const handleSaveSection = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!secNameInput.trim() || !activeSubject) return;
+    if (editingSecId) {
+      updateSection(editingSecId, secNameInput.trim());
+    } else {
+      addSection(activeSubject.id, secNameInput.trim());
+    }
+    setSecModalOpen(false);
+  };
+
+  const cycleStatus = (topicId: string, current: ProgressStatus) => {
+    const idx = STATUS_CYCLE.indexOf(current);
+    const next = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+    updateTopicStatus(topicId, next);
+  };
+
+  const subjectTopicOptions = useMemo(() => {
+    const secIds = new Set(subjectSections.map((s) => s.id));
+    return myTopics
+      .filter((t) => secIds.has(t.sectionId))
+      .map((t) => ({
+        value: t.id,
+        label: t.title,
+        sublabel: subjectSections.find((s) => s.id === t.sectionId)?.name,
+      }));
+  }, [myTopics, subjectSections]);
+
+  const totalTopicsInSub = useMemo(() => {
+    const secIds = new Set(subjectSections.map((s) => s.id));
+    return myTopics.filter((t) => secIds.has(t.sectionId)).length;
+  }, [myTopics, subjectSections]);
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
-            <FileSpreadsheet className="h-5 w-5 text-surgical-600" />
-            Đề cương BSNT ({activeMember.shortName})
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Bấm vào tên bài để mở Ghi chú cá nhân &amp; Sửa trực tiếp. Bấm vào
-            nhãn trạng thái để cập nhật nhanh.
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-white">
+            <FolderOpen className="h-5 w-5 text-surgical-600 dark:text-sky-400" />
+            Tài liệu · {TRACK_META[activeTrack].shortLabel}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Bấm trực tiếp vào tên bài để mở Bài soạn chung · Gắn Slide theo bài · Sách giáo trình riêng cột phải.
           </p>
         </div>
 
@@ -299,1165 +364,736 @@ function SyllabusContent() {
           <button
             type="button"
             onClick={() => {
-              setImportSectionId(mySections[0]?.id || "");
+              setImportSecId(subjectSections[0]?.id || "");
+              setImportText("");
               setImportOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <Upload className="h-3.5 w-3.5" />
-            Import hàng loạt
+            <FileUp className="h-3.5 w-3.5" />
+            Import .txt
           </button>
           <button
             type="button"
-            onClick={() => {
-              setNewTopicSectionId(mySections[0]?.id || "");
-              setAddOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-surgical-800"
+            onClick={() => openAddTopic()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             Thêm bài
           </button>
         </div>
       </div>
 
-      {/* Personalized Subject Selector Bar (strictly scoped to activeTrack) */}
-      <div className="glass-card rounded-2xl border border-slate-200 bg-white/90 p-3.5 dark:border-slate-800 dark:bg-slate-900/90 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-              Môn học {TRACK_META[activeTrack].shortLabel} ({activeMember.shortName}):
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                updateMySyllabusSubjects([
-                  ...SUBJECT_PRESETS[activeTrack].subjectIds,
-                ])
-              }
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:border-surgical-400 hover:bg-surgical-50 hover:text-surgical-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            >
-              Mặc định {TRACK_META[activeTrack].shortLabel} (4 môn)
-            </button>
+      {/* Subject Tabs + Quick Search */}
+      <div className="glass-card space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {mySubjects.map((sub) => {
+            const active = activeSubject?.id === sub.id;
+            const dot = SUBJECT_COLOR_HEX[sub.id] || "#0284c7";
+            return (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setSelectedSubjectId(sub.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                  active
+                    ? "border-surgical-600 bg-surgical-600 text-white shadow-xs dark:border-sky-500 dark:bg-sky-600 dark:text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                )}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: active ? "#ffffff" : dot }}
+                />
+                {sub.name}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Tìm nhanh bài học, slide hoặc sách trong môn ${activeSubject?.name || ""}...`}
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
           </div>
 
-          {customizedCount > 0 && (
+          <div className="inline-flex items-center rounded-xl bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
+            {(
+              [
+                { id: "all", label: `Tất cả (${totalTopicsInSub})` },
+                { id: "notes", label: "Bài soạn" },
+                { id: "slides", label: "Slide" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setTopicFilter(tab.id)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 font-semibold transition",
+                  topicFilter === tab.id
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 2-COLUMN LAYOUT: Col 1 = Bài học (Bài soạn + Slide) | Col 2 = Sách của môn thi */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        {/* COLUMN 1: Danh sách bài học theo Đề cương (Bài soạn & Slide) */}
+        <section className="glass-card overflow-hidden lg:col-span-8">
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <NotebookPen className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                {activeSubject?.name} — Bài soạn &amp; Slide
+              </h2>
+            </div>
             <button
               type="button"
               onClick={() => {
-                if (
-                  window.confirm(
-                    "Khôi phục lại tên/bài học gốc của đề cương chuẩn (vẫn giữ nguyên ghi chú và bài bạn tự thêm)?"
-                  )
-                ) {
-                  resetMySyllabusCustomizations();
-                }
+                setEditingSecId(null);
+                setSecNameInput("");
+                setSecModalOpen(true);
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
-              <RotateCcw className="h-3 w-3" />
-              Khôi phục đề cương gốc ({customizedCount})
+              <FolderPlus className="h-3.5 w-3.5" />
+              + Chương
             </button>
-          )}
-        </div>
+          </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {[...state.subjects]
-            .filter((sub) =>
-              (SUBJECT_PRESETS[activeTrack].subjectIds as readonly string[]).includes(
-                sub.id
-              )
-            )
-            .sort((a, b) => a.sortOrder - b.sortOrder)
-            .map((sub) => {
-              const active = syllabusPrefs.selectedSubjectIds.includes(sub.id);
-              const colorHex = SUBJECT_COLOR_HEX[sub.id] || "#2350C6";
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  onClick={() => toggleMySubject(sub.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold transition",
-                    active
-                      ? "border-surgical-600 bg-surgical-50 text-surgical-800 dark:border-surgical-500 dark:bg-surgical-900/50 dark:text-surgical-200"
-                      : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                  )}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: colorHex }}
-                  />
-                  {active && <Check className="h-3 w-3 text-surgical-600" />}
-                  {sub.name}
-                </button>
-              );
-            })}
-        </div>
-      </div>
+          <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+            {filteredSectionsWithTopics.length === 0 ? (
+              <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Chưa có chương mục nào cho môn này.
+              </p>
+            ) : (
+              filteredSectionsWithTopics.map(({ sec, topics }) => {
+                const collapsed = !!collapsedSections[sec.id];
+                return (
+                  <div key={sec.id}>
+                    {/* Chapter Header */}
+                    <div className="flex items-center justify-between gap-2 bg-slate-50/80 px-4 py-2 dark:bg-slate-900/70">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedSections((prev) => ({
+                            ...prev,
+                            [sec.id]: !prev[sec.id],
+                          }))
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      >
+                        {collapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        )}
+                        <span className="truncate text-xs font-bold text-slate-800 dark:text-slate-200">
+                          {sec.name}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          ({topics.length})
+                        </span>
+                      </button>
 
-      {/* Top Search & Personal Status Filter Bar */}
-      <div className="glass-card flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white/90 p-3 dark:border-slate-800 dark:bg-slate-900/90 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm bài học, ghi chú cá nhân, bẫy đề, giảng viên..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { key: "all", label: "Tất cả" },
-              { key: "not_started", label: "Chưa học" },
-              { key: "in_progress", label: "Đang ôn" },
-              { key: "completed", label: "Đã xong" },
-              { key: "needs_review", label: "Cần xem lại" },
-            ] as Array<{ key: PersonalFilter; label: string }>
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatusFilter(tab.key)}
-              className={cn(
-                "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
-                statusFilter === tab.key
-                  ? "border-surgical-700 bg-surgical-700 text-white"
-                  : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Personalized Notion-Style Collapsible Subject Toggles */}
-      <div className="space-y-3">
-        {mySubjects.map((subject) => {
-          const subjectSections = mySections
-            .filter((s) => s.subjectId === subject.id)
-            .sort((a, b) => a.sortOrder - b.sortOrder);
-          const allSubjectTopics = myTopics.filter((t) =>
-            subjectSections.some((s) => s.id === t.sectionId)
-          );
-          const doneCount = allSubjectTopics.filter((t) =>
-            isProgressCompleted(getProgress(activeMember.id, t.id).status)
-          ).length;
-          const totalCount = allSubjectTopics.length;
-          const percent =
-            totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
-
-          const isSubOpen =
-            search.trim() || statusFilter !== "all"
-              ? true
-              : openSubjects[subject.id] ?? true;
-
-          // Filtered sections for this subject
-          const visibleSections = subjectSections.map((sec) => {
-            const topics = myTopics
-              .filter((t) => t.sectionId === sec.id)
-              .filter((t) =>
-                matchesFilter(t.id, t.title, t.lecturerTag, t.studyTip)
-              );
-            return { section: sec, topics };
-          });
-
-          const totalVisible = visibleSections.reduce(
-            (sum, x) => sum + x.topics.length,
-            0
-          );
-
-          if ((search.trim() || statusFilter !== "all") && totalVisible === 0) {
-            return null;
-          }
-
-          return (
-            <div
-              key={subject.id}
-              className="glass-card overflow-hidden rounded-2xl border border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-900/90"
-            >
-              {/* Subject Toggle Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/80">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenSubjects((prev) => ({
-                      ...prev,
-                      [subject.id]: !isSubOpen,
-                    }))
-                  }
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                >
-                  {isSubOpen ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor:
-                            SUBJECT_COLOR_HEX[subject.id] || "#2350C6",
-                        }}
-                      />
-                      <span className="text-sm font-bold text-slate-900 dark:text-white">
-                        {subject.name}
-                      </span>
-                      <span className="rounded-full bg-surgical-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-surgical-700 dark:bg-surgical-900/50 dark:text-surgical-300">
-                        {doneCount}/{totalCount} bài ({percent}%)
-                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openAddTopic(sec.id)}
+                          title="Thêm bài vào chương này"
+                          className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSecId(sec.id);
+                            setSecNameInput(sec.name);
+                            setSecModalOpen(true);
+                          }}
+                          title="Đổi tên chương"
+                          className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteSection(sec.id)}
+                          title="Xóa chương (Ctrl+Z để hoàn tác)"
+                          className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                      <div
-                        className="h-full rounded-full bg-surgical-600 transition-all"
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                  </div>
-                </button>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddingSectionSubId(
-                        addingSectionSubId === subject.id ? null : subject.id
-                      );
-                      setNewSectionName("");
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                  >
-                    <FolderPlus className="h-3 w-3" />
-                    + Chương
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewTopicSectionId(subjectSections[0]?.id || "");
-                      setAddOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-surgical-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-surgical-800"
-                  >
-                    <Plus className="h-3 w-3" />
-                    + Bài
-                  </button>
-                </div>
-              </div>
+                    {/* Topic Rows */}
+                    {!collapsed && (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {topics.length === 0 ? (
+                          <p className="px-4 py-3 text-[11px] italic text-slate-400">
+                            Không có bài nào khớp bộ lọc.
+                          </p>
+                        ) : (
+                          topics.map((topic) => {
+                            const prog = getProgress(activeMember.id, topic.id);
+                            const stMeta = PROGRESS_STATUS_META[prog.status];
+                            const note = getStudyNote(topic.id, activeTrack);
+                            const filledSections =
+                              note?.sections.filter(
+                                (s) => s.contentHtml && s.contentHtml.trim().length > 15
+                              ).length || 0;
+                            const totalSections = note?.sections.length || 0;
+                            const slides = topicSlidesMap.get(topic.id) || [];
 
-              {/* Inline Add Section Form */}
-              {addingSectionSubId === subject.id && (
-                <div className="flex items-center gap-2 border-b border-slate-100 bg-surgical-50/40 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-surgical-950/20">
-                  <input
-                    value={newSectionName}
-                    onChange={(e) => setNewSectionName(e.target.value)}
-                    placeholder="Tên chương / phân môn mới..."
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newSectionName.trim()) return;
-                      addSection(subject.id, newSectionName.trim());
-                      setNewSectionName("");
-                      setAddingSectionSubId(null);
-                      setOpenSubjects((prev) => ({ ...prev, [subject.id]: true }));
-                    }}
-                    className="rounded-lg bg-surgical-700 px-3 py-1.5 font-semibold text-white hover:bg-surgical-800"
-                  >
-                    Tạo chương
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAddingSectionSubId(null)}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Subject Body: Section Sub-Toggles */}
-              {isSubOpen && (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {visibleSections.map(({ section, topics }) => {
-                    if (
-                      (search.trim() || statusFilter !== "all") &&
-                      topics.length === 0
-                    ) {
-                      return null;
-                    }
-                    const secOpen = isSectionOpen(section.id);
-                    const secDone = topics.filter((t) =>
-                      isProgressCompleted(
-                        getProgress(activeMember.id, t.id).status
-                      )
-                    ).length;
-
-                    return (
-                      <div key={section.id}>
-                        {/* Section Toggle Header */}
-                        <div className="group flex items-center justify-between gap-2 bg-slate-50/40 px-4 py-2 dark:bg-slate-800/20">
-                          {editingSectionId === section.id ? (
-                            <div className="flex flex-1 items-center gap-2">
-                              <input
-                                value={editingSectionName}
-                                onChange={(e) =>
-                                  setEditingSectionName(e.target.value)
-                                }
-                                className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (editingSectionName.trim()) {
-                                    updateSection(
-                                      section.id,
-                                      editingSectionName.trim()
-                                    );
-                                  }
-                                  setEditingSectionId(null);
-                                }}
-                                className="rounded-md bg-surgical-700 p-1 text-white"
+                            return (
+                              <div
+                                key={topic.id}
+                                className="flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                               >
-                                <Check className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingSectionId(null)}
-                                className="rounded-md p-1 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenSections((prev) => ({
-                                  ...prev,
-                                  [section.id]: !secOpen,
-                                }))
-                              }
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                            >
-                              {secOpen ? (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                              )}
-                              <span className="truncate text-xs font-bold text-slate-700 dark:text-slate-200">
-                                {section.name}
-                              </span>
-                              {section.ownerId === activeMember.id && (
-                                <span className="shrink-0 rounded bg-surgical-50 px-1.5 py-0.5 text-[10px] font-semibold text-surgical-700 dark:bg-surgical-900/50 dark:text-surgical-300">
-                                  Riêng của bạn
-                                </span>
-                              )}
-                              <span className="shrink-0 font-mono text-[11px] text-slate-500">
-                                {secDone}/{topics.length}
-                              </span>
-                            </button>
-                          )}
-
-                          {editingSectionId !== section.id && (
-                            <div className="flex items-center gap-1 opacity-70 transition group-hover:opacity-100">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingSectionId(section.id);
-                                  setEditingSectionName(section.name);
-                                }}
-                                title="Đổi tên chương"
-                                className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700"
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Xóa chương "${section.name}" và toàn bộ bài bên trong?`
-                                    )
-                                  ) {
-                                    deleteSection(section.id);
-                                  }
-                                }}
-                                title="Xóa chương"
-                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Section Topic Rows */}
-                        {secOpen && (
-                          <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                            {topics.length === 0 ? (
-                              <p className="px-8 py-2.5 text-[11px] italic text-slate-400">
-                                Chưa có bài học nào trong chương này.
-                              </p>
-                            ) : (
-                              topics.map((topic) => {
-                                const prog = getProgress(
-                                  activeMember.id,
-                                  topic.id
-                                );
-                                const hasPersonalNote = Boolean(
-                                  prog.personalNote?.trim()
-                                );
-                                const popoverOpen =
-                                  statusPopoverId === topic.id;
-                                const studyNote = trackStudyNotes.find(
-                                  (n) => n.topicId === topic.id
-                                );
-                                const noteAssignee = studyNote?.assigneeId
-                                  ? trackMembers.find(
-                                      (m) => m.id === studyNote.assigneeId
-                                    )
-                                  : undefined;
-                                const filledSecCount = studyNote
-                                  ? studyNote.sections.filter(
-                                      (s) =>
-                                        s.contentHtml &&
-                                        s.contentHtml
-                                          .replace(/<[^>]+>/g, "")
-                                          .trim().length > 0
-                                    ).length
-                                  : 0;
-
-                                return (
-                                  <div
-                                    key={topic.id}
-                                    className={cn(
-                                      "group flex items-center justify-between gap-2 px-4 py-2 pl-8 text-xs transition hover:bg-slate-50/90 dark:hover:bg-slate-800/40",
-                                      drawerTopicId === topic.id &&
-                                        "bg-surgical-50/60 dark:bg-surgical-900/20"
-                                    )}
-                                  >
-                                    {/* Left: Status Pill + Title + Badges */}
-                                    <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setStatusPopoverId(
-                                            popoverOpen ? null : topic.id
-                                          )
-                                        }
-                                        className="shrink-0 rounded-full transition hover:ring-2 hover:ring-surgical-400"
-                                        title="Đổi trạng thái học"
-                                      >
-                                        <ProgressPill
-                                          status={prog.status}
-                                          compact
-                                        />
-                                      </button>
-
-                                      {popoverOpen && (
-                                        <div className="absolute left-0 top-7 z-30 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                                          {STATUS_OPTIONS.map((opt) => (
-                                            <button
-                                              key={opt}
-                                              type="button"
-                                              onClick={() => {
-                                                updateTopicStatus(
-                                                  topic.id,
-                                                  opt
-                                                );
-                                                setStatusPopoverId(null);
-                                              }}
-                                              className={cn(
-                                                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition hover:bg-slate-100 dark:hover:bg-slate-800",
-                                                prog.status === opt &&
-                                                  "bg-surgical-50 font-semibold dark:bg-surgical-900/40"
-                                              )}
-                                            >
-                                              <span>
-                                                {
-                                                  PROGRESS_STATUS_META[opt]
-                                                    .label
-                                                }
-                                              </span>
-                                              <span
-                                                className={cn(
-                                                  "h-2 w-2 rounded-full",
-                                                  PROGRESS_STATUS_META[opt]
-                                                    .dotClass
-                                                )}
-                                              />
-                                            </button>
-                                          ))}
-                                        </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                                    {/* Quick Status Cycle Button */}
+                                    <button
+                                      type="button"
+                                      onClick={() => cycleStatus(topic.id, prog.status)}
+                                      title="Bấm để đổi nhanh trạng thái học"
+                                      className={cn(
+                                        "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                                        stMeta.bgClass,
+                                        stMeta.textClass
                                       )}
+                                    >
+                                      {stMeta.shortLabel}
+                                    </button>
 
-                                      <button
-                                        type="button"
-                                        onClick={() => openDrawer(topic.id)}
-                                        className="min-w-0 flex-1 text-left"
-                                      >
-                                        <span className="font-medium text-slate-900 hover:text-surgical-700 dark:text-slate-100 dark:hover:text-surgical-300">
-                                          {topic.title}
-                                        </span>
-                                      </button>
-
-                                      {topic.ownerId === activeMember.id && (
-                                        <span className="hidden sm:inline-flex shrink-0 rounded bg-surgical-50 px-1.5 py-0.5 text-[10px] font-semibold text-surgical-700 dark:bg-surgical-900/50 dark:text-surgical-300">
-                                          Riêng của bạn
-                                        </span>
-                                      )}
-
-                                      {hasPersonalNote && (
-                                        <span
-                                          className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
-                                          title="Có ghi chú cá nhân"
-                                        >
-                                          <NotebookPen className="h-2.5 w-2.5" />
-                                          Note
-                                        </span>
-                                      )}
-
-                                      {topic.studyTip && (
-                                        <span
-                                          className="hidden sm:inline-flex shrink-0 items-center text-amber-600 dark:text-amber-400"
-                                          title={topic.studyTip}
-                                        >
-                                          <Lightbulb className="h-3.5 w-3.5" />
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    {/* Right: Study Note badge + Priority + Quick Edit/Delete */}
-                                    <div className="flex shrink-0 items-center gap-1.5">
-                                      <Link
-                                        href={topicHref(topic.id, "note")}
-                                        className={cn(
-                                          "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition",
-                                          filledSecCount > 0 || noteAssignee
-                                            ? "border-surgical-300 bg-surgical-50 text-surgical-700 hover:bg-surgical-100 dark:border-surgical-700 dark:bg-surgical-950/40 dark:text-sky-300"
-                                            : "border-slate-200 bg-white text-slate-600 hover:border-surgical-400 hover:text-surgical-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                                        )}
-                                        title="Mở bài soạn chung của Khối (Notion)"
-                                      >
-                                        <FileText className="h-3 w-3" />
-                                        <span>
-                                          {filledSecCount > 0
-                                            ? `Bài soạn (${filledSecCount}/${studyNote?.sections.length || 6})`
-                                            : "Bài soạn"}
-                                        </span>
-                                        {noteAssignee && (
-                                          <span className="inline-flex items-center gap-1 border-l border-current/25 pl-1 font-medium">
-                                            <span
-                                              className="h-1.5 w-1.5 rounded-full"
-                                              style={{
-                                                backgroundColor:
-                                                  noteAssignee.avatarColor,
-                                              }}
-                                            />
-                                            {noteAssignee.shortName}
-                                          </span>
-                                        )}
-                                      </Link>
-                                      <PriorityBadge priority={topic.priority} />
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          openDrawer(topic.id, true)
-                                        }
-                                        title="Sửa bài học"
-                                        className="rounded p-1 text-slate-400 opacity-60 transition hover:bg-slate-200 hover:text-slate-700 group-hover:opacity-100 dark:hover:bg-slate-700"
-                                      >
-                                        <Pencil className="h-3 w-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (
-                                            window.confirm(
-                                              `Xóa bài "${topic.title}"?`
-                                            )
-                                          ) {
-                                            if (drawerTopicId === topic.id) {
-                                              setDrawerTopicId(null);
-                                            }
-                                            deleteTopic(topic.id);
-                                          }
-                                        }}
-                                        title="Xóa bài học"
-                                        className="rounded p-1 text-slate-400 opacity-60 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/40"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                      </button>
-                                    </div>
+                                    {/* Direct Link to Bài soạn chung */}
+                                    <Link
+                                      href={`/topics/${topic.id}`}
+                                      className="truncate text-xs font-semibold text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
+                                    >
+                                      {topic.title}
+                                    </Link>
                                   </div>
-                                );
-                              })
-                            )}
-                          </div>
+
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    {/* Bài soạn button */}
+                                    <Link
+                                      href={`/topics/${topic.id}`}
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                                        filledSections > 0
+                                          ? "border-sky-400/50 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
+                                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                      )}
+                                    >
+                                      <FileText className="h-3 w-3" />
+                                      {filledSections > 0
+                                        ? `Bài soạn (${filledSections}/${totalSections})`
+                                        : "Bài soạn"}
+                                    </Link>
+
+                                    {/* Quick + Slide button */}
+                                    <button
+                                      type="button"
+                                      onClick={() => openAddResource("slide", topic.id)}
+                                      title="Gắn thêm slide cho bài này"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                                    >
+                                      <Presentation className="h-3 w-3" />
+                                      {slides.length > 0 ? `+ (${slides.length})` : "+ Slide"}
+                                    </button>
+
+                                    {topic.priority === "high" && (
+                                      <span className="hidden sm:inline-flex">
+                                        <PriorityBadge priority="high" />
+                                      </span>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditTopic(topic)}
+                                      title="Sửa tên bài"
+                                      className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                    >
+                                      <Edit3 className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteTopic(topic.id)}
+                                      title="Xóa bài (Ctrl+Z để hoàn tác)"
+                                      className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Attached Slides chips right under the row */}
+                                {slides.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pl-14">
+                                    {slides.map((sl) => (
+                                      <span
+                                        key={sl.id}
+                                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
+                                      >
+                                        <Presentation className="h-3 w-3 shrink-0" />
+                                        <button
+                                          type="button"
+                                          onClick={() => setPreviewResource(sl)}
+                                          className="max-w-[200px] truncate hover:underline"
+                                          title={`Xem: ${sl.title}`}
+                                        >
+                                          {sl.title}
+                                        </button>
+                                        <a
+                                          href={sl.driveUrl}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          title="Mở link gốc"
+                                          className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                                        >
+                                          <ExternalLink className="h-2.5 w-2.5" />
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            unlinkResourceFromTopic(topic.id, sl.id)
+                                          }
+                                          title="Gỡ slide"
+                                          className="text-slate-400 hover:text-rose-500"
+                                        >
+                                          <Unlink className="h-2.5 w-2.5" />
+                                        </button>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* COLUMN 2: Sách & Giáo trình riêng cho môn thi đang chọn */}
+        <section className="glass-card overflow-hidden lg:col-span-4">
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Sách · {activeSubject?.name}
+              </h2>
             </div>
-          );
-        })}
+            <button
+              type="button"
+              onClick={() => openAddResource("book")}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Thêm sách
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-200/70 p-3 dark:divide-slate-800">
+            {subjectBooks.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                Chưa có sách/giáo trình nào cho môn này. Bấm &ldquo;Thêm sách&rdquo; để lưu link Drive.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {subjectBooks.map((book) => (
+                  <div
+                    key={book.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/50"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {book.title}
+                      </p>
+                      {book.sourceLabel && (
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {book.sourceLabel}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewResource(book)}
+                        title="Xem nhanh"
+                        className="rounded-lg bg-sky-500/15 p-1.5 text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <a
+                        href={book.driveUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Mở link gốc"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => openEditResource(book)}
+                        title="Sửa"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteResource(book.id)}
+                        title="Xóa (Ctrl+Z để hoàn tác)"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       </div>
 
-      {/* Slide-Over Personal Note & Edit Drawer */}
-      {drawerTopic && drawerProg && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs"
-          onClick={() => setDrawerTopicId(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
-          >
-            {/* Drawer Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <PriorityBadge priority={drawerTopic.priority} />
-                  {drawerTopic.lecturerTag && (
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      {drawerTopic.lecturerTag}
-                    </span>
-                  )}
-                </div>
-                <h3 className="mt-1.5 text-base font-bold text-slate-900 dark:text-white">
-                  {drawerTopic.title}
-                </h3>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Link
-                  href={topicHref(drawerTopic.id, "note")}
-                  className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-surgical-700"
-                >
-                  <FileText className="h-3 w-3" />
-                  Bài soạn chung
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setDrawerEditMode((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
-                    drawerEditMode
-                      ? "border-surgical-600 bg-surgical-50 text-surgical-700 dark:bg-surgical-900/40 dark:text-surgical-300"
-                      : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-                  )}
-                >
-                  <Pencil className="h-3 w-3" />
-                  {drawerEditMode ? "Đóng sửa" : "Sửa bài"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTopicId(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+      {/* MODAL 1: Add / Edit Topic */}
+      {topicModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingTopic ? "Chỉnh sửa bài học" : "Thêm bài học mới"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTopicModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-
-            {/* Drawer Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-              {/* Inline Edit Mode */}
-              {drawerEditMode && (
-                <form
-                  onSubmit={handleSaveTopicEdit}
-                  className="space-y-3 rounded-xl border border-surgical-200 bg-surgical-50/40 p-3.5 dark:border-surgical-800 dark:bg-surgical-950/20"
-                >
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-surgical-700 dark:text-surgical-300">
-                    Chỉnh sửa thông tin bài học
-                  </p>
-                  <div>
-                    <label className="font-semibold text-slate-700 dark:text-slate-300">
-                      Tên bài
-                    </label>
-                    <input
-                      required
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="font-semibold text-slate-700 dark:text-slate-300">
-                        Chương
-                      </label>
-                      <select
-                        value={editSectionId}
-                        onChange={(e) => setEditSectionId(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                      >
-                        {mySections.map((sec) => (
-                          <option key={sec.id} value={sec.id}>
-                            {sec.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-700 dark:text-slate-300">
-                        Trọng tâm
-                      </label>
-                      <select
-                        value={editPriority}
-                        onChange={(e) =>
-                          setEditPriority(e.target.value as TopicPriority)
-                        }
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                      >
-                        <option value="high">High-yield</option>
-                        <option value="medium">Đề cương</option>
-                        <option value="low">Ngoài ĐC hay ra</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 dark:text-slate-300">
-                      Thầy/Cô · Bệnh viện
-                    </label>
-                    <input
-                      value={editLecturer}
-                      onChange={(e) => setEditLecturer(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 dark:text-slate-300">
-                      Lưu ý bẫy đề
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={editTip}
-                      onChange={(e) => setEditTip(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Xóa bài "${drawerTopic.title}"?`)) {
-                          deleteTopic(drawerTopic.id);
-                          setDrawerTopicId(null);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Xóa bài
-                    </button>
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-surgical-700 px-3.5 py-1.5 font-semibold text-white hover:bg-surgical-800"
-                    >
-                      Lưu thay đổi
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Prominent Personal Note */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-                    <NotebookPen className="h-4 w-4 text-surgical-600" />
-                    Ghi chú cá nhân của tôi ({activeMember.shortName})
-                  </label>
-                  <span className="text-[11px] text-slate-400">
-                    Riêng tư · Tự động lưu
-                  </span>
-                </div>
-                <textarea
-                  rows={6}
-                  value={localPersonalNote}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setLocalPersonalNote(val);
-                    updatePersonalNote(drawerTopic.id, val);
-                  }}
-                  onBlur={() =>
-                    updatePersonalNote(drawerTopic.id, localPersonalNote)
-                  }
-                  placeholder="Ghi chú riêng của bạn: phác đồ nhớ nhanh, bẫy trắc nghiệm, câu hỏi cần tra lại..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed focus:border-surgical-500 focus:outline-none focus:ring-2 focus:ring-surgical-500/20 dark:border-slate-700 dark:bg-slate-800"
+            <form onSubmit={handleSaveTopic} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Chương / Phân môn
+                </label>
+                <SearchableSelect
+                  value={tSectionId}
+                  onChange={setTSectionId}
+                  options={subjectSections.map((s) => ({ value: s.id, label: s.name }))}
+                  placeholder="Chọn chương..."
+                  searchPlaceholder="Gõ tên chương..."
                 />
               </div>
-
-              {/* Study Tip */}
-              {drawerTopic.studyTip && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-                  <p className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
-                    <Lightbulb className="h-3.5 w-3.5" />
-                    Lưu ý bẫy đề
-                  </p>
-                  <p className="mt-1 leading-relaxed text-amber-950 dark:text-amber-100">
-                    {drawerTopic.studyTip}
-                  </p>
-                </div>
-              )}
-
-              {/* Personal Status + SR Review Buttons */}
-              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-800 dark:text-slate-100">
-                    Trạng thái &amp; Lịch ôn (SR)
-                  </span>
-                  <select
-                    value={drawerProg.status}
-                    onChange={(e) =>
-                      updateTopicStatus(
-                        drawerTopic.id,
-                        e.target.value as ProgressStatus
-                      )
-                    }
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {PROGRESS_STATUS_META[st].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>
-                    Đã ôn: <strong>{drawerProg.reviewCount}</strong> lượt
-                  </span>
-                  <span>
-                    Lịch kế tiếp:{" "}
-                    <strong className="text-surgical-700 dark:text-surgical-300">
-                      {formatDateVN(drawerProg.nextReviewAt)}
-                    </strong>
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => markTopicReviewed(drawerTopic.id)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-surgical-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-surgical-800"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    Ôn xong hôm nay
-                  </button>
-                  {[1, 3, 7, 14, 30].map((d) => (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Tên bài học *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  value={tTitle}
+                  onChange={(e) => setTTitle(e.target.value)}
+                  placeholder="VD: 11. Tắc ruột cơ học"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Mức độ trọng tâm
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { v: "high", l: "High-yield" },
+                      { v: "medium", l: "Đề cương" },
+                      { v: "low", l: "Ngoài ĐC" },
+                    ] as const
+                  ).map((opt) => (
                     <button
-                      key={d}
+                      key={opt.v}
                       type="button"
-                      onClick={() => markTopicReviewed(drawerTopic.id, d)}
-                      className="rounded-lg border border-slate-200 px-2 py-1 font-mono text-[11px] hover:border-surgical-500 dark:border-slate-700"
+                      onClick={() => setTPriority(opt.v)}
+                      className={cn(
+                        "rounded-lg border py-1.5 text-xs font-semibold transition",
+                        tPriority === opt.v
+                          ? "border-sky-500 bg-sky-600 text-white"
+                          : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      )}
                     >
-                      +{d}d
+                      {opt.l}
                     </button>
                   ))}
                 </div>
               </div>
-
-              {/* Attached Resources */}
-              <div className="space-y-2">
-                <p className="font-bold text-slate-800 dark:text-slate-100">
-                  Sách &amp; Tài liệu gắn kèm ({drawerResources.length})
-                </p>
-                {drawerResources.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
-                    Chưa có sách gắn kèm. Mở trang chi tiết để gắn thêm từ Thư viện.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {drawerResources.map(({ link, resource }) => {
-                      if (!resource) return null;
-                      return (
-                        <div
-                          key={resource.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-2.5 dark:border-slate-800"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <ResourceTypeBadge type={resource.resourceType} />
-                              {link.pageHint && (
-                                <span className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
-                                  {link.pageHint}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 truncate font-semibold text-slate-800 dark:text-slate-100">
-                              {resource.title}
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewResource(resource)}
-                              className="rounded-lg bg-surgical-50 p-1.5 text-surgical-700 hover:bg-surgical-100 dark:bg-surgical-900/50 dark:text-surgical-300"
-                              title="Xem nhanh"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            <a
-                              href={resource.driveUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700"
-                              title="Mở Drive"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTopicModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+                >
+                  Lưu bài học
+                </button>
               </div>
-            </div>
-
-            {/* Drawer Footer */}
-            <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 dark:border-slate-800">
-              <Link
-                href={topicHref(drawerTopic.id)}
-                className="text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-400"
-              >
-                Mở trang chi tiết đầy đủ →
-              </Link>
-              <button
-                type="button"
-                onClick={() => setDrawerTopicId(null)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-              >
-                Đóng
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
 
-      {/* Modal: Add Single Topic */}
-      {addOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setAddOpen(false)}
-        >
-          <form
-            onSubmit={handleAddTopic}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Thêm bài học mới</h3>
+      {/* MODAL 2: Add / Edit Book or Slide (3 fields max!) */}
+      {resModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingRes
+                  ? "Chỉnh sửa tài liệu"
+                  : resMode === "slide"
+                  ? "Gắn Slide cho bài học"
+                  : `Thêm sách · ${activeSubject?.name || ""}`}
+              </h3>
               <button
                 type="button"
-                onClick={() => setAddOpen(false)}
+                onClick={() => setResModalOpen(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-
-            <div className="space-y-3 text-xs">
+            <form onSubmit={handleSaveResource} className="space-y-3">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Thuộc chương / phân môn
-                </label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    value={newTopicSectionId}
-                    onChange={setNewTopicSectionId}
-                    options={mySections.map((sec) => {
-                      const sub = state.subjects.find(
-                        (s) => s.id === sec.subjectId
-                      );
-                      return {
-                        value: sec.id,
-                        label: sec.name,
-                        sublabel: sub?.name,
-                      };
-                    })}
-                    placeholder="Chọn chương / phân môn..."
-                    searchPlaceholder="Gõ tên môn hoặc chương..."
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Tên bài học
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {resMode === "slide" ? "Tên Slide *" : "Tên Sách / Giáo trình *"}
                 </label>
                 <input
                   required
-                  value={newTopicTitle}
-                  onChange={(e) => setNewTopicTitle(e.target.value)}
-                  placeholder="VD: Sỏi niệu quản & Cơn đau quặn thận"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  autoFocus
+                  value={resTitle}
+                  onChange={(e) => setResTitle(e.target.value)}
+                  placeholder={
+                    resMode === "slide"
+                      ? "VD: Slide Áp xe gan (BM Ngoại PNT)"
+                      : "VD: Bệnh học Ngoại Tiêu Hóa PNT 2025.pdf"
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Link Google Drive / URL *
+                </label>
+                <input
+                  required
+                  type="url"
+                  value={resUrl}
+                  onChange={(e) => setResUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+              {resMode === "slide" && !editingRes && (
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">
-                    Mức độ trọng tâm
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Gắn vào bài học
                   </label>
-                  <select
-                    value={newTopicPriority}
-                    onChange={(e) =>
-                      setNewTopicPriority(e.target.value as TopicPriority)
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    <option value="high">High-yield</option>
-                    <option value="medium">Đề cương</option>
-                    <option value="low">Ngoài ĐC hay ra</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">
-                    Thầy/Cô · Bệnh viện
-                  </label>
-                  <input
-                    value={newTopicLecturer}
-                    onChange={(e) => setNewTopicLecturer(e.target.value)}
-                    placeholder="VD: BV Bình Dân"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                  <SearchableSelect
+                    value={resTopicId}
+                    onChange={setResTopicId}
+                    options={subjectTopicOptions}
+                    placeholder="Tìm & chọn bài học..."
+                    searchPlaceholder="Gõ tên bài học..."
                   />
                 </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+                >
+                  Lưu ngay
+                </button>
               </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Lưu ý ôn / Bẫy đề (tuỳ chọn)
-                </label>
-                <textarea
-                  rows={2}
-                  value={newTopicTip}
-                  onChange={(e) => setNewTopicTip(e.target.value)}
-                  placeholder="Ghi chú trọng tâm..."
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setAddOpen(false)}
-                className="rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-surgical-700 px-4 py-2 text-xs font-semibold text-white hover:bg-surgical-800"
-              >
-                Thêm vào Đề cương
-              </button>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* Modal: Bulk Import */}
+      {/* MODAL 3: Unified .txt Import + Skill AI Download */}
       {importOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setImportOpen(false)}
-        >
-          <form
-            onSubmit={handleImport}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                Import đề cương hàng loạt (CSV / Dòng)
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Import nhanh danh sách bài (.txt)
               </h3>
               <button
                 type="button"
                 onClick={() => setImportOpen(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-
-            <div className="space-y-3 text-xs">
+            <form onSubmit={handleConfirmImportTopics} className="space-y-3">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Nạp vào chương
                 </label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    value={importSectionId}
-                    onChange={setImportSectionId}
-                    options={mySections.map((sec) => {
-                      const sub = state.subjects.find(
-                        (s) => s.id === sec.subjectId
-                      );
-                      return {
-                        value: sec.id,
-                        label: sec.name,
-                        sublabel: sub?.name,
-                      };
-                    })}
-                    placeholder="Chọn chương cần nạp..."
-                    searchPlaceholder="Gõ tên môn hoặc chương..."
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  Dán danh sách bài (mỗi dòng 1 bài)
-                </label>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  Định dạng tùy chọn:{" "}
-                  <code>Tên bài | high/medium/low | Thầy/Cô - BV</code>
-                </p>
-                <textarea
-                  rows={6}
-                  required
-                  value={importRaw}
-                  onChange={(e) => setImportRaw(e.target.value)}
-                  placeholder={`Viêm tụy cấp | high | Thầy Cương BV Bình Dân\nThủng dạ dày tá tràng | high | BV 115\nThoát vị bẹn | medium`}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                <SearchableSelect
+                  value={importSecId}
+                  onChange={setImportSecId}
+                  options={subjectSections.map((s) => ({ value: s.id, label: s.name }))}
+                  placeholder="Chọn chương..."
+                  searchPlaceholder="Gõ tên chương..."
                 />
               </div>
 
-              {importFeedback && (
-                <p className="rounded-lg bg-emerald-50 px-3 py-2 font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  {importFeedback}
-                </p>
-              )}
-            </div>
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+                <input
+                  ref={importFileRef}
+                  type="file"
+                  accept=".txt,.md"
+                  onChange={handleImportTxtFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => importFileRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  Chọn file .txt
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("form-mau-de-cuong.txt", SYLLABUS_TOPICS_TXT_TEMPLATE)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải form mẫu (.txt)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("nu-troi-soan-bai-skill.md", AI_SKILL_SOAN_BAI_MD)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Tải Skill soạn bài AI (.md)
+                </button>
+              </div>
 
-            <div className="flex justify-end gap-2">
+              <textarea
+                rows={6}
+                required
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                placeholder={`Mỗi dòng 1 bài (Tên bài | high/medium/low | Ghi chú):\n1. Áp xe gan | high | BV Bình Dân\n2. Viêm túi mật do sỏi | high | TG18`}
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  Import ngay
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Add / Rename Section */}
+      {secModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {editingSecId ? "Đổi tên chương" : "Thêm chương mới"}
+              </h3>
               <button
                 type="button"
-                onClick={() => setImportOpen(false)}
-                className="rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                onClick={() => setSecModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                Đóng
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-surgical-700 px-4 py-2 text-xs font-semibold text-white hover:bg-surgical-800"
-              >
-                Import ngay
+                <X className="h-4 w-4" />
               </button>
             </div>
-          </form>
+            <form onSubmit={handleSaveSection} className="space-y-3">
+              <input
+                required
+                autoFocus
+                value={secNameInput}
+                onChange={(e) => setSecNameInput(e.target.value)}
+                placeholder="VD: Tiết niệu, Lồng ngực..."
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSecModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-surgical-600 px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-sky-600"
+                >
+                  Lưu
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
@@ -1468,12 +1104,12 @@ export default function SyllabusPage() {
   return (
     <Suspense
       fallback={
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-          Đang tải đề cương...
+        <div className="glass-card p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          Đang tải Tài liệu...
         </div>
       }
     >
-      <SyllabusContent />
+      <UnifiedDocumentsContent />
     </Suspense>
   );
 }

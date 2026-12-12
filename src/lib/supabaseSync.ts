@@ -1344,3 +1344,106 @@ export async function deleteExamQuizRow(
     // Ignore
   }
 }
+
+export interface CloudQuizAttemptRow {
+  exam_paper_id: string;
+  member_id: string;
+  member_name: string;
+  track: StudyTrack;
+  highlight_color: string;
+  selected_answers: Record<string, string>;
+  text_highlights: Record<string, Record<string, Array<{ text: string; color: string }>>>;
+  notes: Record<string, string>;
+  flagged_question_ids: string[];
+  updated_at: string;
+}
+
+export async function fetchQuizAttemptsFromCloud(
+  client: SupabaseClient,
+  examPaperId: string
+): Promise<{ rows: CloudQuizAttemptRow[]; error: string | null }> {
+  try {
+    const { data, error } = await client
+      .from("exam_quiz_attempts")
+      .select(
+        "exam_paper_id, member_id, member_name, track, highlight_color, selected_answers, text_highlights, notes, flagged_question_ids, updated_at"
+      )
+      .eq("exam_paper_id", examPaperId);
+    if (error) return { rows: [], error: error.message };
+    return { rows: (data || []) as CloudQuizAttemptRow[], error: null };
+  } catch (err) {
+    return {
+      rows: [],
+      error: err instanceof Error ? err.message : "Lỗi tải bài làm nhóm",
+    };
+  }
+}
+
+export async function upsertQuizAttemptRow(
+  client: SupabaseClient,
+  payload: {
+    examPaperId: string;
+    memberId: string;
+    memberName: string;
+    track: StudyTrack;
+    highlightColor: string;
+    selectedAnswers: Record<string, string>;
+    textHighlights: Record<string, Record<string, Array<{ text: string; color: string }>>>;
+    notes: Record<string, string>;
+    flaggedQuestionIds: string[];
+  }
+): Promise<{ error: string | null }> {
+  try {
+    const { error } = await client.from("exam_quiz_attempts").upsert(
+      {
+        exam_paper_id: payload.examPaperId,
+        member_id: payload.memberId,
+        member_name: payload.memberName,
+        track: payload.track,
+        highlight_color: payload.highlightColor,
+        selected_answers: payload.selectedAnswers,
+        text_highlights: payload.textHighlights,
+        notes: payload.notes,
+        flagged_question_ids: payload.flaggedQuestionIds,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "exam_paper_id,member_id" }
+    );
+    if (error) return { error: error.message };
+    return { error: null };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Lỗi lưu highlight nhóm",
+    };
+  }
+}
+
+export function subscribeQuizAttemptsRealtime(
+  client: SupabaseClient,
+  examPaperId: string,
+  onChange: () => void
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(onChange, 250);
+  };
+  const channel = client
+    .channel(`quiz-attempts-${examPaperId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "exam_quiz_attempts",
+        filter: `exam_paper_id=eq.${examPaperId}`,
+      },
+      trigger
+    )
+    .subscribe();
+
+  return () => {
+    if (timer) clearTimeout(timer);
+    void client.removeChannel(channel);
+  };
+}
