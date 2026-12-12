@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Download,
   FileText,
   FileUp,
   History,
@@ -44,6 +45,7 @@ import {
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
 import { RichNoteRenderer } from "@/components/RichNoteRenderer";
 import { Tooltip } from "@/components/Tooltip";
+import { AI_SKILL_SOAN_BAI_MD, downloadTextFile, STUDY_NOTE_TXT_TEMPLATE } from "@/lib/txtTemplatesAndSkills";
 
 const NotionSectionEditor = dynamic(
   () =>
@@ -614,7 +616,7 @@ export function StudyNoteWorkspace({
               className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-surgical-700"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
-              Import Notion / Docs
+              Import .txt
             </button>
           </div>
         </div>
@@ -660,8 +662,7 @@ export function StudyNoteWorkspace({
             Chưa có bài soạn chung cho &ldquo;{topicTitle}&rdquo;
           </h3>
           <p className="mx-auto mt-1 max-w-lg text-xs text-slate-500 dark:text-slate-400">
-            Khởi tạo ngay bộ 6 mục Toggle chuẩn Y khoa hoặc dán / tải lên bài
-            soạn sẵn từ Notion, Google Docs, Word (.docx) hoặc Markdown.
+            Khởi tạo ngay khung mục chuẩn Y khoa hoặc nạp nhanh bài soạn từ file .txt (hỗ trợ tải form mẫu & Skill AI).
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -694,7 +695,7 @@ export function StudyNoteWorkspace({
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <ClipboardPaste className="h-4 w-4" />
-              Import từ Notion / Google Docs
+              Import bài soạn (.txt)
             </button>
           </div>
         </div>
@@ -1112,20 +1113,19 @@ export function StudyNoteWorkspace({
         </div>
       )}
 
-      {/* Import from Notion / Google Docs Modal (Portaled to body) */}
+      {/* Import .txt Modal (Portaled to body) */}
       {importOpen &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Import bài soạn từ Notion / Google Docs / Word
+                  Import bài soạn từ file .txt
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Giữ nguyên bảng biểu, callout, hình ảnh, màu chữ và tự động
-                  tách thành các mục Toggle.
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mỗi dòng bắt đầu bằng # sẽ tự động tách thành 1 mục trong Bài soạn chung.
                 </p>
               </div>
               <Tooltip label="Đóng cửa sổ">
@@ -1139,103 +1139,70 @@ export function StudyNoteWorkspace({
               </Tooltip>
             </div>
 
-            <div className="flex border-b border-slate-200 px-5 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setImportTab("paste")}
-                className={cn(
-                  "border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors",
-                  importTab === "paste"
-                    ? "border-surgical-600 text-surgical-700 dark:border-sky-400 dark:text-sky-300"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                )}
-              >
-                1. Dán trực tiếp (Ctrl+V từ Notion / Docs)
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportTab("file")}
-                className={cn(
-                  "border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors",
-                  importTab === "file"
-                    ? "border-surgical-600 text-surgical-700 dark:border-sky-400 dark:text-sky-300"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                )}
-              >
-                2. Tải file (.zip Notion / .docx / .html / .md)
-              </button>
-            </div>
-
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              {importTab === "paste" ? (
-                <div className="space-y-3">
-                  <div
-                    contentEditable
-                    suppressContentEditableWarning
-                    onPaste={handlePasteBox}
-                    className="min-h-[110px] rounded-xl border-2 border-dashed border-surgical-300 bg-surgical-50/40 p-4 text-xs text-slate-600 outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300"
-                  >
-                    {pasteCleanHtml
-                      ? "Đã nhận nội dung! Bạn có thể dán lại nếu muốn thay đổi."
-                      : "Click vào đây rồi nhấn Ctrl+V (hoặc Cmd+V) để dán nội dung từ Notion / Google Docs..."}
-                  </div>
-                  <details className="text-xs">
-                    <summary className="cursor-pointer font-medium text-slate-500 hover:text-slate-700">
-                      Hoặc dán Markdown / văn bản thô tại đây
-                    </summary>
-                    <textarea
-                      rows={4}
-                      value={pasteRawText}
-                      onChange={(e) => {
-                        setPasteRawText(e.target.value);
-                        setPasteCleanHtml(
-                          sanitizePastedHtml(markdownToHtml(e.target.value))
-                        );
-                      }}
-                      placeholder="# 1. Đại cương&#10;- Ý chính..."
-                      className="mt-2 w-full rounded-xl border border-slate-200 p-2.5 font-mono text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
-                    />
-                  </details>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/30 dark:text-sky-200">
-                    <strong>Mẹo Notion nhiều ảnh:</strong> Trong Notion bấm{" "}
-                    <kbd className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px] dark:bg-slate-800">
-                      ⋯ → Export → HTML (.zip)
-                    </kbd>{" "}
-                    rồi tải thẳng file <strong>.zip</strong> vào đây để giữ 100% ảnh, bảng biểu, LaTeX và màu sắc!
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".zip,.docx,.html,.htm,.md,.markdown,.txt"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={importLoading}
-                    className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center hover:border-surgical-400 hover:bg-surgical-50/30 dark:border-slate-700 dark:bg-slate-950/50"
-                  >
-                    <FileUp className="h-7 w-7 text-surgical-600 dark:text-sky-400" />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      {importLoading
-                        ? "Đang phân tích file & tải ảnh..."
-                        : importFileName
-                          ? `Đã chọn: ${importFileName} (bấm để chọn file khác)`
-                          : "Chọn file Notion Export (.zip), Word (.docx), HTML (.html) hoặc Markdown (.md)"}
-                    </span>
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".txt,.md"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setImportError(null);
+                    setImportFileName(file.name);
+                    try {
+                      const txt = await file.text();
+                      setPasteRawText(txt);
+                      setPasteCleanHtml(sanitizePastedHtml(markdownToHtml(txt)));
+                    } catch {
+                      setImportError("Không đọc được file .txt đã chọn.");
+                    }
+                    e.target.value = "";
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-surgical-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  {importFileName ? `Đã chọn: ${importFileName}` : "Chọn file .txt từ máy"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("form-mau-bai-soan.txt", STUDY_NOTE_TXT_TEMPLATE)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải form mẫu (.txt)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("nu-troi-soan-bai-skill.md", AI_SKILL_SOAN_BAI_MD)
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Tải Skill AI (.md)
+                </button>
+              </div>
 
-              {importMirrorStatus && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-                  {importMirrorStatus}
-                </div>
-              )}
+              <textarea
+                rows={8}
+                value={pasteRawText}
+                onChange={(e) => {
+                  setPasteRawText(e.target.value);
+                  setPasteCleanHtml(
+                    sanitizePastedHtml(markdownToHtml(e.target.value))
+                  );
+                }}
+                placeholder={`# 1. Đại cương & Định nghĩa\n- Ý chính 1...\n\n# 2. Nguyên nhân & Bệnh sinh\n- Ý chính 2...`}
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
 
               {importError && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">

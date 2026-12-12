@@ -15,6 +15,9 @@ import {
   FileUp,
   FolderOpen,
   FolderPlus,
+  Loader2,
+  Lock,
+  Upload,
   NotebookPen,
   Plus,
   Presentation,
@@ -25,6 +28,8 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { getSupabaseClient } from "@/lib/supabase";
+import { isPrivateMaterialUrl, uploadPrivateMaterialFile } from "@/lib/supabaseSync";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { PriorityBadge } from "@/components/StatusBadge";
 import type { ProgressStatus, Resource, ResourceTrack, Topic, TopicPriority } from "@/types";
@@ -201,6 +206,10 @@ function UnifiedDocumentsContent() {
   const [resTitle, setResTitle] = useState("");
   const [resUrl, setResUrl] = useState("");
   const [resTopicId, setResTopicId] = useState("");
+  const [resSourceMode, setResSourceMode] = useState<"drive" | "upload">("drive");
+  const [resUploading, setResUploading] = useState(false);
+  const [resUploadError, setResUploadError] = useState<string | null>(null);
+  const resFileRef = useRef<HTMLInputElement>(null);
 
   // 3. Import Topics (.txt) Modal
   const [importOpen, setImportOpen] = useState(false);
@@ -254,7 +263,33 @@ function UnifiedDocumentsContent() {
     setResTitle("");
     setResUrl("");
     setResTopicId(presetTopicId);
+    setResSourceMode("drive");
+    setResUploadError(null);
     setResModalOpen(true);
+  };
+
+  const handleUploadPrivateFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setResUploadError(null);
+    const client = getSupabaseClient();
+    if (!client) {
+      setResUploadError("Chưa kết nối Supabase Cloud để tải file riêng tư.");
+      e.target.value = "";
+      return;
+    }
+    setResUploading(true);
+    const { privateUrl, error } = await uploadPrivateMaterialFile(client, file, activeTrack);
+    setResUploading(false);
+    e.target.value = "";
+    if (error || !privateUrl) {
+      setResUploadError(error || "Tải file thất bại.");
+      return;
+    }
+    setResUrl(privateUrl);
+    if (!resTitle.trim()) {
+      setResTitle(file.name);
+    }
   };
 
   const openEditResource = (res: Resource) => {
@@ -660,15 +695,17 @@ function UnifiedDocumentsContent() {
                                         >
                                           {sl.title}
                                         </button>
-                                        <a
-                                          href={sl.driveUrl}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          title="Mở link gốc"
-                                          className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
-                                        >
-                                          <ExternalLink className="h-2.5 w-2.5" />
-                                        </a>
+                                        {!isPrivateMaterialUrl(sl.driveUrl) && (
+                                          <a
+                                            href={sl.driveUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            title="Mở link gốc"
+                                            className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                                          >
+                                            <ExternalLink className="h-2.5 w-2.5" />
+                                          </a>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -725,10 +762,17 @@ function UnifiedDocumentsContent() {
                 {subjectBooks.map((book) => (
                   <div
                     key={book.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/50"
+                    title={book.title}
+                    className="group relative flex items-start justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/50"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <p
+                        title={book.title}
+                        className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100"
+                      >
+                        {isPrivateMaterialUrl(book.driveUrl) && (
+                          <Lock className="mr-1 inline h-3 w-3 text-emerald-500" />
+                        )}
                         {book.title}
                       </p>
                       {book.sourceLabel && (
@@ -736,25 +780,31 @@ function UnifiedDocumentsContent() {
                           {book.sourceLabel}
                         </p>
                       )}
+                      {/* Hover floating full-title tooltip */}
+                      <div className="pointer-events-none invisible absolute left-2 right-2 -top-2 z-30 -translate-y-full rounded-lg border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-medium text-white shadow-xl opacity-0 transition group-hover:visible group-hover:opacity-100">
+                        {book.title}
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1 pt-0.5">
                       <button
                         type="button"
                         onClick={() => setPreviewResource(book)}
-                        title="Xem nhanh"
+                        title="Xem trực tiếp trên web"
                         className="rounded-lg bg-sky-500/15 p-1.5 text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </button>
-                      <a
-                        href={book.driveUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Mở link gốc"
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                      {!isPrivateMaterialUrl(book.driveUrl) && (
+                        <a
+                          href={book.driveUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Mở link Google Drive"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditResource(book)}
@@ -908,19 +958,91 @@ function UnifiedDocumentsContent() {
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Link Google Drive / URL *
-                </label>
-                <input
-                  required
-                  type="url"
-                  value={resUrl}
-                  onChange={(e) => setResUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/..."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
+              {!editingRes && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setResSourceMode("drive")}
+                    className={cn(
+                      "rounded-lg py-1.5 font-semibold transition",
+                      resSourceMode === "drive"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    )}
+                  >
+                    Link Google Drive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResSourceMode("upload")}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition",
+                      resSourceMode === "upload"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-emerald-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    )}
+                  >
+                    <Lock className="h-3 w-3" />
+                    Tải file từ máy
+                  </button>
+                </div>
+              )}
+
+              {resSourceMode === "drive" || editingRes ? (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Link Google Drive / URL *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={resUrl}
+                    onChange={(e) => setResUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Link chỉ lưu trong Supabase riêng tư của nhóm (không đẩy lên repo GitHub public).
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    ref={resFileRef}
+                    type="file"
+                    accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg,.webp"
+                    onChange={handleUploadPrivateFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={resUploading}
+                    onClick={() => resFileRef.current?.click()}
+                    className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-emerald-500/40 bg-emerald-500/5 p-4 text-center transition hover:bg-emerald-500/10"
+                  >
+                    {resUploading ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-emerald-500" />
+                    ) : (
+                      <Upload className="h-5 w-5 text-emerald-500" />
+                    )}
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      {resUploading
+                        ? "Đang tải lên kho riêng tư..."
+                        : isPrivateMaterialUrl(resUrl)
+                        ? "Đã tải file lên kho riêng tư thành công ✓ (bấm để đổi file)"
+                        : "Chọn PDF / Slide / Ảnh từ máy tính (tối đa 50MB)"}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Lưu bảo mật trong Supabase Private Storage — xem trực tiếp trên web, không lộ ra GitHub public.
+                    </span>
+                  </button>
+                  {resUploadError && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {resUploadError}
+                    </p>
+                  )}
+                </div>
+              )}
               {resMode === "slide" && !editingRes && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">

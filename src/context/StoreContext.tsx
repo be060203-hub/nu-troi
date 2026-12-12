@@ -674,15 +674,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const trackPresetIds = new Set<string>(
       SUBJECT_PRESETS[activeTrack].subjectIds
     );
-    const selectedInTrack = mySyllabusPrefs.selectedSubjectIds.filter((id) =>
-      trackPresetIds.has(id)
-    );
-    const effectiveSet =
-      selectedInTrack.length > 0 ? new Set(selectedInTrack) : trackPresetIds;
     return state.subjects
-      .filter((s) => effectiveSet.has(s.id))
+      .filter((s) => trackPresetIds.has(s.id))
       .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [state.subjects, mySyllabusPrefs.selectedSubjectIds, activeTrack]);
+  }, [state.subjects, activeTrack]);
 
   const mySections = useMemo(() => {
     const allowedSubIds = new Set(mySubjects.map((s) => s.id));

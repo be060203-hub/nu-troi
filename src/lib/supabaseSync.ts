@@ -1447,3 +1447,64 @@ export function subscribeQuizAttemptsRealtime(
     void client.removeChannel(channel);
   };
 }
+
+export const PRIVATE_MATERIAL_PREFIX = "sb-private://";
+
+export function isPrivateMaterialUrl(url: string): boolean {
+  return typeof url === "string" && url.startsWith(PRIVATE_MATERIAL_PREFIX);
+}
+
+export async function uploadPrivateMaterialFile(
+  client: SupabaseClient,
+  file: File,
+  track: StudyTrack
+): Promise<{ privateUrl: string | null; error: string | null }> {
+  try {
+    const safeName = file.name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9._-]+/g, "_")
+      .slice(0, 80);
+    const path = `${track}/${Date.now()}_${safeName}`;
+    const { error } = await client.storage
+      .from("private-materials")
+      .upload(path, file, { upsert: false, contentType: file.type || undefined });
+    if (error) {
+      return {
+        privateUrl: null,
+        error:
+          error.message.includes("Bucket not found") || error.message.includes("not found")
+            ? "Chưa khởi tạo kho riêng tư trên Supabase. Hãy chạy file SQL v9_private_storage_bucket.sql 1 lần trong Supabase SQL Editor."
+            : error.message,
+      };
+    }
+    return { privateUrl: `${PRIVATE_MATERIAL_PREFIX}${path}`, error: null };
+  } catch (err) {
+    return {
+      privateUrl: null,
+      error: err instanceof Error ? err.message : "Lỗi tải file lên kho riêng tư",
+    };
+  }
+}
+
+export async function createPrivateMaterialSignedUrl(
+  client: SupabaseClient,
+  privateUrl: string,
+  expiresInSeconds = 3600
+): Promise<{ url: string | null; error: string | null }> {
+  try {
+    const path = privateUrl.replace(PRIVATE_MATERIAL_PREFIX, "");
+    const { data, error } = await client.storage
+      .from("private-materials")
+      .createSignedUrl(path, expiresInSeconds);
+    if (error || !data?.signedUrl) {
+      return { url: null, error: error?.message || "Không tạo được liên kết xem tạm" };
+    }
+    return { url: data.signedUrl, error: null };
+  } catch (err) {
+    return {
+      url: null,
+      error: err instanceof Error ? err.message : "Lỗi mở khóa file riêng tư",
+    };
+  }
+}
