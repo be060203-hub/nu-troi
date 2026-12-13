@@ -15,31 +15,33 @@ export interface ParsedQuizDocument {
   warnings: string[];
 }
 
-export const SAMPLE_GOOGLE_DOC_TEMPLATE = `=== THÔNG TIN ĐỀ THI ===
-Tiêu đề: Đề thi BSNT Ngoại Tổng Quát PNT 2024 (Mẫu Chuẩn Nụ Trối)
-Môn: Ngoại Tổng Quát
-Loại đề: Full
-Năm: 2024
-Khối: Ngoại
+export const SAMPLE_GOOGLE_DOC_TEMPLATE = `# Thông tin đề thi
+- Tiêu đề: Đề thi BSNT Ngoại Tổng Quát PNT 2025 (Mẫu Chuẩn Nụ Trối)
+- Môn: Ngoại Tổng Quát
+- Loại đề: Full
+- Năm: 2025
+- Khối: Ngoại
 
-=== PHẦN CÂU HỎI ===
+## Phần câu hỏi
 
-Câu 1. [Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1] Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
+### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
 A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
 B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
 C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
 D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
 Đáp án: B
 Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
+Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
 Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
 
-Câu 2. [Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1] Tiêu chuẩn nào sau đây thuộc nhóm A (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
+### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
 A. Dấu Murphy dương tính
 B. Dày thành túi mật >= 4 mm trên siêu âm
 C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
 D. Đau hoặc ấn đau vùng hạ sườn phải
 Đáp án: C
-Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu. Lưu ý bẫy đề đổi tên nhóm A/B: câu hỏi này kiểm tra dấu hiệu viêm toàn thân (CRP/BC).
+Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
+Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
 Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
@@ -83,22 +85,22 @@ function parseMetadata(text: string): ParsedExamMetadata {
     track: null,
   };
 
-  const titleMatch = text.match(/^(?:Tiêu đề|Tieu de|Tên đề|Ten de)\s*[:：]\s*(.+)$/im);
+  const titleMatch = text.match(/^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de)\s*[:：]\s*(.+)$/im);
   if (titleMatch) meta.title = titleMatch[1].trim();
 
-  const subjectMatch = text.match(/^(?:Môn|Mon|Môn học|Mon hoc)\s*[:：]\s*(.+)$/im);
+  const subjectMatch = text.match(/^(?:[-*]\s+)?(?:Môn|Mon|Môn học|Mon hoc)\s*[:：]\s*(.+)$/im);
   if (subjectMatch) meta.subjectId = detectSubjectId(subjectMatch[1]);
 
-  const scopeMatch = text.match(/^(?:Loại đề|Loai de|Phạm vi|Pham vi)\s*[:：]\s*(.+)$/im);
+  const scopeMatch = text.match(/^(?:[-*]\s+)?(?:Loại đề|Loai de|Phạm vi|Pham vi)\s*[:：]\s*(.+)$/im);
   if (scopeMatch) {
     const val = scopeMatch[1].toLowerCase();
     meta.examScope = val.includes("bài") || val.includes("bai") || val.includes("topic") ? "topic" : "full";
   }
 
-  const yearMatch = text.match(/^(?:Năm|Nam|Năm thi|Nam thi)\s*[:：]\s*(\d{4})/im);
+  const yearMatch = text.match(/^(?:[-*]\s+)?(?:Năm|Nam|Năm thi|Nam thi)\s*[:：]\s*(\d{4})/im);
   if (yearMatch) meta.year = Number.parseInt(yearMatch[1], 10);
 
-  const trackMatch = text.match(/^(?:Khối|Khoi|Khối thi|Khoi thi)\s*[:：]\s*(.+)$/im);
+  const trackMatch = text.match(/^(?:[-*]\s+)?(?:Khối|Khoi|Khối thi|Khoi thi)\s*[:：]\s*(.+)$/im);
   if (trackMatch) {
     const v = trackMatch[1].toLowerCase();
     if (v.includes("nội") || v.includes("noi")) meta.track = "noi";
@@ -109,7 +111,13 @@ function parseMetadata(text: string): ParsedExamMetadata {
     const firstNonEmpty = text
       .split("\n")
       .map((l) => l.trim())
-      .find((l) => l && !l.startsWith("===") && !/^Câu\s+\d+/i.test(l));
+      .find(
+        (l) =>
+          l &&
+          !l.startsWith("===") &&
+          !/^#*\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI)/i.test(l) &&
+          !/^#*\s*Câu\s+\d+/i.test(l)
+      );
     if (firstNonEmpty && firstNonEmpty.length <= 160) {
       meta.title = firstNonEmpty.replace(/^#+\s*/, "").trim();
     }
@@ -232,7 +240,10 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       continue;
     }
 
-    // Track section / TAB labels
+    // Track section / TAB labels (ignore standard header headings)
+    if (/^#{1,3}\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI)\s*$/i.test(trimmed)) {
+      continue;
+    }
     if (
       /^(?:TAB\s+\d+|PHẦN\s+[A-Z0-9]+|===\s*[^=]+===)/i.test(trimmed) &&
       !/THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI/i.test(trimmed)
@@ -241,7 +252,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       continue;
     }
 
-    const qMatch = trimmed.match(/^(?:Câu|Cau|Question|Q)\s*(\d+)\s*[.:：)\-]\s*(.*)$/i);
+    const qMatch = trimmed.match(/^(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*(\d+)\s*[.:：)\-]\s*(.*)$/i);
     if (qMatch) {
       if (currentBlock) rawBlocks.push(currentBlock);
       currentBlock = {
@@ -272,7 +283,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       if (!t) continue;
 
       // Check inline metadata fields
-      const ansMatch = t.match(/^(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Answer)\s*[:：\-]\s*([ABCD])\b(.*)$/i);
+      const ansMatch = t.match(/^(?:[-*]\s+)?(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Answer)\s*[:：\-]\s*([ABCD])\b(.*)$/i);
       if (ansMatch) {
         correctAnswer = ansMatch[1].toUpperCase() as QuizOptionKey;
         const rest = ansMatch[2].trim();
@@ -285,7 +296,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
         continue;
       }
 
-      const expMatch = t.match(/^(?:Giải thích|Giai thich|Phân tích|Phan tich|Explanation)\s*[:：]\s*(.*)$/i);
+      const expMatch = t.match(/^(?:[-*]\s+)?(?:Giải thích|Giai thich|Phân tích|Phan tich|Explanation)\s*[:：]\s*(.*)$/i);
       if (expMatch) {
         if (expMatch[1].trim()) explanationLines.push(expMatch[1].trim());
         activeField = "explanation";
@@ -293,7 +304,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       }
 
       const refMatch = t.match(
-        /^(?:Nguồn tài liệu|Nguon tai lieu|Tài liệu đối chiếu|Tai lieu doi chieu|Trích dẫn|Trich dan|Nguồn tham khảo|Nguon tham khao|Reference)\s*[:：]\s*(.*)$/i
+        /^(?:[-*]\s+)?(?:Nguồn tài liệu|Nguon tai lieu|Tài liệu đối chiếu|Tai lieu doi chieu|Trích dẫn|Trich dan|Nguồn tham khảo|Nguon tham khao|Reference)\s*[:：]\s*(.*)$/i
       );
       if (refMatch) {
         if (refMatch[1].trim()) referenceLines.push(refMatch[1].trim());
@@ -301,7 +312,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
         continue;
       }
 
-      const qSrcLineMatch = t.match(/^(?:Nguồn đề|Nguon de|Nguồn gốc|Nguon goc)\s*[:：]\s*(.*)$/i);
+      const qSrcLineMatch = t.match(/^(?:[-*]\s+)?(?:Nguồn đề|Nguon de|Nguồn câu hỏi|Nguon cau hoi|Nguồn gốc|Nguon goc)\s*[:：]\s*(.*)$/i);
       if (qSrcLineMatch) {
         questionSource = qSrcLineMatch[1].trim();
         activeField = "source";
@@ -310,7 +321,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
 
       // Check A. / B. / C. / D. options (only before explanation/reference starts)
       if (activeField === "stem" || activeField === "A" || activeField === "B" || activeField === "C" || activeField === "D") {
-        const optMatch = t.match(/^([ABCD])\s*[.)：:]\s*(.+)$/i);
+        const optMatch = t.match(/^(?:[-*]\s+)?([ABCD])\s*[.)：:]\s*(.+)$/i);
         if (optMatch) {
           const key = optMatch[1].toUpperCase() as QuizOptionKey;
           options[key] = optMatch[2].trim();

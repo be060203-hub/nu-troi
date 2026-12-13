@@ -8,6 +8,7 @@ import {
   resolveNoteImageUpload,
   type EmbedKind,
 } from "@/components/editorExtensions";
+import { decodeHtmlBase64 } from "@/components/HtmlDiagramBlock";
 
 interface RichNoteRendererProps {
   html: string;
@@ -223,6 +224,50 @@ function RichNoteRendererInner({
       el.replaceWith(card);
     });
 
+    // 3d. Render HTML Diagram blocks in Read mode
+    doc.querySelectorAll("div[data-html-diagram]").forEach((el) => {
+      const encoded = (el.getAttribute("data-diagram-html") || "").trim();
+      if (!encoded) {
+        el.remove();
+        return;
+      }
+      const title = el.getAttribute("data-diagram-title") || "Sơ đồ HTML";
+      const heightNum = Number(el.getAttribute("data-diagram-height")) || 540;
+      const decoded = decodeHtmlBase64(encoded);
+
+      const card = doc.createElement("div");
+      card.className = "notion-embed-card";
+
+      const header = doc.createElement("div");
+      header.className = "notion-embed-header";
+
+      const titleWrap = doc.createElement("div");
+      titleWrap.className = "notion-embed-title-wrap";
+      const titleEl = doc.createElement("div");
+      titleEl.className = "notion-embed-title";
+      titleEl.textContent = `📊 ${title}`;
+      titleWrap.appendChild(titleEl);
+      header.appendChild(titleWrap);
+
+      const dlBtn = doc.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "notion-embed-open";
+      dlBtn.textContent = "Tải về .html ↓";
+      dlBtn.setAttribute("data-download-diagram-b64", encoded);
+      dlBtn.setAttribute("data-download-diagram-title", title);
+      header.appendChild(dlBtn);
+      card.appendChild(header);
+
+      const iframe = doc.createElement("iframe");
+      iframe.setAttribute("srcdoc", decoded);
+      iframe.setAttribute("sandbox", "allow-same-origin allow-scripts");
+      iframe.setAttribute("title", title);
+      iframe.setAttribute("style", `width:100%;height:${heightNum}px;border:0;display:block;background:#ffffff;`);
+      card.appendChild(iframe);
+
+      el.replaceWith(card);
+    });
+
     // 4. Highlight search query hits in Read mode
     const q = highlightQuery?.trim();
     if (q && q.length >= 2) {
@@ -296,6 +341,33 @@ function RichNoteRendererInner({
   }, [renderedHtml]);
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const dlBtn = (e.target as HTMLElement).closest(
+      "[data-download-diagram-b64]"
+    ) as HTMLElement | null;
+    if (dlBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const b64 = dlBtn.getAttribute("data-download-diagram-b64") || "";
+      const title = dlBtn.getAttribute("data-download-diagram-title") || "so-do-html";
+      const raw = decodeHtmlBase64(b64);
+      if (raw) {
+        const blob = new Blob([raw], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const safeName = title
+          .toLowerCase()
+          .replace(/[^a-z0-9\u00C0-\u1EF9]+/gi, "-")
+          .replace(/^-|-$/g, "");
+        a.href = url;
+        a.download = `${safeName || "so-do-html"}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      return;
+    }
+
     const btn = (e.target as HTMLElement).closest(
       "[data-replace-img-src]"
     ) as HTMLElement | null;

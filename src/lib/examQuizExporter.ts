@@ -280,13 +280,13 @@ export function exportQuizToGoogleSheetCsv(
 }
 
 /**
- * Tải file mẫu chuẩn Chuẩn Nụ Trối (.txt UTF-8).
+ * Tải file mẫu chuẩn Nụ Trối (.md UTF-8).
  */
 export function downloadSampleTxtTemplate(templateText: string): void {
   const blob = new Blob(["\uFEFF", templateText], {
-    type: "text/plain;charset=utf-8",
+    type: "text/markdown;charset=utf-8",
   });
-  triggerDownload(blob, "mau-de-thi-chuan-nu-troi.txt");
+  triggerDownload(blob, "mau-de-thi-nu-troi.md");
 }
 
 /**

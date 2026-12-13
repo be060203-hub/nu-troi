@@ -3,7 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Sparkles,
   FileText,
@@ -20,7 +22,12 @@ import {
   SAMPLE_GOOGLE_DOC_TEMPLATE,
 } from "@/lib/examQuizParser";
 import { downloadSampleTxtTemplate } from "@/lib/examQuizExporter";
-import { AI_SKILL_DE_THI_MD, downloadTextFile } from "@/lib/txtTemplatesAndSkills";
+import {
+  AI_SKILL_DE_THI_FILENAME,
+  AI_SKILL_DE_THI_MD,
+  copyTextToClipboard,
+  downloadTextFile,
+} from "@/lib/txtTemplatesAndSkills";
 import { cn } from "@/lib/utils";
 import { SearchableSelect } from "./SearchableSelect";
 
@@ -86,6 +93,7 @@ export function ExamQuizImportModal({
   const [manualQuestions, setManualQuestions] = useState<ManualQuestionDraft[]>(
     () => [createEmptyManualQuestion()]
   );
+  const [copiedSkill, setCopiedSkill] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -124,7 +132,7 @@ export function ExamQuizImportModal({
       setErrorMsg(
         err instanceof Error
           ? `Không đọc được file: ${err.message}`
-          : "Không đọc được file .txt đã chọn."
+          : "Không đọc được file .md đã chọn."
       );
     }
     e.target.value = "";
@@ -134,7 +142,7 @@ export function ExamQuizImportModal({
     setErrorMsg(null);
     setRawText(SAMPLE_GOOGLE_DOC_TEMPLATE);
     if (!titleOverride) {
-      setTitleOverride("Đề mẫu Ngoại Tổng Quát (Chuẩn .txt)");
+      setTitleOverride("Đề mẫu Ngoại Tổng Quát (Chuẩn .md)");
     }
     setSubjectOverride("sub_ngoai");
   };
@@ -171,7 +179,7 @@ export function ExamQuizImportModal({
 
     if (mode === "txt") {
       if (!parsed || parsed.questions.length === 0) {
-        setErrorMsg("Chưa có câu hỏi hợp lệ từ file/nội dung .txt.");
+        setErrorMsg("Chưa có câu hỏi hợp lệ từ file/nội dung .md.");
         return;
       }
       finalQuestions = parsed.questions;
@@ -254,7 +262,7 @@ export function ExamQuizImportModal({
                 : "Thêm đề thi mới"}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Chọn nạp từ file .txt theo mẫu có sẵn hoặc tự nhập thủ công từng câu.
+              Chuẩn Markdown (.md) thống nhất: chọn file .md theo mẫu hoặc nhập thủ công từng câu.
             </p>
           </div>
           <button
@@ -284,7 +292,7 @@ export function ExamQuizImportModal({
               )}
             >
               <FileUp className="h-4 w-4" />
-              Thêm bằng mẫu .txt có sẵn
+              Import file .md theo mẫu
             </button>
             <button
               type="button"
@@ -347,7 +355,7 @@ export function ExamQuizImportModal({
                   <input
                     ref={fileRef}
                     type="file"
-                    accept=".txt,.md"
+                    accept=".md,.txt"
                     onChange={handleTxtFileChange}
                     className="hidden"
                   />
@@ -357,7 +365,7 @@ export function ExamQuizImportModal({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-surgical-700 px-3 py-1.5 font-semibold text-white hover:bg-surgical-800"
                   >
                     <FileUp className="h-3.5 w-3.5" />
-                    Chọn file .txt từ máy
+                    Chọn file .md từ máy
                   </button>
                   <button
                     type="button"
@@ -367,18 +375,32 @@ export function ExamQuizImportModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-surgical-300 bg-white px-2.5 py-1.5 font-semibold text-surgical-700 hover:bg-surgical-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Tải form mẫu (.txt)
+                    Tải mẫu (.md)
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile("SKILL.md", AI_SKILL_DE_THI_MD)
+                      downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
                     }
-                    title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .txt"
+                    title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .md"
                     className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-300 dark:hover:bg-purple-500/25"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     Tải Skill AI (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextToClipboard(AI_SKILL_DE_THI_MD);
+                      if (ok) {
+                        setCopiedSkill(true);
+                        setTimeout(() => setCopiedSkill(false), 2000);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
+                  >
+                    {copiedSkill ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSkill ? "Đã copy Skill" : "Copy Skill AI"}
                   </button>
                 </div>
 
@@ -391,10 +413,10 @@ export function ExamQuizImportModal({
                 </button>
               </div>
 
-              {/* Paste / preview raw txt */}
+              {/* Paste / preview raw md */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Hoặc dán trực tiếp nội dung chuẩn .txt vào ô bên dưới:
+                  Hoặc dán trực tiếp nội dung chuẩn .md vào ô bên dưới:
                 </label>
                 <textarea
                   rows={8}
@@ -403,7 +425,7 @@ export function ExamQuizImportModal({
                     setRawText(e.target.value);
                     setErrorMsg(null);
                   }}
-                  placeholder={`Câu 1. Nội dung câu hỏi...\nA. Phương án A\nB. Phương án B\nC. Phương án C\nD. Phương án D\nĐáp án: B\nGiải thích: ...\nNguồn tài liệu: ...`}
+                  placeholder={`### Câu 1. Nội dung câu hỏi...\n- A. Phương án A\n- B. Phương án B\n- C. Phương án C\n- D. Phương án D\n- Đáp án: B\n- Giải thích: ...\n- Nguồn tài liệu: ...`}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 font-mono text-xs leading-relaxed text-slate-800 focus:border-surgical-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
@@ -561,7 +583,7 @@ export function ExamQuizImportModal({
             {mode === "txt"
               ? parsed
                 ? `${parsed.questions.length} câu sẵn sàng`
-                : "Chọn file .txt hoặc dán nội dung"
+                : "Chọn file .md hoặc dán nội dung"
               : `${validManualCount} câu đã nhập`}
           </span>
           <div className="flex items-center gap-2">

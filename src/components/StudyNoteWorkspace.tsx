@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Copy,
   Download,
   FileText,
   FileUp,
@@ -45,7 +46,13 @@ import {
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
 import { RichNoteRenderer } from "@/components/RichNoteRenderer";
 import { Tooltip } from "@/components/Tooltip";
-import { AI_SKILL_SOAN_BAI_MD, downloadTextFile, STUDY_NOTE_TXT_TEMPLATE } from "@/lib/txtTemplatesAndSkills";
+import {
+  AI_SKILL_SOAN_BAI_FILENAME,
+  AI_SKILL_SOAN_BAI_MD,
+  copyTextToClipboard,
+  downloadTextFile,
+  STUDY_NOTE_MD_TEMPLATE,
+} from "@/lib/txtTemplatesAndSkills";
 
 const NotionSectionEditor = dynamic(
   () =>
@@ -218,6 +225,7 @@ export function StudyNoteWorkspace({
     null
   );
   const [importFileName, setImportFileName] = useState<string | null>(null);
+  const [copiedSkill, setCopiedSkill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const templateMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -264,7 +272,7 @@ export function StudyNoteWorkspace({
       hasContent: Boolean(
         sec.contentHtml &&
           (sec.contentHtml.replace(/<[^>]+>/g, "").trim().length > 0 ||
-            /<(img|table|details)\b|data-math-/i.test(sec.contentHtml))
+            /<(img|table|details)\b|data-math-|data-html-diagram|data-embed-block/i.test(sec.contentHtml))
       ),
       headings: extractOutlineHeadings(sec.id, sec.contentHtml || ""),
     }));
@@ -704,7 +712,7 @@ export function StudyNoteWorkspace({
               className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-surgical-700"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
-              Import .txt
+              Import .md
             </button>
           </div>
         </div>
@@ -750,7 +758,7 @@ export function StudyNoteWorkspace({
             Chưa có bài soạn chung cho &ldquo;{topicTitle}&rdquo;
           </h3>
           <p className="mx-auto mt-1 max-w-lg text-xs text-slate-500 dark:text-slate-400">
-            Khởi tạo ngay khung mục chuẩn Y khoa hoặc nạp nhanh bài soạn từ file .txt (hỗ trợ tải form mẫu & Skill AI).
+            Khởi tạo ngay khung mục chuẩn Y khoa hoặc nạp nhanh bài soạn từ file .md (kèm mẫu chuẩn & Skill AI).
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -783,7 +791,7 @@ export function StudyNoteWorkspace({
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <ClipboardPaste className="h-4 w-4" />
-              Import bài soạn (.txt)
+              Import bài soạn (.md)
             </button>
           </div>
         </div>
@@ -874,7 +882,7 @@ export function StudyNoteWorkspace({
             const hasContent = Boolean(
               sec.contentHtml &&
                 (sec.contentHtml.replace(/<[^>]+>/g, "").trim().length > 0 ||
-                  /<(img|table|details)\b|data-math-/i.test(sec.contentHtml))
+                  /<(img|table|details)\b|data-math-|data-html-diagram|data-embed-block/i.test(sec.contentHtml))
             );
 
             return (
@@ -1236,7 +1244,7 @@ export function StudyNoteWorkspace({
         </div>
       )}
 
-      {/* Import .txt Modal (Portaled to body) */}
+      {/* Import .md Modal (Portaled to body) */}
       {importOpen &&
         typeof document !== "undefined" &&
         createPortal(
@@ -1245,10 +1253,10 @@ export function StudyNoteWorkspace({
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Import bài soạn từ file .txt
+                  Import bài soạn từ file .md
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Mỗi dòng bắt đầu bằng # sẽ tự động tách thành 1 mục trong Bài soạn chung.
+                  Chuẩn Markdown (.md) thống nhất: mỗi dòng bắt đầu bằng # sẽ tự động tách thành 1 mục Toggle.
                 </p>
               </div>
               <Tooltip label="Đóng cửa sổ">
@@ -1267,7 +1275,7 @@ export function StudyNoteWorkspace({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".txt,.md"
+                  accept=".md,.txt"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
@@ -1278,7 +1286,7 @@ export function StudyNoteWorkspace({
                       setPasteRawText(txt);
                       setPasteCleanHtml(sanitizePastedHtml(markdownToHtml(txt)));
                     } catch {
-                      setImportError("Không đọc được file .txt đã chọn.");
+                      setImportError("Không đọc được file .md đã chọn.");
                     }
                     e.target.value = "";
                   }}
@@ -1290,27 +1298,41 @@ export function StudyNoteWorkspace({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-surgical-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
                 >
                   <FileUp className="h-3.5 w-3.5" />
-                  {importFileName ? `Đã chọn: ${importFileName}` : "Chọn file .txt từ máy"}
+                  {importFileName ? `Đã chọn: ${importFileName}` : "Chọn file .md từ máy"}
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("form-mau-bai-soan.txt", STUDY_NOTE_TXT_TEMPLATE)
+                    downloadTextFile("mau-bai-soan-nu-troi.md", STUDY_NOTE_MD_TEMPLATE)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải form mẫu (.txt)
+                  Tải mẫu (.md)
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("SKILL.md", AI_SKILL_SOAN_BAI_MD)
+                    downloadTextFile(AI_SKILL_SOAN_BAI_FILENAME, AI_SKILL_SOAN_BAI_MD)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Tải Skill AI (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(AI_SKILL_SOAN_BAI_MD);
+                    if (ok) {
+                      setCopiedSkill(true);
+                      setTimeout(() => setCopiedSkill(false), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
+                >
+                  {copiedSkill ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedSkill ? "Đã copy Skill" : "Copy Skill AI"}
                 </button>
               </div>
 

@@ -2,7 +2,10 @@ import type { NoteSection } from "@/types";
 import { markdownToHtml } from "@/lib/noteImporter";
 
 export function downloadTextFile(filename: string, content: string): void {
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const mime = filename.toLowerCase().endsWith(".md")
+    ? "text/markdown;charset=utf-8"
+    : "text/plain;charset=utf-8";
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -13,7 +16,28 @@ export function downloadTextFile(filename: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
-export const STUDY_NOTE_TXT_TEMPLATE = `# 1. Đại cương & Định nghĩa
+export async function copyTextToClipboard(content: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(content);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = content;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export const STUDY_NOTE_MD_TEMPLATE = `# 1. Đại cương & Định nghĩa
 
 ### 1.1. Định nghĩa & Phân loại
 - **Định nghĩa:** Ngắn gọn theo Giáo trình / Slide Bộ môn.
@@ -49,6 +73,12 @@ export const STUDY_NOTE_TXT_TEMPLATE = `# 1. Đại cương & Định nghĩa
 ### 4.1. Tiêu chuẩn chẩn đoán
 - **Chẩn đoán xác định:** Theo hướng dẫn (VD: TG18, FIGO...).
 
+| Phân độ | Tiêu chuẩn chính | Hướng xử trí ưu tiên |
+| --- | --- | --- |
+| Độ I (Nhẹ) | Không có tiêu chuẩn Độ II & III | Kháng sinh + theo dõi |
+| Độ II (Trung bình) | Có >= 2 yếu tố nguy cơ | Giải áp sớm |
+| Độ III (Nặng) | Rối loạn chức năng >= 1 cơ quan | Hồi sức + giải áp khẩn |
+
 ### 4.2. Chẩn đoán phân biệt
 - **Bệnh A vs Bệnh B:**
   - Điểm giống và điểm khác biệt cốt lõi.
@@ -63,120 +93,128 @@ export const STUDY_NOTE_TXT_TEMPLATE = `# 1. Đại cương & Định nghĩa
 
 # 6. Biến chứng, Tiên lượng & Bẫy đề
 - **Biến chứng nguy hiểm nhất:** Dấu hiệu nhận biết sớm.
-- **Bẫy trắc nghiệm BSNT PNT:**
-  - Bẫy 1: ...
-  - Bẫy 2: ...
+
+> [!DANGER] Bẫy trắc nghiệm BSNT PNT:
+> - Bẫy 1: Ghi rõ chi tiết hay bị đổi mốc số liệu / đổi tên nhóm tiêu chuẩn.
+> - Bẫy 2: ...
 `;
 
-export const SYLLABUS_TOPICS_TXT_TEMPLATE = `1. Áp xe gan | high | BV Bình Dân
+// Backward-compatible alias
+export const STUDY_NOTE_TXT_TEMPLATE = STUDY_NOTE_MD_TEMPLATE;
+
+export const EXAM_QUIZ_MD_TEMPLATE = `# Thông tin đề thi
+- Tiêu đề: Đề thi BSNT Ngoại Tổng Quát PNT 2025 (Mẫu Chuẩn Nụ Trối)
+- Môn: Ngoại Tổng Quát
+- Loại đề: Full
+- Năm: 2025
+- Khối: Ngoại
+
+## Phần câu hỏi
+
+### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
+A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+Đáp án: B
+Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
+Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
+
+### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
+A. Dấu Murphy dương tính
+B. Dày thành túi mật >= 4 mm trên siêu âm
+C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+D. Đau hoặc ấn đau vùng hạ sườn phải
+Đáp án: C
+Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
+Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
+`;
+
+export const SYLLABUS_TOPICS_MD_TEMPLATE = `1. Áp xe gan | high | BV Bình Dân
 2. Viêm túi mật do sỏi | high | BV Gia Định
 3. Nhiễm trùng đường mật cấp | high | TG18
 4. Ung thư đại tràng | medium | BM Ngoại PNT
 `;
 
+export const SYLLABUS_TOPICS_TXT_TEMPLATE = SYLLABUS_TOPICS_MD_TEMPLATE;
+
+export const AI_SKILL_SOAN_BAI_FILENAME = "skill-soan-bai-nu-troi.md";
+export const AI_SKILL_DE_THI_FILENAME = "skill-soan-de-thi-nu-troi.md";
+
 export const AI_SKILL_SOAN_BAI_MD = `---
 name: soan-bai-nu-troi
-description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng .txt phân cấp rõ ràng (mục con ### và thụt lề nhiều cấp) để import trực tiếp vào web Nụ Trối.
+description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng Markdown (.md) phân cấp rõ ràng để import trực tiếp vào web Nụ Trối.
 ---
 
-# Quy tắc soạn bài chuẩn Import Web Nụ Trối (.txt)
+# Quy tắc soạn bài chuẩn Import Web Nụ Trối (.md)
 
 Khi người dùng yêu cầu soạn bài học y khoa từ giáo trình, slide bộ môn hoặc tài liệu đính kèm:
 
-1. **Nguồn kiến thức**: Bám sát 100% giáo trình và slide bộ môn người dùng cung cấp (ghi chú rõ tên sách/slide, trang/mục khi nêu mốc số liệu hoặc tiêu chuẩn phân độ). Không tự bịa số liệu hay phác đồ.
-2. **Cấu trúc phân cấp bắt buộc (để web hiển thị rõ ràng, không bị phẳng)**:
-   - **6 mục lớn (\`# \`)**: Mỗi phần lớn bắt đầu bằng đúng 1 dòng \`# <Tên mục>\` (web Nụ Trối sẽ tự tách mỗi dòng \`# ...\` thành 1 mục riêng trong Bài soạn chung).
-   - **Mục con (\`### \`)**: Khi trong 1 phần lớn có nhiều nhóm ý (như *Triệu chứng cơ năng*, *Triệu chứng thực thể*, *Cận lâm sàng*), bắt buộc dùng \`### \` (ví dụ \`### 3.1. Triệu chứng cơ năng\`) để tạo tiêu đề con có thanh nhấn nổi bật.
-   - **Thụt lề nhiều cấp (\`- \`, \`  - \`, \`    - \`)**: Không liệt kê mọi dòng cùng 1 cấp. Dùng 2 dấu cách (\`  - \`) cho ý con và 4 dấu cách (\`    - \`) cho chi tiết cấp 3 dưới ý cha.
-   - **Khoảng trống & nhấn mạnh**: Luôn có 1 dòng trống trước mỗi \`### \` và bảng Markdown; in đậm \`**từ khóa**\` cho mốc số liệu/tiêu chuẩn vàng/bẫy đề.
+## 1. Nguyên tắc học thuật
+- **Bám sát 100% tài liệu nguồn**: Chỉ sử dụng kiến thức từ giáo trình và slide bộ môn người dùng cung cấp. Ghi rõ tên sách/slide và số trang/slide khi nêu mốc số liệu, tiêu chuẩn chẩn đoán, phân độ hoặc phác đồ điều trị.
+- **Không tự bịa đặt**: Không tự suy diễn liều thuốc, tiêu chuẩn hay tỷ lệ % ngoài tài liệu.
 
-## Khung chuẩn 6 mục phân cấp:
+## 2. Cấu trúc Markdown (.md) bắt buộc
+- **Mục lớn (\`# \`)**: Mỗi phần lớn bắt đầu bằng đúng 1 dòng \`# <Số thứ tự>. <Tên mục>\` (web Nụ Trối tự động tách mỗi dòng \`# ...\` thành 1 mục Toggle riêng trong Bài soạn chung).
+- **Mục con (\`### \`)**: Khi trong 1 phần lớn có nhiều nhóm ý (VD: *Triệu chứng cơ năng*, *Triệu chứng thực thể*, *Cận lâm sàng*), bắt buộc dùng \`### \` kèm 1 dòng trống phía trước.
+- **Thụt lề nhiều cấp (\`- \`, \`  - \`, \`    - \`)**: Không liệt kê phẳng toàn bộ cùng 1 cấp. Dùng 2 dấu cách cho ý con cấp 2 và 4 dấu cách cho chi tiết cấp 3.
+- **Nhấn mạnh & Định dạng nâng cao**:
+  - In đậm \`**từ khóa**\` cho mốc số liệu, tiêu chuẩn vàng, chẩn đoán xác định.
+  - Bảng so sánh dùng cú pháp Markdown table \`| Cột 1 | Cột 2 |\`.
+  - Công thức toán/lâm sàng dùng LaTeX \`$...$\` (trong dòng) hoặc \`$$...$$\` (khối riêng).
+  - Hộp Callout cảnh báo/bẫy đề dùng cú pháp:
+    - \`> [!INFO] Ghi chú quan trọng...\`
+    - \`> [!TIP] Mẹo nhớ nhanh...\`
+    - \`> [!WARNING] Lưu ý lâm sàng...\`
+    - \`> [!DANGER] Bẫy đề thi hay gặp...\`
 
-\`\`\`txt
-# 1. Đại cương & Định nghĩa
+## 3. Mẫu chuẩn bài soạn (.md)
 
-### 1.1. Định nghĩa & Phân loại
-- **Định nghĩa:** ...
-- **Phân loại:**
-  - **Loại A:** ...
-  - **Loại B:** ...
-
-# 2. Nguyên nhân & Bệnh sinh
-- **Nguyên nhân:** ...
-- **Cơ chế:**
-  - Bước 1: ...
-  - Bước 2: ...
-
-# 3. Lâm sàng & Cận lâm sàng
-
-### 3.1. Triệu chứng cơ năng
-- **Triệu chứng chính:** ...
-  - Chi tiết A: ...
-  - Chi tiết B: ...
-
-### 3.2. Triệu chứng thực thể
-- **Khám thấy:** ...
-
-### 3.3. Cận lâm sàng
-- **Siêu âm / Hình ảnh học:**
-  - *Thể toàn phần:* ...
-  - *Thể bán phần:* ...
-
-# 4. Chẩn đoán & Phân độ
-- **Tiêu chuẩn chẩn đoán:** ...
-- **Chẩn đoán phân biệt:**
-  - Bệnh A vs Bệnh B: ...
-
-# 5. Điều trị & Phác đồ
-- **Nội khoa:** ...
-- **Ngoại khoa / Can thiệp:** ...
-
-# 6. Biến chứng, Tiên lượng & Bẫy đề
-- **Điểm hay ra thi:** ...
-- **Bẫy thường gặp:**
-  - Bẫy 1: ...
-  - Bẫy 2: ...
+\`\`\`markdown
+${STUDY_NOTE_MD_TEMPLATE.trim()}
 \`\`\`
 
-3. **Xuất file**: Cung cấp nội dung trong khối mã thuần hoặc xuất thành file \`.txt\` UTF-8 để người dùng bấm **Import .txt** trực tiếp vào bài học trên web Nụ Trối.
+## 4. Quy cách xuất file
+- Xuất toàn bộ bài soạn thành **1 file \`.md\` (UTF-8)** (hoặc đặt trọn vẹn trong 1 khối mã Markdown để người dùng lưu/dán trực tiếp) và bấm **Import .md** trên web Nụ Trối.
 `;
 
 export const AI_SKILL_DE_THI_MD = `---
-name: tao-de-nu-troi
-description: Tổng hợp và giải chi tiết đề thi trắc nghiệm y khoa chuẩn định dạng .txt để import trực tiếp vào web Nụ Trối.
+name: soan-de-thi-nu-troi
+description: Tổng hợp, biên soạn và giải chi tiết đề thi trắc nghiệm y khoa chuẩn định dạng Markdown (.md) để import trực tiếp vào web Nụ Trối.
 ---
 
-# Quy tắc tạo đề thi chuẩn Import Web Nụ Trối (.txt)
+# Quy tắc soạn đề thi chuẩn Import Web Nụ Trối (.md)
 
-Khi người dùng yêu cầu tổng hợp hoặc biên soạn đề thi trắc nghiệm để import vào web Nụ Trối:
+Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiết đề thi trắc nghiệm để import vào web Nụ Trối:
 
-1. **Giữ nguyên cấu trúc đề gốc** (nếu làm từ đề có sẵn): Giữ nguyên câu hỏi và số lượng phương án gốc (2, 3 hoặc 4 đáp án đều giữ nguyên, không tự chế thêm đáp án khuyết nếu người dùng yêu cầu giữ nguyên bản).
-2. **Giải thích độc lập, có nguồn đối chiếu**: Đối chiếu trực tiếp Giáo trình và Slide bộ môn; ghi rõ tên sách/slide, bài, trang/slide cụ thể ở dòng \`Nguồn tài liệu:\`.
-3. **Định dạng bắt buộc (.txt)**:
+## 1. Nguyên tắc học thuật & chất lượng
+- **Bám sát đề gốc & không tự chế kiến thức**: Nếu tổng hợp từ đề cũ, giữ nguyên ý hỏi của đề gốc; không dùng lại đáp án chưa kiểm chứng trong đề cũ.
+- **Đối chiếu trực tiếp Giáo trình & Slide**: Mỗi câu hỏi phải có lời giải độc lập, súc tích, chỉ rõ vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
+- **Ghi rõ 2 loại nguồn**:
+  - \`Nguồn đề:\` Vị trí câu hỏi trong đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B\`).
+  - \`Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, trang hoặc số slide đối chiếu.
+- **Không lộ đáp án trong phương án**: Loại bỏ mọi ghi chú gợi ý, dấu sao hoặc đánh dấu đáp án ngay trong nội dung A/B/C/D.
 
-\`\`\`txt
-Tiêu đề: [Tên đề thi]
-Môn: [Ngoại Tổng Quát / Sản Phụ Khoa / Nội Khoa / Nhi Khoa / Toán XSTK / Môn Tổng Hợp Cơ Sở]
-Năm: 2025
+## 2. Cấu trúc Markdown (.md) bắt buộc
 
-Câu 1. [Nội dung câu hỏi]
-A. [Phương án A]
-B. [Phương án B]
-C. [Phương án C]
-D. [Phương án D]
-Đáp án: B
-Giải thích: [Giải thích súc tích, đúng trọng tâm lâm sàng và lý do loại trừ các phương án khác]
-Nguồn câu hỏi: [VD: Câu 12 (Trang 2) - Đề Y20B]
-Nguồn tài liệu: [VD: Giáo trình Ngoại Tiêu Hóa PNT 2025, Bài Viêm ruột thừa, trang 84]
-
-Câu 2. ...
+\`\`\`markdown
+${EXAM_QUIZ_MD_TEMPLATE.trim()}
 \`\`\`
 
-4. **Xuất file**: Xuất dưới dạng file \`.txt\` (UTF-8) hoặc khối văn bản thuần để người dùng bấm **Thêm đề thi → Chọn file .txt** trên web Nụ Trối.
+## 3. Quy tắc kiểm tra trước khi xuất
+1. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
+2. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`A.\`, \`B.\`, \`C.\`, \`D.\`.
+3. Dòng đáp án đúng phải đúng cú pháp \`Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
+4. Không gộp nhiều phương án lên cùng 1 dòng.
+
+## 4. Quy cách xuất file
+- Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** trên web Nụ Trối.
 `;
 
 /**
- * Parse a structured .txt study note (using `# Heading` lines) into NoteSection[].
+ * Parse a structured .md / .txt study note (using `# Heading` lines) into NoteSection[].
  */
 export function parseStudyNoteTxt(rawText: string): NoteSection[] {
   const lines = rawText.replace(/\r\n/g, "\n").split("\n");
@@ -210,7 +248,7 @@ export function parseStudyNoteTxt(rawText: string): NoteSection[] {
         .trim()
         .slice(0, 120);
       return {
-        id: `sec_txt_${now}_${idx}`,
+        id: `sec_md_${now}_${idx}`,
         title: b.title,
         contentHtml: html,
         summary: plainSummary,

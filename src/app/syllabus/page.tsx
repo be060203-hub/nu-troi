@@ -424,7 +424,7 @@ function UnifiedDocumentsContent() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <FileUp className="h-3.5 w-3.5" />
-            Import .txt
+            Import .md
           </button>
           <button
             type="button"
@@ -1116,7 +1116,7 @@ function UnifiedDocumentsContent() {
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Import nhanh danh sách bài (.txt)
+                Import nhanh danh sách bài (.md)
               </h3>
               <button
                 type="button"
@@ -1144,7 +1144,7 @@ function UnifiedDocumentsContent() {
                 <input
                   ref={importFileRef}
                   type="file"
-                  accept=".txt,.md"
+                  accept=".md,.txt"
                   onChange={handleImportTxtFile}
                   className="hidden"
                 />
@@ -1154,22 +1154,22 @@ function UnifiedDocumentsContent() {
                   className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600"
                 >
                   <FileUp className="h-3.5 w-3.5" />
-                  Chọn file .txt
+                  Chọn file .md
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("form-mau-de-cuong.txt", SYLLABUS_TOPICS_TXT_TEMPLATE)
+                    downloadTextFile("mau-de-cuong-nu-troi.md", SYLLABUS_TOPICS_TXT_TEMPLATE)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải form mẫu (.txt)
+                  Tải mẫu (.md)
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("SKILL.md", AI_SKILL_SOAN_BAI_MD)
+                    downloadTextFile("skill-soan-bai-nu-troi.md", AI_SKILL_SOAN_BAI_MD)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
                 >

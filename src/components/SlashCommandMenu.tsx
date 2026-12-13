@@ -12,6 +12,7 @@ import {
   Code2,
   Columns2,
   Columns3,
+  FileCode2,
   FileVideo,
   Heading1,
   Heading2,
@@ -501,6 +502,24 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         .insertContent({
           type: "embedBlock",
           attrs: { kind: "drive", url: "", title: "", description: "" },
+        })
+        .run();
+    },
+  },
+  {
+    id: "html_diagram",
+    title: "Sơ đồ HTML (Sửa trực tiếp)",
+    description: "Tải lên sơ đồ .html và chỉnh sửa trực quan không cần code",
+    category: "Bố cục & Media",
+    keywords: ["so do", "diagram", "html", "flowchart", "mindmap", "svg", "luu do"],
+    icon: FileCode2,
+    run: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "htmlDiagram",
+          attrs: { title: "Sơ đồ HTML", height: 540, encodedHtml: "" },
         })
         .run();
     },

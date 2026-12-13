@@ -25,6 +25,7 @@ import {
   ArrowUp,
   Bold,
   Bookmark,
+  FileCode2,
   CheckSquare,
   ChevronDown,
   Code,
@@ -80,6 +81,7 @@ import {
   ToggleContentExtension,
   ToggleSummaryExtension,
   resolveNoteImageUpload,
+  HtmlDiagramExtension,
 } from "@/components/editorExtensions";
 import {
   SlashCommandMenu,
@@ -439,6 +441,7 @@ export function NotionSectionEditor({
       MathInlineExtension,
       MathBlockExtension,
       EmbedBlockExtension,
+      HtmlDiagramExtension,
     ],
     content: initialHtml || "",
     onUpdate: ({ editor: ed }) => {
@@ -1830,7 +1833,29 @@ export function NotionSectionEditor({
           </button>
         </Tooltip>
 
-        <Tooltip label="Chèn Bookmark / Nhúng PDF, Drive, YouTube">
+        <Tooltip label="Tải lên & Sửa trực tiếp sơ đồ .html (không cần code)">
+            <button
+              type="button"
+              onClick={() =>
+                editor
+                  .chain()
+                  .focus()
+                  .insertContent({
+                    type: "htmlDiagram",
+                    attrs: {
+                      title: "Sơ đồ HTML",
+                      height: 540,
+                      encodedHtml: "",
+                    },
+                  })
+                  .run()
+              }
+              className={btnClass(editor.isActive("htmlDiagram"))}
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Chèn Bookmark / Nhúng PDF, Drive, YouTube">
           <button
             type="button"
             onClick={() =>

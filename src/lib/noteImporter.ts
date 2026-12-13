@@ -1179,6 +1179,10 @@ export function sanitizePastedHtml(rawHtml: string): string {
     const embedUrlAttr = el.getAttribute("data-embed-url");
     const embedTitleAttr = el.getAttribute("data-embed-title");
     const embedDescAttr = el.getAttribute("data-embed-desc");
+    const htmlDiagramAttr = el.getAttribute("data-html-diagram");
+    const diagramTitleAttr = el.getAttribute("data-diagram-title");
+    const diagramHeightAttr = el.getAttribute("data-diagram-height");
+    const diagramHtmlAttr = el.getAttribute("data-diagram-html");
     const colspan = el.getAttribute("colspan");
     const rowspan = el.getAttribute("rowspan");
     const colwidth = el.getAttribute("colwidth");
@@ -1285,6 +1289,12 @@ export function sanitizePastedHtml(rawHtml: string): string {
       if (embedUrlAttr) el.setAttribute("data-embed-url", embedUrlAttr);
       if (embedTitleAttr) el.setAttribute("data-embed-title", embedTitleAttr);
       if (embedDescAttr) el.setAttribute("data-embed-desc", embedDescAttr);
+    }
+    if (tag === "DIV" && htmlDiagramAttr) {
+      el.setAttribute("data-html-diagram", "true");
+      if (diagramTitleAttr) el.setAttribute("data-diagram-title", diagramTitleAttr);
+      if (diagramHeightAttr) el.setAttribute("data-diagram-height", diagramHeightAttr);
+      if (diagramHtmlAttr) el.setAttribute("data-diagram-html", diagramHtmlAttr);
     }
     if (tag === "DIV" && columnsAttr) {
       el.setAttribute("data-columns", columnsAttr);

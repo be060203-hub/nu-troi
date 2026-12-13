@@ -6,10 +6,15 @@ import {
   AlertTriangle,
   Award,
   BookOpenCheck,
+  Check,
   ChevronDown,
   ChevronUp,
   Compass,
+  Copy,
+  Download,
   ExternalLink,
+  FileCode2,
+  FileText,
   Lightbulb,
   MessageCircleQuestion,
   Sparkles,
@@ -24,6 +29,16 @@ import {
 } from "@/data/studyGuide";
 import { ClinicQAPanel } from "@/components/ClinicQAPanel";
 import { PriorityBadge } from "@/components/StatusBadge";
+import {
+  AI_SKILL_DE_THI_FILENAME,
+  AI_SKILL_DE_THI_MD,
+  AI_SKILL_SOAN_BAI_FILENAME,
+  AI_SKILL_SOAN_BAI_MD,
+  copyTextToClipboard,
+  downloadTextFile,
+  EXAM_QUIZ_MD_TEMPLATE,
+  STUDY_NOTE_MD_TEMPLATE,
+} from "@/lib/txtTemplatesAndSkills";
 
 type GuideFilter =
   | "all"
@@ -46,9 +61,10 @@ const FILTER_PILLS: Array<{ key: GuideFilter; label: string }> = [
 
 export default function GuidePage() {
   const { state, activeTrack } = useStore();
-  const [activeTab, setActiveTab] = useState<"strategy" | "clinic_qa">(
+  const [activeTab, setActiveTab] = useState<"strategy" | "clinic_qa" | "ai_skills">(
     "strategy"
   );
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<GuideFilter>("all");
   const [collapsedSections, setCollapsedSections] = useState<
     Record<string, boolean>
@@ -118,11 +134,188 @@ export default function GuidePage() {
               </span>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("ai_skills")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition",
+              activeTab === "ai_skills"
+                ? "bg-white text-purple-700 shadow-sm dark:bg-slate-900 dark:text-purple-300"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Skill AI &amp; Mẫu .md
+          </button>
         </div>
       </div>
 
       {activeTab === "clinic_qa" ? (
         <ClinicQAPanel hideHeader />
+      ) : activeTab === "ai_skills" ? (
+        <div className="space-y-4">
+          <div className="glass-card border-l-4 border-l-purple-500 p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Sparkles className="h-4 w-4 text-purple-600" />
+              Bộ 2 Skill AI chuẩn Nụ Trối (Thống nhất định dạng .md)
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Cả <strong>Bài soạn chung</strong> và <strong>Ngân hàng đề thi</strong> đều đã đồng bộ chung 1 định dạng import là <strong>Markdown (.md)</strong>. Bất kỳ ai cũng có thể tải hoặc copy 2 file Skill dưới đây nạp vào Gemini / ChatGPT / Claude để AI tự động xuất file <code>.md</code> chuẩn xác, import 1 chạm lên web.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <p className="font-bold text-slate-900 dark:text-white">Bước 1: Nạp Skill vào AI</p>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Tải file Skill <code>.md</code> (hoặc bấm Copy Skill) rồi đính kèm / dán vào đầu cuộc trò chuyện với AI cùng tài liệu nguồn.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <p className="font-bold text-slate-900 dark:text-white">Bước 2: AI xuất nội dung .md</p>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  AI sẽ tự chia mục Toggle <code>#</code> (với bài soạn) hoặc chia <code>### Câu 1.</code>, đáp án, giải thích, nguồn (với đề thi).
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                <p className="font-bold text-slate-900 dark:text-white">Bước 3: Import 1 nút lên web</p>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Lưu file <code>.md</code> hoặc dán trực tiếp vào nút <strong>Import .md</strong> trong Bài học hoặc Đề thi.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Skill 1: Soạn bài */}
+            <section className="glass-card flex flex-col justify-between p-4 sm:p-5 space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                    <FileText className="h-3.5 w-3.5" />
+                    Skill 1 · Bài soạn chung
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {AI_SKILL_SOAN_BAI_FILENAME}
+                  </span>
+                </div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Skill AI Soạn Bài Giảng Y Khoa (.md)
+                </h4>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Hướng dẫn AI soạn bài học theo chuẩn Notion/Nụ Trối: tách tự động các mục Toggle bằng tiêu đề <code>#</code>, hỗ trợ Callout bẫy đề, bảng so sánh, công thức LaTeX (<code>$...$</code>) và bám sát giáo trình/slide PNT.
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 max-h-44 overflow-y-auto whitespace-pre-wrap">
+                  {STUDY_NOTE_MD_TEMPLATE}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(AI_SKILL_SOAN_BAI_FILENAME, AI_SKILL_SOAN_BAI_MD)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-purple-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải Skill Soạn Bài (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(AI_SKILL_SOAN_BAI_MD);
+                    if (ok) {
+                      setCopiedId("skill_bai");
+                      setTimeout(() => setCopiedId(null), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-300"
+                >
+                  {copiedId === "skill_bai" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedId === "skill_bai" ? "Đã copy Skill" : "Copy nội dung Skill"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("mau-bai-soan-nu-troi.md", STUDY_NOTE_MD_TEMPLATE)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  Tải file mẫu (.md)
+                </button>
+              </div>
+            </section>
+
+            {/* Skill 2: Soạn đề thi */}
+            <section className="glass-card flex flex-col justify-between p-4 sm:p-5 space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <FileText className="h-3.5 w-3.5" />
+                    Skill 2 · Ngân hàng đề thi
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {AI_SKILL_DE_THI_FILENAME}
+                  </span>
+                </div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Skill AI Soạn &amp; Tổng Hợp Đề Thi (.md)
+                </h4>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Hướng dẫn AI xuất ngân hàng câu hỏi trắc nghiệm 4 phương án A/B/C/D chuẩn <code>.md</code>, đầy đủ metadata môn học, đáp án đúng, giải thích chi tiết từng câu, nguồn đề gốc và nguồn giáo trình đối chiếu.
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 max-h-44 overflow-y-auto whitespace-pre-wrap">
+                  {EXAM_QUIZ_MD_TEMPLATE}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải Skill Đề Thi (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(AI_SKILL_DE_THI_MD);
+                    if (ok) {
+                      setCopiedId("skill_de");
+                      setTimeout(() => setCopiedId(null), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  {copiedId === "skill_de" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedId === "skill_de" ? "Đã copy Skill" : "Copy nội dung Skill"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile("mau-de-thi-nu-troi.md", EXAM_QUIZ_MD_TEMPLATE)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  Tải file mẫu (.md)
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
       ) : (
         <div className="space-y-5">
           {/* Track-aware Hint */}

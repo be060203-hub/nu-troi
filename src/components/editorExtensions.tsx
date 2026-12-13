@@ -42,6 +42,7 @@ import {
 import { getSupabaseClient } from "@/lib/supabase";
 import { uploadNoteImage } from "@/lib/supabaseSync";
 import { Tooltip } from "@/components/Tooltip";
+import { HtmlDiagramBlock } from "@/components/HtmlDiagramBlock";
 import { cn } from "@/lib/utils";
 
 const ImageCropModal = dynamic(
@@ -1531,5 +1532,77 @@ export const EmbedBlockExtension = Node.create({
 
   addNodeView() {
     return ReactNodeViewRenderer(EmbedBlockNodeView);
+  },
+});
+
+/* -------------------------------------------------------------------------- */
+/* Interactive HTML Diagram Block (Upload .html + Direct Visual No-Code Edit) */
+/* -------------------------------------------------------------------------- */
+
+function HtmlDiagramNodeView({
+  node,
+  updateAttributes,
+  deleteNode,
+  selected,
+}: NodeViewProps) {
+  return (
+    <NodeViewWrapper>
+      <HtmlDiagramBlock
+        title={String(node.attrs.title || "Sơ đồ HTML")}
+        height={Number(node.attrs.height) || 540}
+        encodedHtml={String(node.attrs.encodedHtml || "")}
+        selected={selected}
+        onUpdate={(attrs) => updateAttributes(attrs)}
+        onDelete={() => deleteNode()}
+      />
+    </NodeViewWrapper>
+  );
+}
+
+export const HtmlDiagramExtension = Node.create({
+  name: "htmlDiagram",
+  group: "block",
+  atom: true,
+
+  addAttributes() {
+    return {
+      title: {
+        default: "Sơ đồ HTML",
+        parseHTML: (el) => el.getAttribute("data-diagram-title") || "Sơ đồ HTML",
+        renderHTML: (attrs) => ({
+          "data-diagram-title": attrs.title || "Sơ đồ HTML",
+        }),
+      },
+      height: {
+        default: 540,
+        parseHTML: (el) => Number(el.getAttribute("data-diagram-height")) || 540,
+        renderHTML: (attrs) => ({
+          "data-diagram-height": String(attrs.height || 540),
+        }),
+      },
+      encodedHtml: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-diagram-html") || "",
+        renderHTML: (attrs) => ({
+          "data-diagram-html": attrs.encodedHtml || "",
+        }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: "div[data-html-diagram]" }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, { "data-html-diagram": "true" }),
+      HTMLAttributes["data-diagram-title"] || "Sơ đồ HTML",
+    ];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(HtmlDiagramNodeView);
   },
 });
