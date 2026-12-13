@@ -387,6 +387,16 @@ export const ToggleSummaryExtension = Node.create({
         if (parentDepth < 0) return false;
         const toggleNode = $from.node(parentDepth);
         if (toggleNode.type.name !== "toggleBlock") return false;
+        if (!toggleNode.attrs.open) {
+          const afterTogglePos = $from.after(parentDepth);
+          editor
+            .chain()
+            .focus()
+            .insertContentAt(afterTogglePos, { type: "paragraph" })
+            .setTextSelection(afterTogglePos + 1)
+            .run();
+          return true;
+        }
         const afterSummaryPos = $from.after($from.depth);
         // Move cursor into toggleContent's first block
         editor

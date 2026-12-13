@@ -33,6 +33,7 @@ import {
   Columns3,
   Copy,
   CornerDownRight,
+  CornerUpLeft,
   GripVertical,
   Heading2,
   Heading3,
@@ -125,24 +126,44 @@ const TABLE_CELL_BG_COLORS = [
   { label: "Hồng nhạt", value: "#fff1f2" },
 ];
 
+type IntoContainerKind =
+  | "toggle"
+  | "callout"
+  | "blockquote"
+  | "list"
+  | "merge-paragraph";
+
 type DropTarget =
   | {
       mode: "reorder";
-      insertIndex: number;
+      insertPos: number;
       lineTop: number;
+      lineLeft: number;
+      lineWidth: number;
     }
   | {
       mode: "into";
-      targetIndex: number;
-      containerKind: "toggle" | "callout";
+      targetPos: number;
+      containerKind: IntoContainerKind;
+      label: string;
       rect: { top: number; left: number; width: number; height: number };
     }
   | {
       mode: "left" | "right";
-      targetIndex: number;
+      targetPos: number;
       rect: { top: number; left: number; height: number };
       label: string;
     };
+
+interface DraggableBlockInfo {
+  pos: number;
+  size: number;
+  depth: number;
+  nodeName: string;
+  parentName: string;
+  dom: HTMLElement;
+  rect: DOMRect;
+}
 
 interface NotionSectionEditorProps {
   initialHtml: string;
@@ -197,15 +218,20 @@ export function NotionSectionEditor({
   // Block Action Handle (+ and ⋮⋮) & Drag-Drop state
   const [blockHandle, setBlockHandle] = useState<{
     top: number;
+    left: number;
     blockPos: number;
-    blockIndex: number;
+    blockSize: number;
+    nodeName: string;
+    parentName: string;
   } | null>(null);
   const [blockMenuOpen, setBlockMenuOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
-  const [draggingBlockIdx, setDraggingBlockIdx] = useState<number | null>(null);
-  const dragBlockRef = useRef<{ blockIndex: number; blockPos: number } | null>(
-    null
-  );
+  const [draggingBlockPos, setDraggingBlockPos] = useState<number | null>(null);
+  const dragBlockRef = useRef<{
+    blockPos: number;
+    blockSize: number;
+    domEl?: HTMLElement;
+  } | null>(null);
   const dropTargetRef = useRef<DropTarget | null>(null);
 
   // Find & Replace state (Ctrl+F / Ctrl+H)
@@ -228,9 +254,9 @@ export function NotionSectionEditor({
   const editorContainerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const lastBlockHandleRef = useRef<{
-    blockIndex: number;
     blockPos: number;
     top: number;
+    left: number;
   } | null>(null);
   const mouseRafRef = useRef<number | null>(null);
   const bubbleOpenRef = useRef(false);
@@ -428,40 +454,244 @@ export function NotionSectionEditor({
     []
   );
 
+  const collectDraggableBlocks = useCallback((): DraggableBlockInfo[] => {
+    const ed = editorRef.current;
+    if (!ed) return [];
+    const { doc } = ed.state;
+    const result: DraggableBlockInfo[] = [];
+
+    doc.descendants((node, pos, parent) => {
+      if (!node.isBlock) return false;
+      const name = node.type.name;
+      const parentName = parent?.type.name || "doc";
+
+      // Structural wrappers whose children are individually draggable
+      if (
+        name === "toggleSummary" ||
+        name === "toggleContent" ||
+        name === "columnItem" ||
+        name === "columnGroup" ||
+        name === "tableRow" ||
+        name === "tableCell" ||
+        name === "tableHeader" ||
+        name === "bulletList" ||
+        name === "orderedList" ||
+        name === "taskList"
+      ) {
+        return true;
+      }
+
+      // Inside a listItem / taskItem, the item itself is the block, not its inner <p>
+      if (
+        (parentName === "listItem" || parentName === "taskItem") &&
+        name === "paragraph"
+      ) {
+        return false;
+      }
+
+      // Inside a single-paragraph callout, treat the callout itself as the block
+      if (
+        parentName === "callout" &&
+        parent &&
+        parent.childCount === 1 &&
+        name === "paragraph"
+      ) {
+        return false;
+      }
+
+      const dom = ed.view.nodeDOM(pos);
+      if (dom instanceof HTMLElement) {
+        const rect = dom.getBoundingClientRect();
+        if (rect.height > 0 && rect.width > 0) {
+          result.push({
+            pos,
+            size: node.nodeSize,
+            depth: doc.resolve(pos).depth,
+            nodeName: name,
+            parentName,
+            dom,
+            rect,
+          });
+        }
+      }
+
+      // Descend into toggleBlock and callout so their inner blocks are also draggable
+      return name === "toggleBlock" || name === "callout" || name === "blockquote";
+    });
+
+    return result;
+  }, []);
+
   const executeDropAction = useCallback(
-    (fromIndex: number, target: DropTarget) => {
+    (fromPos: number, target: DropTarget) => {
       const ed = editorRef.current;
       if (!ed) return;
       const { doc, tr, schema } = ed.state;
-      if (fromIndex < 0 || fromIndex >= doc.childCount) return;
+      const movedNode = doc.nodeAt(fromPos);
+      if (!movedNode) return;
+      const fromEnd = fromPos + movedNode.nodeSize;
 
+      // Prevent dropping a node onto/into itself
       if (target.mode === "reorder") {
-        moveBlockBetween(fromIndex, target.insertIndex);
+        if (target.insertPos >= fromPos && target.insertPos <= fromEnd) return;
+      } else if (target.targetPos >= fromPos && target.targetPos < fromEnd) {
         return;
       }
 
-      if (target.targetIndex === fromIndex) return;
-      if (target.targetIndex < 0 || target.targetIndex >= doc.childCount) return;
+      const $from = doc.resolve(fromPos);
+      const sourceParent = $from.depth > 0 ? $from.parent : doc;
+      const sourceParentName = sourceParent.type.name;
+      const sourceParentPos = $from.depth > 0 ? $from.before($from.depth) : 0;
 
-      const posAt = (idx: number) => {
-        let pos = 0;
-        for (let i = 0; i < idx; i += 1) {
-          pos += doc.child(i).nodeSize;
+      // Helper: convert movedNode to a valid block (if it's a listItem/taskItem) or to a listItem
+      const asBlockNode = () => {
+        if (
+          movedNode.type.name === "listItem" ||
+          movedNode.type.name === "taskItem"
+        ) {
+          const listType =
+            sourceParentName === "orderedList" ||
+            sourceParentName === "taskList" ||
+            sourceParentName === "bulletList"
+              ? sourceParentName
+              : "bulletList";
+          const listNodeType = schema.nodes[listType];
+          if (listNodeType) {
+            return listNodeType.create(null, [movedNode]);
+          }
+          return movedNode.firstChild || schema.nodes.paragraph.create();
         }
-        return pos;
+        return movedNode;
       };
 
-      const movedNode = doc.child(fromIndex);
-      const fromPos = posAt(fromIndex);
-      const rawTargetPos = posAt(target.targetIndex);
-
-      if (target.mode === "into") {
-        tr.delete(fromPos, fromPos + movedNode.nodeSize);
-        const mappedTargetPos = tr.mapping.map(rawTargetPos);
-        const targetNode = tr.doc.nodeAt(mappedTargetPos);
-        if (!targetNode) return;
+      const asListItemFor = (
+        targetListName: "bulletList" | "orderedList" | "taskList"
+      ) => {
+        const itemTypeName =
+          targetListName === "taskList" ? "taskItem" : "listItem";
+        const itemType = schema.nodes[itemTypeName];
+        if (!itemType) return null;
 
         if (
+          movedNode.type.name === "listItem" ||
+          movedNode.type.name === "taskItem"
+        ) {
+          if (movedNode.type.name === itemTypeName) return movedNode;
+          return itemType.create(
+            itemTypeName === "taskItem" ? { checked: false } : null,
+            movedNode.content
+          );
+        }
+
+        if (
+          movedNode.type.name === "paragraph" ||
+          movedNode.type.name === "heading"
+        ) {
+          const p = schema.nodes.paragraph.create(null, movedNode.content);
+          return itemType.create(
+            itemTypeName === "taskItem" ? { checked: false } : null,
+            [p]
+          );
+        }
+        return null;
+      };
+
+      // Step 1: Delete/clean up the source node from tr
+      if (
+        (sourceParentName === "bulletList" ||
+          sourceParentName === "orderedList" ||
+          sourceParentName === "taskList") &&
+        sourceParent.childCount === 1
+      ) {
+        tr.delete(sourceParentPos, sourceParentPos + sourceParent.nodeSize);
+      } else if (
+        (sourceParentName === "toggleContent" ||
+          sourceParentName === "callout" ||
+          sourceParentName === "blockquote") &&
+        sourceParent.childCount === 1
+      ) {
+        tr.replaceWith(fromPos, fromEnd, schema.nodes.paragraph.create());
+      } else if (
+        sourceParentName === "columnItem" &&
+        sourceParent.childCount === 1
+      ) {
+        const grandDepth = $from.depth - 1;
+        const grandParent = grandDepth >= 0 ? $from.node(grandDepth) : null;
+        if (grandParent && grandParent.type.name === "columnGroup") {
+          const grandPos = $from.before(grandDepth);
+          const colIdx = $from.index(grandDepth);
+          if (grandParent.childCount <= 2) {
+            const otherIdx = colIdx === 0 ? 1 : 0;
+            const otherCol = grandParent.child(otherIdx);
+            tr.replaceWith(
+              grandPos,
+              grandPos + grandParent.nodeSize,
+              otherCol.content
+            );
+          } else {
+            const remainingCols = [];
+            for (let c = 0; c < grandParent.childCount; c += 1) {
+              if (c !== colIdx) remainingCols.push(grandParent.child(c));
+            }
+            const nextGroup = schema.nodes.columnGroup.create(
+              { columns: remainingCols.length },
+              remainingCols
+            );
+            tr.replaceWith(
+              grandPos,
+              grandPos + grandParent.nodeSize,
+              nextGroup
+            );
+          }
+        } else {
+          tr.replaceWith(fromPos, fromEnd, schema.nodes.paragraph.create());
+        }
+      } else {
+        tr.delete(fromPos, fromEnd);
+      }
+
+      // Step 2: Apply insertion / merge at mapped target position
+      if (target.mode === "reorder") {
+        const mappedPos = Math.max(
+          0,
+          Math.min(tr.doc.content.size, tr.mapping.map(target.insertPos))
+        );
+        const $dest = tr.doc.resolve(mappedPos);
+        const destParentName = $dest.parent.type.name;
+
+        if (
+          destParentName === "bulletList" ||
+          destParentName === "orderedList" ||
+          destParentName === "taskList"
+        ) {
+          const item = asListItemFor(destParentName);
+          if (item) {
+            tr.insert(mappedPos, item);
+            ed.view.dispatch(tr.scrollIntoView());
+            return;
+          }
+          // Non-list-convertible block dropped at a list boundary -> lift to parent
+          const listEnd = $dest.after($dest.depth);
+          tr.insert(listEnd, asBlockNode());
+          ed.view.dispatch(tr.scrollIntoView());
+          return;
+        }
+
+        const blockToInsert = asBlockNode();
+        tr.insert(mappedPos, blockToInsert);
+        ed.view.dispatch(tr.scrollIntoView());
+        return;
+      }
+
+      const mappedTargetPos = tr.mapping.map(target.targetPos);
+      const targetNode = tr.doc.nodeAt(mappedTargetPos);
+      if (!targetNode) return;
+
+      if (target.mode === "into") {
+        const blockToInsert = asBlockNode();
+
+        if (
+          target.containerKind === "toggle" &&
           targetNode.type.name === "toggleBlock" &&
           targetNode.childCount >= 2
         ) {
@@ -476,11 +706,10 @@ export function NotionSectionEditor({
             contentNode.child(0).content.size === 0;
 
           if (isEmptyPlaceholder) {
-            tr.replaceWith(contentInnerStart, contentInnerEnd, movedNode);
+            tr.replaceWith(contentInnerStart, contentInnerEnd, blockToInsert);
           } else {
-            tr.insert(contentInnerEnd, movedNode);
+            tr.insert(contentInnerEnd, blockToInsert);
           }
-          // Auto-expand toggle so user immediately sees the dropped block inside
           tr.setNodeMarkup(mappedTargetPos, undefined, {
             ...targetNode.attrs,
             open: true,
@@ -489,7 +718,10 @@ export function NotionSectionEditor({
           return;
         }
 
-        if (targetNode.type.name === "callout") {
+        if (
+          target.containerKind === "callout" &&
+          targetNode.type.name === "callout"
+        ) {
           const innerStart = mappedTargetPos + 1;
           const innerEnd = mappedTargetPos + targetNode.nodeSize - 1;
           const isEmptyPlaceholder =
@@ -498,25 +730,74 @@ export function NotionSectionEditor({
             targetNode.child(0).content.size === 0;
 
           if (isEmptyPlaceholder) {
-            tr.replaceWith(innerStart, innerEnd, movedNode);
+            tr.replaceWith(innerStart, innerEnd, blockToInsert);
           } else {
-            tr.insert(innerEnd, movedNode);
+            tr.insert(innerEnd, blockToInsert);
           }
           ed.view.dispatch(tr.scrollIntoView());
+          return;
+        }
+
+        if (
+          target.containerKind === "blockquote" &&
+          targetNode.type.name === "blockquote"
+        ) {
+          const innerEnd = mappedTargetPos + targetNode.nodeSize - 1;
+          tr.insert(innerEnd, blockToInsert);
+          ed.view.dispatch(tr.scrollIntoView());
+          return;
+        }
+
+        if (
+          target.containerKind === "list" &&
+          (targetNode.type.name === "listItem" ||
+            targetNode.type.name === "taskItem")
+        ) {
+          const $t = tr.doc.resolve(mappedTargetPos);
+          const listName = $t.parent.type.name;
+          if (
+            listName === "bulletList" ||
+            listName === "orderedList" ||
+            listName === "taskList"
+          ) {
+            const item = asListItemFor(listName);
+            if (item) {
+              tr.insert(mappedTargetPos + targetNode.nodeSize, item);
+              ed.view.dispatch(tr.scrollIntoView());
+              return;
+            }
+          }
+        }
+
+        if (
+          target.containerKind === "merge-paragraph" &&
+          targetNode.type.name === "paragraph"
+        ) {
+          const inlineSource =
+            movedNode.type.name === "listItem" ||
+            movedNode.type.name === "taskItem"
+              ? movedNode.firstChild?.content
+              : movedNode.content;
+          if (inlineSource && inlineSource.size > 0) {
+            const insertAt = mappedTargetPos + targetNode.nodeSize - 1;
+            const pieces = [];
+            if (targetNode.content.size > 0 && schema.nodes.hardBreak) {
+              pieces.push(schema.nodes.hardBreak.create());
+            }
+            inlineSource.forEach((child) => pieces.push(child));
+            tr.insert(insertAt, pieces);
+            ed.view.dispatch(tr.scrollIntoView());
+          }
           return;
         }
         return;
       }
 
       if (target.mode === "left" || target.mode === "right") {
-        if (movedNode.type.name === "columnGroup") return;
+        const blockToInsert = asBlockNode();
+        if (blockToInsert.type.name === "columnGroup") return;
         const { columnGroup, columnItem } = schema.nodes;
         if (!columnGroup || !columnItem) return;
-
-        tr.delete(fromPos, fromPos + movedNode.nodeSize);
-        const mappedTargetPos = tr.mapping.map(rawTargetPos);
-        const targetNode = tr.doc.nodeAt(mappedTargetPos);
-        if (!targetNode) return;
 
         if (targetNode.type.name === "columnGroup") {
           if (targetNode.childCount >= 3) return;
@@ -524,7 +805,7 @@ export function NotionSectionEditor({
           for (let c = 0; c < targetNode.childCount; c += 1) {
             existingItems.push(targetNode.child(c));
           }
-          const newCol = columnItem.create(null, [movedNode]);
+          const newCol = columnItem.create(null, [blockToInsert]);
           const nextItems =
             target.mode === "left"
               ? [newCol, ...existingItems]
@@ -542,8 +823,8 @@ export function NotionSectionEditor({
           return;
         }
 
-        const leftNode = target.mode === "left" ? movedNode : targetNode;
-        const rightNode = target.mode === "left" ? targetNode : movedNode;
+        const leftNode = target.mode === "left" ? blockToInsert : targetNode;
+        const rightNode = target.mode === "left" ? targetNode : blockToInsert;
         const groupNode = columnGroup.create({ columns: 2 }, [
           columnItem.create(null, [leftNode]),
           columnItem.create(null, [rightNode]),
@@ -556,7 +837,7 @@ export function NotionSectionEditor({
         ed.view.dispatch(tr.scrollIntoView());
       }
     },
-    [moveBlockBetween]
+    []
   );
 
   const editor = useEditor({
@@ -893,6 +1174,7 @@ export function NotionSectionEditor({
   const handleEditorMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!editor || blockMenuOpen) return;
+      const mouseX = e.clientX;
       const mouseY = e.clientY;
       if (mouseRafRef.current !== null) return;
 
@@ -900,53 +1182,62 @@ export function NotionSectionEditor({
         mouseRafRef.current = null;
         const container = editorContainerRef.current;
         if (!container) return;
-        const prose = container.querySelector(".ProseMirror");
-        if (!prose) return;
-
-        const children = Array.from(prose.children) as HTMLElement[];
         const containerRect = container.getBoundingClientRect();
 
-        let matchedIndex = -1;
-        let matchedEl: HTMLElement | null = null;
-        for (let i = 0; i < children.length; i += 1) {
-          const rect = children[i].getBoundingClientRect();
-          if (mouseY >= rect.top - 4 && mouseY <= rect.bottom + 4) {
-            matchedIndex = i;
-            matchedEl = children[i];
-            break;
-          }
-        }
-
-        if (!matchedEl || matchedIndex < 0) return;
-
-        let blockPos = 0;
-        const { doc } = editor.state;
-        if (matchedIndex < doc.childCount) {
-          for (let i = 0; i < matchedIndex; i += 1) {
-            blockPos += doc.child(i).nodeSize;
-          }
-          const rect = matchedEl.getBoundingClientRect();
-          const nextTop = Math.round(Math.max(6, rect.top - containerRect.top + 3));
-          const prev = lastBlockHandleRef.current;
+        const blocks = collectDraggableBlocks();
+        let matched: DraggableBlockInfo | null = null;
+        for (let i = 0; i < blocks.length; i += 1) {
+          const b = blocks[i];
+          if (mouseY < b.rect.top - 4 || mouseY > b.rect.bottom + 4) continue;
+          // For nested blocks (e.g. inside 2 columns), also check horizontal bounds (with gutter margin)
           if (
-            prev &&
-            prev.blockIndex === matchedIndex &&
-            prev.blockPos === blockPos &&
-            Math.abs(prev.top - nextTop) < 2
+            b.depth > 1 &&
+            (mouseX < b.rect.left - 44 || mouseX > b.rect.right + 12)
           ) {
-            return;
+            continue;
           }
-          const next = {
-            top: nextTop,
-            blockPos,
-            blockIndex: matchedIndex,
-          };
-          lastBlockHandleRef.current = next;
-          setBlockHandle(next);
+          if (
+            !matched ||
+            b.depth > matched.depth ||
+            (b.depth === matched.depth && b.rect.height < matched.rect.height)
+          ) {
+            matched = b;
+          }
         }
+
+        if (!matched) return;
+
+        const nextTop = Math.round(
+          Math.max(6, matched.rect.top - containerRect.top + 2)
+        );
+        const nextLeft = Math.round(
+          Math.max(2, matched.rect.left - containerRect.left - 38)
+        );
+        const prev = lastBlockHandleRef.current;
+        if (
+          prev &&
+          prev.blockPos === matched.pos &&
+          Math.abs(prev.top - nextTop) < 2 &&
+          Math.abs(prev.left - nextLeft) < 2
+        ) {
+          return;
+        }
+        lastBlockHandleRef.current = {
+          blockPos: matched.pos,
+          top: nextTop,
+          left: nextLeft,
+        };
+        setBlockHandle({
+          top: nextTop,
+          left: nextLeft,
+          blockPos: matched.pos,
+          blockSize: matched.size,
+          nodeName: matched.nodeName,
+          parentName: matched.parentName,
+        });
       });
     },
-    [editor, blockMenuOpen]
+    [editor, blockMenuOpen, collectDraggableBlocks]
   );
 
   // Compute Find & Replace matches inside the current Tiptap document
@@ -1040,28 +1331,22 @@ export function NotionSectionEditor({
 
   // Dim source block visually while dragging
   useEffect(() => {
-    const container = editorContainerRef.current;
-    if (!container) return;
-    const prose = container.querySelector(".ProseMirror");
-    if (!prose) return;
-    const children = Array.from(prose.children) as HTMLElement[];
-    children.forEach((el, idx) => {
-      if (draggingBlockIdx === idx) {
-        el.style.opacity = "0.38";
-        el.style.transition = "opacity 120ms ease";
-      } else if (el.style.opacity) {
-        el.style.opacity = "";
-      }
-    });
-    return () => {
-      children.forEach((el) => {
-        if (el.style.opacity) el.style.opacity = "";
-      });
-    };
-  }, [draggingBlockIdx]);
+    const domEl = dragBlockRef.current?.domEl;
+    if (draggingBlockPos !== null && domEl) {
+      domEl.style.opacity = "0.38";
+      domEl.style.transition = "opacity 120ms ease";
+      return () => {
+        domEl.style.opacity = "";
+      };
+    }
+    return undefined;
+  }, [draggingBlockPos]);
 
   // Drag-and-drop handlers for block gutter handle (⋮⋮)
-  // Supports: 1) Reorder top/bottom, 2) Drop INTO Toggle / Callout, 3) Side-drop Left/Right to create 2–3 columns
+  // Supports:
+  // 1) Reorder top-level & nested blocks (including inside Toggle / Callout / Columns / Lists)
+  // 2) Drop INTO Toggle / Callout / Blockquote / List or MERGE back into same Paragraph block
+  // 3) Side-drop Left/Right to create 2–3 columns
   const handleEditorDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       if (!dragBlockRef.current || !editorRef.current) return;
@@ -1079,13 +1364,13 @@ export function NotionSectionEditor({
       if (!container) return;
       const prose = container.querySelector(".ProseMirror");
       if (!prose) return;
-      const children = Array.from(prose.children) as HTMLElement[];
-      if (children.length === 0) return;
 
-      const { doc } = editorRef.current.state;
-      const fromIdx = dragBlockRef.current.blockIndex;
-      if (fromIdx < 0 || fromIdx >= doc.childCount) return;
-      const fromNode = doc.child(fromIdx);
+      const ed = editorRef.current;
+      const { doc } = ed.state;
+      const { blockPos: fromPos, blockSize: fromSize } = dragBlockRef.current;
+      const fromEnd = fromPos + fromSize;
+      const fromNode = doc.nodeAt(fromPos);
+      if (!fromNode) return;
 
       const containerRect = container.getBoundingClientRect();
       const mouseX = e.clientX;
@@ -1093,104 +1378,208 @@ export function NotionSectionEditor({
 
       let nextTarget: DropTarget | null = null;
 
-      // 1. Check if hovering directly over a target block for Side-Column or Drop-Into-Container
-      for (let i = 0; i < children.length && i < doc.childCount; i += 1) {
-        if (i === fromIdx) continue;
-        const rect = children[i].getBoundingClientRect();
-        if (mouseY < rect.top - 4 || mouseY > rect.bottom + 4) continue;
-
-        const targetNode = doc.child(i);
-        const targetType = targetNode.type.name;
-
-        // Zone A: Left / Right edge → Create 2 columns (or add 3rd column)
-        const canSideColumn =
-          fromNode.type.name !== "columnGroup" &&
-          (targetType !== "columnGroup" || targetNode.childCount < 3);
-
-        if (canSideColumn) {
-          const sideZone = Math.min(88, Math.max(40, rect.width * 0.18));
-          const verticalOk =
-            rect.height < 24 ||
-            (mouseY >= rect.top + 8 && mouseY <= rect.bottom - 8);
-
-          if (verticalOk && mouseX <= rect.left + sideZone) {
-            nextTarget = {
-              mode: "left",
-              targetIndex: i,
-              rect: {
-                top: Math.round(rect.top - containerRect.top),
-                left: Math.round(rect.left - containerRect.left - 4),
-                height: Math.round(Math.max(26, rect.height)),
-              },
-              label:
-                targetType === "columnGroup" ? "+ Cột thứ 3" : "Tạo 2 cột",
-            };
-            break;
+      // 1. Zone A: Left / Right edge of top-level blocks → Create 2–3 columns
+      if (fromNode.type.name !== "columnGroup") {
+        let topPos = 0;
+        for (let i = 0; i < doc.childCount; i += 1) {
+          const topNode = doc.child(i);
+          const topEnd = topPos + topNode.nodeSize;
+          const dom = ed.view.nodeDOM(topPos);
+          if (dom instanceof HTMLElement && !(fromPos >= topPos && fromPos < topEnd)) {
+            const rect = dom.getBoundingClientRect();
+            const canSideCol =
+              topNode.type.name !== "columnGroup" || topNode.childCount < 3;
+            if (
+              canSideCol &&
+              mouseY >= rect.top + 6 &&
+              mouseY <= rect.bottom - 6
+            ) {
+              const sideZone = Math.min(82, Math.max(38, rect.width * 0.16));
+              if (mouseX <= rect.left + sideZone) {
+                nextTarget = {
+                  mode: "left",
+                  targetPos: topPos,
+                  rect: {
+                    top: Math.round(rect.top - containerRect.top),
+                    left: Math.round(rect.left - containerRect.left - 4),
+                    height: Math.round(Math.max(26, rect.height)),
+                  },
+                  label:
+                    topNode.type.name === "columnGroup"
+                      ? "+ Cột thứ 3"
+                      : "Tạo 2 cột",
+                };
+                break;
+              }
+              if (mouseX >= rect.right - sideZone) {
+                nextTarget = {
+                  mode: "right",
+                  targetPos: topPos,
+                  rect: {
+                    top: Math.round(rect.top - containerRect.top),
+                    left: Math.round(rect.right - containerRect.left + 2),
+                    height: Math.round(Math.max(26, rect.height)),
+                  },
+                  label:
+                    topNode.type.name === "columnGroup"
+                      ? "+ Cột thứ 3"
+                      : "Tạo 2 cột",
+                };
+                break;
+              }
+            }
           }
-          if (verticalOk && mouseX >= rect.right - sideZone) {
-            nextTarget = {
-              mode: "right",
-              targetIndex: i,
-              rect: {
-                top: Math.round(rect.top - containerRect.top),
-                left: Math.round(rect.right - containerRect.left + 2),
-                height: Math.round(Math.max(26, rect.height)),
-              },
-              label:
-                targetType === "columnGroup" ? "+ Cột thứ 3" : "Tạo 2 cột",
-            };
-            break;
-          }
+          topPos = topEnd;
         }
-
-        // Zone B: Middle band of Toggle or Callout → Drop INSIDE container
-        if (targetType === "toggleBlock" || targetType === "callout") {
-          const edgePad = Math.min(12, Math.max(6, rect.height * 0.16));
-          if (mouseY >= rect.top + edgePad && mouseY <= rect.bottom - edgePad) {
-            nextTarget = {
-              mode: "into",
-              targetIndex: i,
-              containerKind: targetType === "toggleBlock" ? "toggle" : "callout",
-              rect: {
-                top: Math.round(rect.top - containerRect.top),
-                left: Math.round(rect.left - containerRect.left),
-                width: Math.round(rect.width),
-                height: Math.round(rect.height),
-              },
-            };
-            break;
-          }
-        }
-
-        break;
       }
 
-      // 2. Fallback: Reorder before / after top-level blocks
-      if (!nextTarget) {
-        let insertIndex = children.length;
-        let lineY = children[children.length - 1].getBoundingClientRect().bottom;
+      // 2. Collect all draggable blocks (top-level & nested)
+      const blocks = collectDraggableBlocks().filter(
+        (b) => b.pos < fromPos || b.pos >= fromEnd
+      );
 
-        for (let i = 0; i < children.length; i += 1) {
-          const rect = children[i].getBoundingClientRect();
-          const mid = (rect.top + rect.bottom) / 2;
-          if (mouseY < mid) {
-            insertIndex = i;
-            lineY = rect.top - 2;
-            break;
+      // Zone B: Hovering middle band of a block → Drop INTO / Merge into same block
+      if (!nextTarget) {
+        let hovered: DraggableBlockInfo | null = null;
+        for (let i = 0; i < blocks.length; i += 1) {
+          const b = blocks[i];
+          if (mouseY < b.rect.top || mouseY > b.rect.bottom) continue;
+          if (
+            b.depth > 1 &&
+            (mouseX < b.rect.left - 12 || mouseX > b.rect.right + 12)
+          ) {
+            continue;
+          }
+          if (
+            !hovered ||
+            b.depth > hovered.depth ||
+            (b.depth === hovered.depth && b.rect.height < hovered.rect.height)
+          ) {
+            hovered = b;
           }
         }
 
-        nextTarget = {
-          mode: "reorder",
-          insertIndex,
-          lineTop: Math.round(lineY - containerRect.top),
-        };
+        if (hovered) {
+          const edgePad = Math.min(10, Math.max(5, hovered.rect.height * 0.24));
+          const inMiddle =
+            mouseY >= hovered.rect.top + edgePad &&
+            mouseY <= hovered.rect.bottom - edgePad;
+
+          if (inMiddle) {
+            let intoKind: IntoContainerKind | null = null;
+            let intoLabel = "";
+
+            if (hovered.nodeName === "toggleBlock") {
+              intoKind = "toggle";
+              intoLabel = "Thả vào trong Toggle";
+            } else if (hovered.nodeName === "callout") {
+              intoKind = "callout";
+              intoLabel = "Thả vào trong Callout";
+            } else if (hovered.nodeName === "blockquote") {
+              intoKind = "blockquote";
+              intoLabel = "Gộp vào cùng trích dẫn";
+            } else if (
+              (hovered.nodeName === "listItem" ||
+                hovered.nodeName === "taskItem") &&
+              (fromNode.type.name === "paragraph" ||
+                fromNode.type.name === "heading" ||
+                fromNode.type.name === "listItem" ||
+                fromNode.type.name === "taskItem")
+            ) {
+              intoKind = "list";
+              intoLabel = "Gộp vào cùng danh sách";
+            } else if (
+              hovered.nodeName === "paragraph" &&
+              (fromNode.type.name === "paragraph" ||
+                fromNode.type.name === "heading" ||
+                fromNode.type.name === "listItem" ||
+                fromNode.type.name === "taskItem")
+            ) {
+              intoKind = "merge-paragraph";
+              intoLabel = "Gộp vào cùng block";
+            }
+
+            if (intoKind) {
+              nextTarget = {
+                mode: "into",
+                targetPos: hovered.pos,
+                containerKind: intoKind,
+                label: intoLabel,
+                rect: {
+                  top: Math.round(hovered.rect.top - containerRect.top),
+                  left: Math.round(hovered.rect.left - containerRect.left),
+                  width: Math.round(hovered.rect.width),
+                  height: Math.round(hovered.rect.height),
+                },
+              };
+            }
+          }
+        }
+      }
+
+      // 3. Zone C: Fallback → Reorder before / after any block
+      if (!nextTarget && blocks.length > 0) {
+        // Filter blocks that horizontally align with mouseX if inside multi-column
+        const horizontalMatches = blocks.filter(
+          (b) => mouseX >= b.rect.left - 24 && mouseX <= b.rect.right + 24
+        );
+        const candidates =
+          horizontalMatches.length > 0
+            ? horizontalMatches
+            : blocks.filter((b) => b.depth <= 1);
+
+        let chosen: DraggableBlockInfo | null = null;
+        let isBefore = true;
+        let bestDist = Infinity;
+
+        for (let i = 0; i < candidates.length; i += 1) {
+          const b = candidates[i];
+          const mid = (b.rect.top + b.rect.bottom) / 2;
+          const dist = Math.abs(mouseY - mid);
+          if (
+            mouseY >= b.rect.top - 6 &&
+            mouseY <= b.rect.bottom + 6 &&
+            (!chosen ||
+              b.depth > chosen.depth ||
+              (b.depth === chosen.depth && dist < bestDist))
+          ) {
+            chosen = b;
+            isBefore = mouseY < mid;
+            bestDist = dist;
+          }
+        }
+
+        if (!chosen && candidates.length > 0) {
+          // Above first or below last
+          const first = candidates[0];
+          const last = candidates[candidates.length - 1];
+          if (mouseY < first.rect.top) {
+            chosen = first;
+            isBefore = true;
+          } else {
+            chosen = last;
+            isBefore = false;
+          }
+        }
+
+        if (chosen) {
+          nextTarget = {
+            mode: "reorder",
+            insertPos: isBefore ? chosen.pos : chosen.pos + chosen.size,
+            lineTop: Math.round(
+              (isBefore ? chosen.rect.top - 2 : chosen.rect.bottom - 1) -
+                containerRect.top
+            ),
+            lineLeft: Math.round(chosen.rect.left - containerRect.left),
+            lineWidth: Math.round(chosen.rect.width),
+          };
+        }
       }
 
       dropTargetRef.current = nextTarget;
       setDropTarget(nextTarget);
     },
-    []
+    [collectDraggableBlocks]
   );
 
   const handleEditorDrop = useCallback(
@@ -1198,14 +1587,14 @@ export function NotionSectionEditor({
       if (!dragBlockRef.current) return;
       e.preventDefault();
       e.stopPropagation();
-      const fromIdx = dragBlockRef.current.blockIndex;
+      const fromPos = dragBlockRef.current.blockPos;
       const target = dropTargetRef.current;
       dragBlockRef.current = null;
       dropTargetRef.current = null;
-      setDraggingBlockIdx(null);
+      setDraggingBlockPos(null);
       setDropTarget(null);
       if (target) {
-        executeDropAction(fromIdx, target);
+        executeDropAction(fromPos, target);
       }
     },
     [executeDropAction]
@@ -1366,6 +1755,23 @@ export function NotionSectionEditor({
     const node = doc.nodeAt(blockHandle.blockPos);
     if (!node) return;
     const insertPos = blockHandle.blockPos + node.nodeSize;
+    if (node.type.name === "listItem" || node.type.name === "taskItem") {
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(insertPos, {
+          type: node.type.name,
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "/" }],
+            },
+          ],
+        })
+        .setTextSelection(insertPos + 3)
+        .run();
+      return;
+    }
     editor
       .chain()
       .focus()
@@ -1388,16 +1794,35 @@ export function NotionSectionEditor({
 
   const handleDeleteBlock = () => {
     if (!blockHandle) return;
-    const node = editor.state.doc.nodeAt(blockHandle.blockPos);
+    const { doc, tr, schema } = editor.state;
+    const node = doc.nodeAt(blockHandle.blockPos);
     if (!node) return;
-    editor
-      .chain()
-      .focus()
-      .deleteRange({
-        from: blockHandle.blockPos,
-        to: blockHandle.blockPos + node.nodeSize,
-      })
-      .run();
+    const $pos = doc.resolve(blockHandle.blockPos);
+    const parent = $pos.parent;
+    const parentPos = $pos.depth > 0 ? $pos.before($pos.depth) : 0;
+
+    if (
+      (parent.type.name === "bulletList" ||
+        parent.type.name === "orderedList" ||
+        parent.type.name === "taskList") &&
+      parent.childCount === 1
+    ) {
+      tr.delete(parentPos, parentPos + parent.nodeSize);
+    } else if (
+      (parent.type.name === "toggleContent" ||
+        parent.type.name === "callout" ||
+        parent.type.name === "blockquote") &&
+      parent.childCount === 1
+    ) {
+      tr.replaceWith(
+        blockHandle.blockPos,
+        blockHandle.blockPos + node.nodeSize,
+        schema.nodes.paragraph.create()
+      );
+    } else {
+      tr.delete(blockHandle.blockPos, blockHandle.blockPos + node.nodeSize);
+    }
+    editor.view.dispatch(tr);
     setBlockMenuOpen(false);
     setBlockHandle(null);
   };
@@ -1405,25 +1830,27 @@ export function NotionSectionEditor({
   const handleMoveBlock = (dir: "up" | "down") => {
     if (!blockHandle) return;
     const { doc, tr } = editor.state;
-    const idx = blockHandle.blockIndex;
+    const $pos = doc.resolve(blockHandle.blockPos);
+    const parent = $pos.parent;
+    const idx = $pos.index($pos.depth);
     if (dir === "up" && idx <= 0) return;
-    if (dir === "down" && idx >= doc.childCount - 1) return;
+    if (dir === "down" && idx >= parent.childCount - 1) return;
 
-    const currentNode = doc.child(idx);
+    const currentNode = parent.child(idx);
     const currentPos = blockHandle.blockPos;
 
     if (dir === "up") {
-      const prevNode = doc.child(idx - 1);
+      const prevNode = parent.child(idx - 1);
       const prevPos = currentPos - prevNode.nodeSize;
       tr.delete(currentPos, currentPos + currentNode.nodeSize);
       tr.insert(prevPos, currentNode);
-      editor.view.dispatch(tr);
+      editor.view.dispatch(tr.scrollIntoView());
     } else {
-      const nextNode = doc.child(idx + 1);
+      const nextNode = parent.child(idx + 1);
       const nextPos = currentPos + currentNode.nodeSize;
       tr.delete(nextPos, nextPos + nextNode.nodeSize);
       tr.insert(currentPos, nextNode);
-      editor.view.dispatch(tr);
+      editor.view.dispatch(tr.scrollIntoView());
     }
     setBlockMenuOpen(false);
   };
@@ -2421,15 +2848,19 @@ export function NotionSectionEditor({
         {/* 1. Horizontal Reorder Indicator */}
         {dropTarget?.mode === "reorder" && (
           <div
-            style={{ top: dropTarget.lineTop }}
-            className="pointer-events-none absolute left-9 right-3 z-30 flex items-center"
+            style={{
+              top: dropTarget.lineTop,
+              left: dropTarget.lineLeft,
+              width: dropTarget.lineWidth,
+            }}
+            className="pointer-events-none absolute z-30 flex items-center"
           >
             <span className="-ml-1 h-2.5 w-2.5 rounded-full bg-surgical-500 shadow-sm ring-2 ring-white dark:ring-slate-950" />
             <div className="h-0.5 flex-1 rounded-full bg-surgical-500 shadow-sm" />
           </div>
         )}
 
-        {/* 2. Drop INTO Toggle / Callout Highlight Box */}
+        {/* 2. Drop INTO Toggle / Callout / List / Merge into same Paragraph */}
         {dropTarget?.mode === "into" && (
           <div
             style={{
@@ -2442,9 +2873,7 @@ export function NotionSectionEditor({
           >
             <span className="absolute -top-2.5 right-3 inline-flex items-center gap-1 rounded-full bg-surgical-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
               <CornerDownRight className="h-3 w-3" />
-              {dropTarget.containerKind === "toggle"
-                ? "Thả vào trong Toggle"
-                : "Thả vào trong Callout"}
+              {dropTarget.label}
             </span>
           </div>
         )}
@@ -2473,57 +2902,54 @@ export function NotionSectionEditor({
         )}
         {blockHandle && (
           <div
-            style={{ top: blockHandle.top }}
-            className="appflowy-block-handle absolute left-1 z-20 flex items-center gap-0.5"
+            style={{ top: blockHandle.top, left: blockHandle.left }}
+            className="appflowy-block-handle absolute z-20 flex items-center gap-0.5"
           >
             <Tooltip label="Chèn khối bên dưới" side="top">
               <button
                 type="button"
                 onClick={handleGutterPlus}
-                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-surgical-600 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                className="flex h-5 w-5 items-center justify-center rounded bg-white/80 text-slate-400 shadow-sm hover:bg-slate-100 hover:text-surgical-600 dark:bg-slate-900/80 dark:hover:bg-slate-800 dark:hover:text-sky-400"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </Tooltip>
             <div className="relative">
               <Tooltip
-                label="Kéo để sắp xếp · Thả vào Toggle · Kéo sang trái/phải tạo 2 cột"
+                label="Kéo để sắp xếp · Thả vào giữa khối khác để gộp · Kéo sang trái/phải tạo 2 cột"
                 side="top"
               >
                 <button
                   type="button"
                   draggable
                   onDragStart={(e) => {
+                    const domEl = editor.view.nodeDOM(blockHandle.blockPos);
                     dragBlockRef.current = {
-                      blockIndex: blockHandle.blockIndex,
                       blockPos: blockHandle.blockPos,
+                      blockSize: blockHandle.blockSize,
+                      domEl: domEl instanceof HTMLElement ? domEl : undefined,
                     };
-                    setDraggingBlockIdx(blockHandle.blockIndex);
+                    setDraggingBlockPos(blockHandle.blockPos);
                     setBlockMenuOpen(false);
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData(
                       "application/x-nutroi-block",
-                      String(blockHandle.blockIndex)
+                      String(blockHandle.blockPos)
                     );
-                    const prose =
-                      editorContainerRef.current?.querySelector(".ProseMirror");
-                    const blockEl = prose?.children[blockHandle.blockIndex] as
-                      | HTMLElement
-                      | undefined;
-                    if (blockEl && e.dataTransfer.setDragImage) {
-                      e.dataTransfer.setDragImage(blockEl, 12, 12);
+                    if (domEl instanceof HTMLElement && e.dataTransfer.setDragImage) {
+                      e.dataTransfer.setDragImage(domEl, 12, 12);
                     }
                   }}
                   onDragEnd={() => {
                     dragBlockRef.current = null;
                     dropTargetRef.current = null;
-                    setDraggingBlockIdx(null);
+                    setDraggingBlockPos(null);
                     setDropTarget(null);
                   }}
                   onClick={() => setBlockMenuOpen((v) => !v)}
                   className={cn(
-                    "flex h-5 w-4 cursor-grab items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-800 dark:hover:text-slate-200",
-                    draggingBlockIdx === blockHandle.blockIndex &&
+                    "flex h-5 w-4 cursor-grab items-center justify-center rounded bg-white/80 text-slate-400 shadow-sm hover:bg-slate-100 hover:text-slate-700 active:cursor-grabbing dark:bg-slate-900/80 dark:hover:bg-slate-800 dark:hover:text-slate-200",
+                    draggingBlockPos === blockHandle.blockPos &&
                       "bg-surgical-100 text-surgical-700 dark:bg-surgical-900/60"
                   )}
                 >
@@ -2532,21 +2958,42 @@ export function NotionSectionEditor({
               </Tooltip>
               {blockMenuOpen && (() => {
                 const { doc } = editor.state;
-                const idx = blockHandle.blockIndex;
-                const curNode = idx < doc.childCount ? doc.child(idx) : null;
-                const prevNode = idx > 0 ? doc.child(idx - 1) : null;
+                const $pos = doc.resolve(blockHandle.blockPos);
+                const parent = $pos.parent;
+                const idxInParent = $pos.index($pos.depth);
+                const curNode = doc.nodeAt(blockHandle.blockPos);
+                const prevNode =
+                  idxInParent > 0 ? parent.child(idxInParent - 1) : null;
                 const nextNode =
-                  idx + 1 < doc.childCount ? doc.child(idx + 1) : null;
+                  idxInParent + 1 < parent.childCount
+                    ? parent.child(idxInParent + 1)
+                    : null;
+
+                let prevPos = blockHandle.blockPos;
+                if (prevNode) prevPos = blockHandle.blockPos - prevNode.nodeSize;
+                const nextPos = curNode
+                  ? blockHandle.blockPos + curNode.nodeSize
+                  : blockHandle.blockPos;
+
                 const canNestIntoPrevToggle =
                   prevNode?.type.name === "toggleBlock";
+                const canMergeWithPrevParagraph =
+                  prevNode?.type.name === "paragraph" &&
+                  (curNode?.type.name === "paragraph" ||
+                    curNode?.type.name === "heading");
                 const canPairTwoCols =
+                  $pos.depth === 0 &&
                   curNode &&
                   nextNode &&
                   curNode.type.name !== "columnGroup" &&
                   nextNode.type.name !== "columnGroup";
 
+                // If block is nested inside Toggle / Callout / Column / List, allow 1-click lift out
+                const isNested = $pos.depth >= 1;
+                const topAncestorAfterPos = isNested ? $pos.after(1) : 0;
+
                 return (
-                  <div className="absolute left-0 top-full z-40 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="absolute left-0 top-full z-40 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Chuyển đổi khối
                     </p>
@@ -2571,17 +3018,21 @@ export function NotionSectionEditor({
                         </button>
                       ))}
                     </div>
-                    {(canNestIntoPrevToggle || canPairTwoCols) && (
+                    {(canNestIntoPrevToggle ||
+                      canMergeWithPrevParagraph ||
+                      canPairTwoCols ||
+                      isNested) && (
                       <>
                         <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                         {canNestIntoPrevToggle && (
                           <button
                             type="button"
                             onClick={() => {
-                              executeDropAction(idx, {
+                              executeDropAction(blockHandle.blockPos, {
                                 mode: "into",
-                                targetIndex: idx - 1,
+                                targetPos: prevPos,
                                 containerKind: "toggle",
+                                label: "Thả vào trong Toggle",
                                 rect: { top: 0, left: 0, width: 0, height: 0 },
                               });
                               setBlockMenuOpen(false);
@@ -2591,13 +3042,49 @@ export function NotionSectionEditor({
                             <CornerDownRight className="h-3.5 w-3.5" /> Đưa vào Toggle phía trên
                           </button>
                         )}
+                        {canMergeWithPrevParagraph && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              executeDropAction(blockHandle.blockPos, {
+                                mode: "into",
+                                targetPos: prevPos,
+                                containerKind: "merge-paragraph",
+                                label: "Gộp vào cùng block",
+                                rect: { top: 0, left: 0, width: 0, height: 0 },
+                              });
+                              setBlockMenuOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-surgical-950/50"
+                          >
+                            <CornerUpLeft className="h-3.5 w-3.5" /> Gộp vào block phía trên
+                          </button>
+                        )}
+                        {isNested && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              executeDropAction(blockHandle.blockPos, {
+                                mode: "reorder",
+                                insertPos: topAncestorAfterPos,
+                                lineTop: 0,
+                                lineLeft: 0,
+                                lineWidth: 0,
+                              });
+                              setBlockMenuOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            <CornerUpLeft className="h-3.5 w-3.5" /> Đưa ra ngoài khối chứa
+                          </button>
+                        )}
                         {canPairTwoCols && (
                           <button
                             type="button"
                             onClick={() => {
-                              executeDropAction(idx, {
+                              executeDropAction(blockHandle.blockPos, {
                                 mode: "left",
-                                targetIndex: idx + 1,
+                                targetPos: nextPos,
                                 rect: { top: 0, left: 0, height: 0 },
                                 label: "Tạo 2 cột",
                               });
