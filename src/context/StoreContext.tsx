@@ -2368,6 +2368,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         : null;
 
+      const linkedPapers = stateRef.current.examPapers.filter(
+        (p) =>
+          p.topicId === topicId &&
+          (!p.track || p.track === activeTrack)
+      );
+      const updatedPapers = linkedPapers.map((p) => ({
+        ...p,
+        reviewDate: cleanDate,
+      }));
+      const updatedPaperMap = new Map(updatedPapers.map((p) => [p.id, p]));
+
       setUserState((prev) => {
         const filteredEvents = prev.timelineEvents.filter(
           (ev) => ev.id !== evId && !(hasOwnedLegacy && ev.id === legacyId)
@@ -2377,6 +2388,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           timelineEvents: linkedEvent
             ? [...filteredEvents, linkedEvent]
             : filteredEvents,
+          examPapers:
+            updatedPaperMap.size > 0
+              ? prev.examPapers.map((p) => updatedPaperMap.get(p.id) || p)
+              : prev.examPapers,
         };
       });
 
@@ -2388,6 +2403,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           await upsertTimelineEventRow(client, linkedEvent, userId);
         } else {
           await deleteTimelineEventRow(client, evId);
+        }
+        for (const paper of updatedPapers) {
+          await upsertExamPaperRow(client, paper, userId);
         }
       });
     },

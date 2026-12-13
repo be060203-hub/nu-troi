@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowDown,
-  ArrowDownAZ,
   ArrowUp,
   BookOpenCheck,
   CalendarClock,
@@ -33,18 +32,19 @@ import {
   type QuizBankItem,
   type QuizQuestion,
 } from "@/types/quiz";
+import { StatusSelect } from "@/components/StatusBadge";
 import type { ExamPaper, ExamScope, Topic } from "@/types";
 import {
   cn,
   daysBetween,
+  formatDateVN,
   getTodayISO,
   normalizeVN,
-  PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
 } from "@/lib/utils";
 import {
   applyCustomOrder,
-  compareVietnameseTitle,
+  groupItemsByDeadline,
   loadCustomOrder,
   moveItemInOrder,
   saveCustomOrder,
@@ -73,7 +73,10 @@ function ExamsPageContent() {
     deleteExamPaper,
     getExamDeadline,
     setExamDeadline,
+    getStudyNoteDeadline,
+    setStudyNoteDeadline,
     getProgress,
+    updateTopicStatus,
   } = useStore();
 
   // Top-level 2 sections: "subject" (Đề thi theo môn) vs "topic" (Đề thi theo bài)
@@ -245,9 +248,6 @@ function ExamsPageContent() {
         );
       });
 
-    if (subjectSortMode === "alpha") {
-      return [...base].sort((a, b) => compareVietnameseTitle(a.title, b.title));
-    }
     if (subjectSortMode === "custom") {
       return applyCustomOrder(base, subjectCustomOrderIds);
     }
@@ -262,6 +262,15 @@ function ExamsPageContent() {
     subjectCustomOrderIds,
     attemptTick,
   ]);
+
+  const deadlineGroupedSubjectPapers = useMemo(
+    () =>
+      groupItemsByDeadline(
+        filteredSubjectPapers,
+        (p) => getExamDeadline(p.id) || p.reviewDate || null
+      ),
+    [filteredSubjectPapers, getExamDeadline]
+  );
 
   const subjectGroups = useMemo(() => {
     const groups: Array<{
@@ -369,16 +378,19 @@ function ExamsPageContent() {
     const flat = filteredTopicSections.flatMap(({ sec, topics }) =>
       topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
     );
-    if (topicSortMode === "alpha") {
-      return [...flat].sort((a, b) =>
-        compareVietnameseTitle(a.topic.title, b.topic.title)
-      );
-    }
     if (topicSortMode === "custom") {
       return applyCustomOrder(flat, topicCustomOrderIds);
     }
     return flat;
   }, [filteredTopicSections, topicSortMode, topicCustomOrderIds]);
+
+  const deadlineGroupedTopics = useMemo(
+    () =>
+      groupItemsByDeadline(flatSortedTopics, (item) =>
+        getStudyNoteDeadline(item.topic.id)
+      ),
+    [flatSortedTopics, getStudyNoteDeadline]
+  );
 
   const allTopicIdsInActiveSubject = useMemo(() => {
     const secIds = new Set(topicSubjectSections.map((s) => s.id));
@@ -709,7 +721,7 @@ function ExamsPageContent() {
     const isChecked = checkedTopicSet.has(topic.id);
     const isExpanded = Boolean(expandedTopics[topic.id]);
     const prog = getProgress(activeMember.id, topic.id);
-    const stMeta = PROGRESS_STATUS_META[prog.status];
+    const topicDeadline = getStudyNoteDeadline(topic.id);
     const isCustom = topicSortMode === "custom";
     const isDragOver =
       isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
@@ -825,15 +837,11 @@ function ExamsPageContent() {
               )}
             </button>
 
-            <span
-              className={cn(
-                "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                stMeta.bgClass,
-                stMeta.textClass
-              )}
-            >
-              {stMeta.shortLabel}
-            </span>
+            <StatusSelect
+              value={prog.status}
+              onChange={(next) => updateTopicStatus(topic.id, next)}
+              compact
+            />
 
             <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
               {topic.title}
@@ -863,6 +871,37 @@ function ExamsPageContent() {
           </div>
 
           <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+            <div
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
+                topicDeadline
+                  ? daysBetween(getTodayISO(), topicDeadline) < 0
+                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+              )}
+              title="Deadline bài học (tự động đồng bộ giữa Đề cương, Đề thi và Lịch)"
+            >
+              <CalendarClock className="h-3 w-3 shrink-0" />
+              <input
+                type="date"
+                value={topicDeadline || ""}
+                onChange={(e) =>
+                  setStudyNoteDeadline(topic.id, e.target.value || null)
+                }
+                className="w-[96px] bg-transparent text-[10px] font-semibold focus:outline-none"
+              />
+              {topicDeadline && (
+                <button
+                  type="button"
+                  onClick={() => setStudyNoteDeadline(topic.id, null)}
+                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  title="Xóa deadline"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </div>
             {hasQuestions && (
               <button
                 type="button"
@@ -1149,7 +1188,7 @@ function ExamsPageContent() {
                   {(
                     [
                       { id: "topic_group", label: "Theo chủ đề", icon: Layers },
-                      { id: "alpha", label: "A → Z", icon: ArrowDownAZ },
+                      { id: "deadline", label: "Theo deadline", icon: CalendarClock },
                       { id: "custom", label: "Tùy ý", icon: GripVertical },
                     ] as const
                   ).map((opt) => {
@@ -1184,7 +1223,73 @@ function ExamsPageContent() {
 
           {/* Subject Exam List */}
           <div className="space-y-3">
-            {subjectSortMode !== "topic_group" ? (
+            {subjectSortMode === "deadline" ? (
+              deadlineGroupedSubjectPapers.length === 0 ? (
+                <div className="glass-card p-8 text-center text-xs text-slate-400">
+                  Không có đề thi nào khớp với bộ lọc hiện tại.
+                </div>
+              ) : (
+                deadlineGroupedSubjectPapers.map((group) => {
+                  const diff = group.dateISO
+                    ? daysBetween(getTodayISO(), group.dateISO)
+                    : null;
+                  const isOverdue = diff !== null && diff < 0;
+                  const isToday = diff === 0;
+                  return (
+                    <div
+                      key={group.dateISO || "undated"}
+                      className="glass-card overflow-hidden"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/70 bg-slate-50/80 px-4 py-2 dark:border-slate-800 dark:bg-slate-900/70">
+                        <CalendarClock
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            !group.dateISO
+                              ? "text-slate-400"
+                              : isOverdue
+                              ? "text-rose-500"
+                              : "text-amber-500"
+                          )}
+                        />
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                          {group.dateISO
+                            ? `Deadline: ${formatDateVN(group.dateISO)}`
+                            : "Chưa đặt deadline"}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          ({group.items.length} đề)
+                        </span>
+                        {diff !== null && (
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                              isOverdue
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                : isToday
+                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                                : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                            )}
+                          >
+                            {isOverdue
+                              ? `Quá hạn ${Math.abs(diff)} ngày`
+                              : isToday
+                              ? "Hôm nay"
+                              : `Còn ${diff} ngày`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-2 p-3.5">
+                        {group.items.map((paper) =>
+                          renderPaperRow(paper, {
+                            showSubjectBadge: selectedSubjectFilter === "all",
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : subjectSortMode === "custom" ? (
               filteredSubjectPapers.length === 0 ? (
                 <div className="glass-card p-8 text-center text-xs text-slate-400">
                   Không có đề thi nào khớp với bộ lọc hiện tại.
@@ -1194,7 +1299,7 @@ function ExamsPageContent() {
                   {filteredSubjectPapers.map((paper, idx) =>
                     renderPaperRow(paper, {
                       showSubjectBadge: selectedSubjectFilter === "all",
-                      allowCustomDrag: subjectSortMode === "custom",
+                      allowCustomDrag: true,
                       customIndex: idx,
                       customTotal: filteredSubjectPapers.length,
                     })
@@ -1362,7 +1467,7 @@ function ExamsPageContent() {
                   {(
                     [
                       { id: "topic_group", label: "Theo chủ đề", icon: Layers },
-                      { id: "alpha", label: "A → Z", icon: ArrowDownAZ },
+                      { id: "deadline", label: "Theo deadline", icon: CalendarClock },
                       { id: "custom", label: "Tùy ý", icon: GripVertical },
                     ] as const
                   ).map((opt) => {
@@ -1430,7 +1535,98 @@ function ExamsPageContent() {
           {/* Topic-synced Exam List */}
           <section className="glass-card overflow-hidden">
             <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
-              {topicSortMode !== "topic_group" ? (
+              {topicSortMode === "deadline" ? (
+                deadlineGroupedTopics.length === 0 ? (
+                  <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Không có bài học nào khớp bộ lọc.
+                  </p>
+                ) : (
+                  deadlineGroupedTopics.map((group) => {
+                    const diff = group.dateISO
+                      ? daysBetween(getTodayISO(), group.dateISO)
+                      : null;
+                    const isOverdue = diff !== null && diff < 0;
+                    const isToday = diff === 0;
+                    const grpAvailableIds = group.items
+                      .filter((it) => getTopicStats(it.topic.id).totalQuestions > 0)
+                      .map((it) => it.topic.id);
+                    const allGrpChecked =
+                      grpAvailableIds.length > 0 &&
+                      grpAvailableIds.every((id) => checkedTopicSet.has(id));
+
+                    return (
+                      <div key={group.dateISO || "undated"}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-2 dark:bg-slate-900/70">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CalendarClock
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                !group.dateISO
+                                  ? "text-slate-400"
+                                  : isOverdue
+                                  ? "text-rose-500"
+                                  : "text-amber-500"
+                              )}
+                            />
+                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                              {group.dateISO
+                                ? `Deadline: ${formatDateVN(group.dateISO)}`
+                                : "Chưa đặt deadline"}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              ({group.items.length} bài)
+                            </span>
+                            {diff !== null && (
+                              <span
+                                className={cn(
+                                  "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                  isOverdue
+                                    ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                    : isToday
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                                    : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                                )}
+                              >
+                                {isOverdue
+                                  ? `Quá hạn ${Math.abs(diff)} ngày`
+                                  : isToday
+                                  ? "Hôm nay"
+                                  : `Còn ${diff} ngày`}
+                              </span>
+                            )}
+                          </div>
+                          {grpAvailableIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCheckedTopicIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (allGrpChecked) {
+                                    grpAvailableIds.forEach((id) => next.delete(id));
+                                  } else {
+                                    grpAvailableIds.forEach((id) => next.add(id));
+                                  }
+                                  return Array.from(next);
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            >
+                              {allGrpChecked ? "Bỏ chọn mốc này" : "Chọn cả mốc này"}
+                            </button>
+                          )}
+                        </div>
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {group.items.map((item) =>
+                            renderTopicExamRow(item.topic, {
+                              sectionBadge: item.sectionName,
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )
+              ) : topicSortMode === "custom" ? (
                 flatSortedTopics.length === 0 ? (
                   <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     Không có bài học nào khớp bộ lọc.

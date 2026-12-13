@@ -1,4 +1,38 @@
-export type ListSortMode = "topic_group" | "alpha" | "custom";
+export type ListSortMode = "topic_group" | "deadline" | "custom";
+
+export interface DeadlineGroup<T> {
+  dateISO: string | null;
+  items: T[];
+}
+
+export function groupItemsByDeadline<T>(
+  items: T[],
+  getDeadline: (item: T) => string | null
+): DeadlineGroup<T>[] {
+  const dated = new Map<string, T[]>();
+  const undated: T[] = [];
+
+  for (const item of items) {
+    const dl = getDeadline(item)?.trim() || null;
+    if (!dl) {
+      undated.push(item);
+    } else {
+      const bucket = dated.get(dl) || [];
+      bucket.push(item);
+      dated.set(dl, bucket);
+    }
+  }
+
+  const sortedDates = Array.from(dated.keys()).sort((a, b) => a.localeCompare(b));
+  const groups: DeadlineGroup<T>[] = sortedDates.map((dateISO) => ({
+    dateISO,
+    items: dated.get(dateISO) || [],
+  }));
+  if (undated.length > 0) {
+    groups.push({ dateISO: null, items: undated });
+  }
+  return groups;
+}
 
 const CUSTOM_ORDER_STORAGE_KEY = "nu-troi-custom-order-v1";
 

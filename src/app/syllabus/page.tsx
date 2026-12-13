@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowDown,
-  ArrowDownAZ,
   ArrowUp,
   BookOpen,
   CalendarClock,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -40,8 +40,10 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import { StatusSelect } from "@/components/StatusBadge";
 import type { Resource, ResourceTrack, Topic } from "@/types";
 import {
+  addDaysISO,
   cn,
   daysBetween,
+  formatDateVN,
   getTodayISO,
   normalizeVN,
   SUBJECT_COLOR_HEX,
@@ -55,7 +57,7 @@ import {
 } from "@/lib/txtTemplatesAndSkills";
 import {
   applyCustomOrder,
-  compareVietnameseTitle,
+  groupItemsByDeadline,
   loadCustomOrder,
   moveItemInOrder,
   saveCustomOrder,
@@ -202,16 +204,20 @@ function UnifiedDocumentsContent() {
     const flat = filteredSectionsWithTopics.flatMap(({ sec, topics }) =>
       topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
     );
-    if (sortMode === "alpha") {
-      return [...flat].sort((a, b) =>
-        compareVietnameseTitle(a.topic.title, b.topic.title)
-      );
-    }
     if (sortMode === "custom") {
       return applyCustomOrder(flat, customOrderIds);
     }
     return flat;
   }, [filteredSectionsWithTopics, sortMode, customOrderIds]);
+
+  const deadlineGroupedTopics = useMemo(() => {
+    const flat = filteredSectionsWithTopics.flatMap(({ sec, topics }) =>
+      topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
+    );
+    return groupItemsByDeadline(flat, (item) =>
+      getStudyNoteDeadline(item.topic.id)
+    );
+  }, [filteredSectionsWithTopics, getStudyNoteDeadline]);
 
   const allSubjectTopicIdsInOrder = useMemo(() => {
     const secIds = new Set(subjectSections.map((s) => s.id));
@@ -272,6 +278,44 @@ function UnifiedDocumentsContent() {
   const [secModalOpen, setSecModalOpen] = useState(false);
   const [editingSecId, setEditingSecId] = useState<string | null>(null);
   const [secNameInput, setSecNameInput] = useState("");
+
+  // 5. Batch Weekly Deadline Modal (assign deadline to multiple topics at once)
+  const [deadlineModalOpen, setDeadlineModalOpen] = useState(false);
+  const [deadlineBatchDate, setDeadlineBatchDate] = useState(() =>
+    addDaysISO(getTodayISO(), 7)
+  );
+  const [deadlineSelectedIds, setDeadlineSelectedIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [deadlineModalQuery, setDeadlineModalQuery] = useState("");
+
+  const openBatchDeadlineModal = (presetDate?: string) => {
+    const targetDate = presetDate || addDaysISO(getTodayISO(), 7);
+    setDeadlineBatchDate(targetDate);
+    setDeadlineModalQuery("");
+    // Pre-select topics that already belong to this exact presetDate
+    const preselected = new Set<string>();
+    if (presetDate) {
+      const secIds = new Set(subjectSections.map((s) => s.id));
+      for (const t of myTopics) {
+        if (secIds.has(t.sectionId) && getStudyNoteDeadline(t.id) === presetDate) {
+          preselected.add(t.id);
+        }
+      }
+    }
+    setDeadlineSelectedIds(preselected);
+    setDeadlineModalOpen(true);
+  };
+
+  const handleSaveBatchDeadline = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deadlineBatchDate || deadlineSelectedIds.size === 0) return;
+    deadlineSelectedIds.forEach((tid) => {
+      setStudyNoteDeadline(tid, deadlineBatchDate);
+    });
+    setDeadlineModalOpen(false);
+    setSortMode("deadline");
+  };
 
   const openAddTopic = (secId?: string) => {
     setEditingTopic(null);
@@ -818,7 +862,7 @@ function UnifiedDocumentsContent() {
                 {(
                   [
                     { id: "topic_group", label: "Theo chủ đề", icon: Layers },
-                    { id: "alpha", label: "A → Z", icon: ArrowDownAZ },
+                    { id: "deadline", label: "Theo deadline", icon: CalendarClock },
                     { id: "custom", label: "Tùy ý", icon: GripVertical },
                   ] as const
                 ).map((opt) => {
@@ -863,8 +907,99 @@ function UnifiedDocumentsContent() {
             </div>
           )}
 
+          {sortMode === "deadline" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 bg-amber-50/70 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
+              <span>
+                Chia bài soạn theo từng mốc deadline / tuần — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => openBatchDeadlineModal()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs hover:bg-amber-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm mốc deadline &amp; chọn bài
+              </button>
+            </div>
+          )}
+
           <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
-            {sortMode !== "topic_group" ? (
+            {sortMode === "deadline" ? (
+              deadlineGroupedTopics.length === 0 ? (
+                <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Không có bài học nào khớp bộ lọc.
+                </p>
+              ) : (
+                deadlineGroupedTopics.map((group) => {
+                  const diff = group.dateISO
+                    ? daysBetween(getTodayISO(), group.dateISO)
+                    : null;
+                  const isOverdue = diff !== null && diff < 0;
+                  const isToday = diff === 0;
+                  return (
+                    <div key={group.dateISO || "undated"}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-2 dark:bg-slate-900/70">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CalendarClock
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              !group.dateISO
+                                ? "text-slate-400"
+                                : isOverdue
+                                ? "text-rose-500"
+                                : "text-amber-500"
+                            )}
+                          />
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                            {group.dateISO
+                              ? `Deadline: ${formatDateVN(group.dateISO)}`
+                              : "Chưa đặt deadline"}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            ({group.items.length} bài)
+                          </span>
+                          {diff !== null && (
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                isOverdue
+                                  ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                  : isToday
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                                  : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                              )}
+                            >
+                              {isOverdue
+                                ? `Quá hạn ${Math.abs(diff)} ngày`
+                                : isToday
+                                ? "Hôm nay"
+                                : `Còn ${diff} ngày`}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openBatchDeadlineModal(group.dateISO || undefined)
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500"
+                        >
+                          <Plus className="h-3 w-3" />
+                          {group.dateISO ? "Thêm bài vào mốc này" : "Chia deadline"}
+                        </button>
+                      </div>
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {group.items.map((item) =>
+                          renderTopicRow(item.topic, {
+                            sectionBadge: item.sectionName,
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : sortMode === "custom" ? (
               flatSortedTopics.length === 0 ? (
                 <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   Không có bài học nào khớp bộ lọc.
@@ -1370,6 +1505,186 @@ function UnifiedDocumentsContent() {
                 >
                   Import ngay
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: Batch Weekly Deadline Modal */}
+      {deadlineModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+                <CalendarClock className="h-4 w-4 text-amber-500" />
+                Chia deadline theo tuần · {activeSubject?.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeadlineModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
+              Chọn ngày deadline và tick các bài cần hoàn thành — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
+            </p>
+            <form onSubmit={handleSaveBatchDeadline} className="flex min-h-0 flex-1 flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Ngày deadline:
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={deadlineBatchDate}
+                  onChange={(e) => setDeadlineBatchDate(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                {[
+                  { label: "+1 tuần", days: 7 },
+                  { label: "+2 tuần", days: 14 },
+                  { label: "+3 tuần", days: 21 },
+                ].map((preset) => (
+                  <button
+                    key={preset.days}
+                    type="button"
+                    onClick={() =>
+                      setDeadlineBatchDate(addDaysISO(getTodayISO(), preset.days))
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={deadlineModalQuery}
+                    onChange={(e) => setDeadlineModalQuery(e.target.value)}
+                    placeholder="Tìm nhanh bài học..."
+                    className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const secIds = new Set(subjectSections.map((s) => s.id));
+                      const next = new Set<string>();
+                      myTopics
+                        .filter(
+                          (t) =>
+                            secIds.has(t.sectionId) && !getStudyNoteDeadline(t.id)
+                        )
+                        .forEach((t) => next.add(t.id));
+                      setDeadlineSelectedIds(next);
+                    }}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Chọn bài chưa có deadline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeadlineSelectedIds(new Set())}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
+                {subjectSections.map((sec) => {
+                  const normModalQ = normalizeVN(deadlineModalQuery.trim());
+                  const secTopics = myTopics.filter(
+                    (t) =>
+                      t.sectionId === sec.id &&
+                      (!normModalQ ||
+                        normalizeVN(t.title).includes(normModalQ) ||
+                        normalizeVN(sec.name).includes(normModalQ))
+                  );
+                  if (secTopics.length === 0) return null;
+                  return (
+                    <div key={sec.id} className="space-y-1">
+                      <p className="px-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        {sec.name}
+                      </p>
+                      {secTopics.map((t) => {
+                        const checked = deadlineSelectedIds.has(t.id);
+                        const existingDl = getStudyNoteDeadline(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setDeadlineSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(t.id)) next.delete(t.id);
+                                else next.add(t.id);
+                                return next;
+                              });
+                            }}
+                            className={cn(
+                              "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition",
+                              checked
+                                ? "border-amber-500/60 bg-amber-50 text-amber-950 dark:border-amber-500/50 dark:bg-amber-950/40 dark:text-amber-100"
+                                : "border-slate-200/70 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800"
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                                  checked
+                                    ? "border-amber-500 bg-amber-500 text-white"
+                                    : "border-slate-300 dark:border-slate-600"
+                                )}
+                              >
+                                {checked && <Check className="h-3 w-3" />}
+                              </span>
+                              <span className="truncate font-medium">
+                                {t.title}
+                              </span>
+                            </span>
+                            {existingDl && (
+                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                {formatDateVN(existingDl)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Đã chọn: <strong>{deadlineSelectedIds.size}</strong> bài
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeadlineModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deadlineSelectedIds.size === 0 || !deadlineBatchDate}
+                    className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
+                  >
+                    Lưu deadline ({deadlineSelectedIds.size} bài)
+                  </button>
+                </div>
               </div>
             </form>
           </div>

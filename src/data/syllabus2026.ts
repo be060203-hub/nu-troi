@@ -21,7 +21,7 @@ export const SYLLABUS_SUBJECTS: Subject[] = [
     name: "Ngoại Tổng Quát",
     category: "chuyen_nganh",
     description:
-      "10 bài trọng tâm theo Đề cương Ngoại Khoa BSNT 2026 (trắc nghiệm, không ôn tập trung). Đề xoáy sâu xử trí lâm sàng theo từng bệnh viện.",
+      "Đề cương Ngoại Khoa BSNT 2026 kết hợp đầy đủ 27 bài Lý thuyết Điều trị Ngoại Y6 PNT (trắc nghiệm, không ôn tập trung).",
     sortOrder: 1,
   },
   {
@@ -67,8 +67,8 @@ export const SYLLABUS_SUBJECTS: Subject[] = [
 ];
 
 export const SYLLABUS_SECTIONS: Section[] = [
-  // Ngoại Tổng Quát (3 nhóm cho 10 bài chính thức)
-  { id: "sec_n_gmt", subjectId: "sub_ngoai", name: "Gan - Mật", sortOrder: 1 },
+  // Ngoại Tổng Quát (5 nhóm — Đề cương BSNT + Lịch giảng Lý thuyết Điều trị Ngoại Y6 PNT)
+  { id: "sec_n_gmt", subjectId: "sub_ngoai", name: "Gan - Mật - Tụy", sortOrder: 1 },
   {
     id: "sec_n_th",
     subjectId: "sub_ngoai",
@@ -80,6 +80,18 @@ export const SYLLABUS_SECTIONS: Section[] = [
     subjectId: "sub_ngoai",
     name: "Chấn Thương & Vết Thương",
     sortOrder: 3,
+  },
+  {
+    id: "sec_n_ln_tg",
+    subjectId: "sub_ngoai",
+    name: "Lồng Ngực & Tuyến Giáp",
+    sortOrder: 4,
+  },
+  {
+    id: "sec_n_dc",
+    subjectId: "sub_ngoai",
+    name: "Ngoại Đại Cương & Phẫu Thuật",
+    sortOrder: 5,
   },
 
   // Sản Phụ Khoa (4 phần chính thức trong SAN PK.pdf)
@@ -337,6 +349,143 @@ export const SYLLABUS_TOPICS: Topic[] = [
     sortOrder: 2,
     studyTip:
       "Học kỹ file Word thầy Minh (Bệnh học + Điều trị). Series câu TN cuối file thầy nhiều năm không đổi (đề 2024 vẫn dính 2 câu) — bắt buộc thuộc và hiểu.",
+  },
+  // Bổ sung từ Lịch giảng Lý thuyết Điều trị Ngoại Y6 (2026–2027) — BM Ngoại PNT
+  {
+    id: "top_ngoai_utgan",
+    sectionId: "sec_n_gmt",
+    title: "11. Ung thư gan nguyên phát",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Hồ Trung Dũng",
+    sortOrder: 4,
+  },
+  {
+    id: "top_ngoai_vtuy",
+    sectionId: "sec_n_gmt",
+    title: "12. Điều trị viêm tụy cấp và mạn",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Hồ Trung Dũng",
+    sortOrder: 5,
+  },
+  {
+    id: "top_ngoai_uttuy",
+    sectionId: "sec_n_gmt",
+    title: "13. Ung thư tụy - đường mật và quanh nhú Vater",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Hồ Trung Dũng",
+    sortOrder: 6,
+  },
+  {
+    id: "top_ngoai_thungddtt",
+    sectionId: "sec_n_th",
+    title: "14. Thủng dạ dày - tá tràng",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Phạm Thanh Việt",
+    sortOrder: 6,
+  },
+  {
+    id: "top_ngoai_tacruot",
+    sectionId: "sec_n_th",
+    title: "15. Tắc ruột",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Phạm Thanh Việt",
+    sortOrder: 7,
+  },
+  {
+    id: "top_ngoai_uttq",
+    sectionId: "sec_n_th",
+    title: "16. Bệnh học và điều trị ung thư thực quản",
+    priority: "medium",
+    lecturerTag: "TS BSCK2 Nguyễn Văn Việt Thành",
+    sortOrder: 8,
+  },
+  {
+    id: "top_ngoai_utdd",
+    sectionId: "sec_n_th",
+    title: "17. Ung thư dạ dày",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Phạm Thanh Việt",
+    sortOrder: 9,
+  },
+  {
+    id: "top_ngoai_apxero",
+    sectionId: "sec_n_th",
+    title: "18. Áp xe và rò hậu môn",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Vũ Ngọc Anh Tuấn",
+    sortOrder: 10,
+  },
+  {
+    id: "top_ngoai_tri",
+    sectionId: "sec_n_th",
+    title: "19. Trĩ",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Vũ Ngọc Anh Tuấn",
+    sortOrder: 11,
+  },
+  {
+    id: "top_ngoai_tvbd",
+    sectionId: "sec_n_th",
+    title: "20. Thoát vị bẹn - đùi",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Nguyễn Tuấn Ngọc",
+    sortOrder: 12,
+  },
+  {
+    id: "top_ngoai_vtmm",
+    sectionId: "sec_n_ct",
+    title: "21. Vết thương mạch máu ngoại biên",
+    priority: "medium",
+    lecturerTag: "TS BSCK2 Nguyễn Văn Việt Thành",
+    sortOrder: 3,
+  },
+  {
+    id: "top_ngoai_socct",
+    sectionId: "sec_n_ct",
+    title: "22. Sốc chấn thương",
+    priority: "medium",
+    lecturerTag: "ThS BS Trần Thiện Hòa",
+    sortOrder: 4,
+  },
+  {
+    id: "top_ngoai_buougiap",
+    sectionId: "sec_n_ln_tg",
+    title: "23. Điều trị ngoại khoa các bệnh bướu giáp",
+    priority: "medium",
+    lecturerTag: "TS BSCK2 Nguyễn Văn Việt Thành",
+    sortOrder: 1,
+  },
+  {
+    id: "top_ngoai_uphoi",
+    sectionId: "sec_n_ln_tg",
+    title: "24. Điều trị u phổi, màng phổi và trung thất",
+    priority: "medium",
+    lecturerTag: "TS BSCK2 Nguyễn Văn Việt Thành",
+    sortOrder: 2,
+  },
+  {
+    id: "top_ngoai_ntnk",
+    sectionId: "sec_n_dc",
+    title: "25. Nhiễm trùng ngoại khoa và kháng sinh trong phẫu thuật",
+    priority: "medium",
+    lecturerTag: "ThS BSCK2 Hồ Trung Dũng",
+    sortOrder: 1,
+  },
+  {
+    id: "top_ngoai_lienwt",
+    sectionId: "sec_n_dc",
+    title: "26. Sự liền vết thương",
+    priority: "medium",
+    lecturerTag: "TS BSCK2 Nguyễn Văn Việt Thành",
+    sortOrder: 2,
+  },
+  {
+    id: "top_ngoai_chuanbimo",
+    sectionId: "sec_n_dc",
+    title: "27. Chuẩn bị bệnh nhân trước mổ & Chăm sóc sau mổ",
+    priority: "medium",
+    lecturerTag: "ThS BS. Hồ Đặng Đăng Khoa",
+    sortOrder: 3,
   },
 
   // =========================================================================
