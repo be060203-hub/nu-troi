@@ -559,7 +559,7 @@ export function StudyNoteWorkspace({
       {/* Top Toolbar */}
       <div
         className={cn(
-          "glass-card relative overflow-visible rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900/95",
+          "glass-card relative overflow-visible rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95",
           templateMenuOpen ? "z-[35]" : "z-20"
         )}
       >
@@ -844,10 +844,10 @@ export function StudyNoteWorkspace({
           )}
         >
           {outlineOpen && !focusMode && (
-            <aside className="glass-card relative z-[5] xl:sticky xl:top-16 rounded-2xl border border-slate-200/90 bg-white/85 p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/85">
-              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  <ListTree className="h-3.5 w-3.5 text-surgical-600" />
+            <aside className="glass-card relative z-[5] xl:sticky xl:top-16 rounded-2xl border border-slate-200/90 bg-white/85 p-3 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-sky-300/15">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-sky-200">
+                  <ListTree className="h-3.5 w-3.5 text-surgical-600 dark:text-sky-400" />
                   Mục lục bài giảng
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
@@ -866,7 +866,7 @@ export function StudyNoteWorkspace({
                         )
                       }
                       className={cn(
-                        "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition hover:bg-surgical-50 hover:text-surgical-700 dark:hover:bg-surgical-950/40 dark:hover:text-sky-300",
+                        "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition hover:bg-surgical-50 hover:text-surgical-700 dark:hover:bg-sky-500/20 dark:hover:text-sky-200",
                         item.hasContent
                           ? "text-slate-800 dark:text-slate-100"
                           : "text-slate-400 dark:text-slate-500"
@@ -875,7 +875,7 @@ export function StudyNoteWorkspace({
                       <span className="truncate">{item.title}</span>
                     </button>
                     {item.headings.length > 0 && (
-                      <div className="ml-2.5 space-y-0.5 border-l border-slate-200 pl-2 dark:border-slate-800">
+                      <div className="ml-2.5 space-y-0.5 border-l border-slate-200 pl-2 dark:border-sky-300/20">
                         {item.headings.map((h) => (
                           <button
                             key={h.id}
@@ -884,7 +884,7 @@ export function StudyNoteWorkspace({
                               scrollToOutlineTarget(item.sectionId, h.id)
                             }
                             className={cn(
-                              "block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-surgical-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-300",
+                              "block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-surgical-700 dark:text-slate-300/85 dark:hover:bg-sky-500/15 dark:hover:text-sky-200",
                               h.level === 3 && "pl-3 text-[10.5px]"
                             )}
                           >
@@ -926,14 +926,14 @@ export function StudyNoteWorkspace({
                 key={sec.id}
                 id={`sec-${sec.id}`}
                 className={cn(
-                  "glass-card relative scroll-mt-20 overflow-visible rounded-2xl border border-slate-200/90 bg-white/90 shadow-sm dark:border-slate-800 dark:bg-slate-900/90",
+                  "glass-card relative scroll-mt-20 overflow-visible rounded-2xl border border-slate-200/90 bg-white/90 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/92",
                   isEditing
                     ? "z-[25]"
                     : "z-0 hover:z-10 focus-within:z-10"
                 )}
               >
                 {/* Toggle Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl bg-slate-50/70 px-3.5 py-2.5 dark:bg-slate-900/70">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl bg-slate-50/70 px-3.5 py-2.5 dark:bg-[#1b3052]/80">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <Tooltip label={isExpanded ? "Thu gọn mục" : "Mở rộng mục"}>
                       <button

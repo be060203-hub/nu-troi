@@ -3,8 +3,6 @@
 import React, { useState } from "react";
 import {
   Check,
-  CloudUpload,
-  Database,
   Download,
   KeyRound,
   Loader2,
@@ -35,7 +33,6 @@ export default function SettingsPage() {
     removeMember,
     createMemberAccount,
     changePassword,
-    syncSeedToCloud,
     exportJsonBackup,
     importJsonBackup,
     resetDemoData,
@@ -52,17 +49,11 @@ export default function SettingsPage() {
   const [savedFlag, setSavedFlag] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
-  // Supabase account & cloud seed state
+  // Password change state
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwLoading, setPwLoading] = useState(false);
   const [pwMessage, setPwMessage] = useState<{
-    type: "ok" | "err";
-    text: string;
-  } | null>(null);
-
-  const [cloudLoading, setCloudLoading] = useState(false);
-  const [cloudMsg, setCloudMsg] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
@@ -145,21 +136,6 @@ export default function SettingsPage() {
       setPwMessage({
         type: "ok",
         text: "Đã đổi mật khẩu thành công!",
-      });
-    }
-  };
-
-  const handleSyncSeedToCloud = async () => {
-    setCloudLoading(true);
-    setCloudMsg(null);
-    const res = await syncSeedToCloud();
-    setCloudLoading(false);
-    if (res.error) {
-      setCloudMsg({ type: "err", text: res.error });
-    } else {
-      setCloudMsg({
-        type: "ok",
-        text: "Đã nạp & đồng bộ đề cương 2 khối + Sách Drive lên Supabase!",
       });
     }
   };
@@ -261,6 +237,11 @@ export default function SettingsPage() {
     reader.readAsText(file);
   };
 
+  const inputCls =
+    "rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100";
+  const compactInputCls =
+    "rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-900 outline-none focus:border-sky-500 dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100";
+
   const renderMemberCard = (m: MemberProfile) => {
     const isSelf = m.id === activeMember.id;
     const isLastSuperAdmin =
@@ -278,7 +259,7 @@ export default function SettingsPage() {
     return (
       <div
         key={m.id}
-        className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white/75 p-3.5 dark:border-slate-800 dark:bg-slate-900/60"
+        className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white/75 p-3.5 dark:border-sky-300/20 dark:bg-[#162846]/80"
       >
         <div className="flex items-center gap-2">
           <input
@@ -294,7 +275,7 @@ export default function SettingsPage() {
             onChange={(e) =>
               updateMemberProfile({ ...m, fullName: e.target.value })
             }
-            className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold dark:border-slate-700 dark:bg-slate-800"
+            className={cn("flex-1 font-semibold", compactInputCls)}
             placeholder="Họ và tên"
           />
           <input
@@ -302,7 +283,7 @@ export default function SettingsPage() {
             onChange={(e) =>
               updateMemberProfile({ ...m, shortName: e.target.value })
             }
-            className="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+            className={cn("w-24", compactInputCls)}
             placeholder="Tên ngắn"
           />
         </div>
@@ -316,7 +297,7 @@ export default function SettingsPage() {
                 targetSpecialty: e.target.value,
               })
             }
-            className="min-w-[140px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+            className={cn("min-w-[140px] flex-1", compactInputCls)}
             placeholder="Chuyên khoa mục tiêu"
           />
 
@@ -330,7 +311,7 @@ export default function SettingsPage() {
                   track: e.target.value as StudyTrack,
                 })
               }
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 font-medium dark:border-slate-700 dark:bg-slate-800"
+              className={cn("font-medium", compactInputCls)}
             >
               <option value="ngoai">Khối Ngoại</option>
               <option value="noi">Khối Nội</option>
@@ -352,7 +333,7 @@ export default function SettingsPage() {
                   role: e.target.value as MemberRole,
                 })
               }
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 font-medium disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
+              className={cn("font-medium disabled:opacity-60", compactInputCls)}
             >
               {isSuperAdmin && (
                 <option value="super_admin">Super Admin</option>
@@ -367,7 +348,7 @@ export default function SettingsPage() {
               type="button"
               onClick={() => handleRemoveMember(m.id, m.fullName)}
               title="Xóa thành viên"
-              className="rounded-lg border border-slate-200 p-1.5 text-rose-500 transition hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/40"
+              className="rounded-lg border border-slate-200 p-1.5 text-rose-500 transition hover:bg-rose-50 dark:border-sky-300/20 dark:hover:bg-rose-950/50"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -379,15 +360,15 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-4xl space-y-5">
+      {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
-            <SettingsIcon className="h-5 w-5 text-surgical-600" />
-            Cài đặt Nhóm &amp; Kết nối Supabase
+            <SettingsIcon className="h-5 w-5 text-surgical-600 dark:text-sky-400" />
+            Cài đặt &amp; Quản lý nhóm
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Quản lý kỳ thi, thông tin cá nhân, phân quyền theo khối &amp; đồng
-            bộ Cloud.
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Cấu hình ngày thi, chu kỳ ôn tập, thành viên nhóm và mật khẩu tài khoản.
           </p>
         </div>
 
@@ -395,10 +376,10 @@ export default function SettingsPage() {
           className={cn(
             "inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold",
             isSuperAdmin
-              ? "border-surgical-300 bg-surgical-50 text-surgical-800 dark:border-surgical-800 dark:bg-surgical-900/50 dark:text-surgical-200"
+              ? "border-surgical-300 bg-surgical-50 text-surgical-800 dark:border-sky-400/35 dark:bg-sky-500/15 dark:text-sky-200"
               : isTrackAdmin
-              ? "border-crimson-500/30 bg-crimson-600/10 text-crimson-700 dark:text-crimson-400"
-              : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              ? "border-crimson-500/30 bg-crimson-600/10 text-crimson-700 dark:text-rose-300"
+              : "border-slate-200 bg-white text-slate-700 dark:border-sky-300/20 dark:bg-[#162846] dark:text-slate-200"
           )}
         >
           <ShieldCheck className="h-3.5 w-3.5" />
@@ -406,178 +387,87 @@ export default function SettingsPage() {
         </span>
       </div>
 
-      {/* Supabase Account & Cloud Sync (when signed in) */}
-      {isSupabaseReady && authUser && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <form
-            onSubmit={handleChangePassword}
-            className="glass-card space-y-3 p-5 text-xs"
-          >
-            <h3 className="flex items-center gap-2 text-sm font-bold">
-              <KeyRound className="h-4 w-4 text-surgical-600" />
-              Đổi mật khẩu cá nhân
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Tài khoản đang đăng nhập:{" "}
-              <strong className="text-slate-800 dark:text-slate-200">
-                {authUser.email}
-              </strong>
-            </p>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Mật khẩu mới (>= 6 ký tự)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Nhập lại mật khẩu mới"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-            />
-            {pwMessage && (
-              <p
-                className={
-                  pwMessage.type === "ok"
-                    ? "font-medium text-emerald-600 dark:text-emerald-400"
-                    : "font-medium text-rose-600 dark:text-rose-400"
-                }
-              >
-                {pwMessage.text}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={pwLoading}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800 disabled:opacity-60"
-            >
-              {pwLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Cập nhật mật khẩu
-            </button>
-          </form>
-
-          <div className="glass-card flex flex-col justify-between space-y-3 p-5 text-xs">
-            <div className="space-y-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold">
-                <CloudUpload className="h-4 w-4 text-surgical-600" />
-                Đồng bộ dữ liệu gốc lên Supabase
-              </h3>
-              <p className="leading-relaxed text-slate-500 dark:text-slate-400">
-                Nạp hoặc cập nhật bộ đề cương Khối Ngoại &amp; Khối Nội, bài
-                soạn mẫu và 51 link sách Google Drive lên PostgreSQL.
-              </p>
-              {cloudMsg && (
-                <p
-                  className={
-                    cloudMsg.type === "ok"
-                      ? "font-medium text-emerald-600 dark:text-emerald-400"
-                      : "font-medium text-rose-600 dark:text-rose-400"
-                  }
-                >
-                  {cloudMsg.text}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={cloudLoading}
-              onClick={handleSyncSeedToCloud}
-              className="inline-flex w-fit items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              {cloudLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <CloudUpload className="h-3.5 w-3.5" />
-              )}
-              Nạp/Đồng bộ dữ liệu lên Cloud
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* General Workspace Settings */}
+      {/* 1. Study & Exam Settings */}
       <form
         onSubmit={handleSaveSettings}
         className="glass-card space-y-4 p-5 text-xs"
       >
-        <h3 className="text-sm font-bold">
-          Thông số kỳ thi &amp; Spaced Repetition
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Thông số kỳ thi &amp; Chu kỳ ôn tập
         </h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
+            <label className="font-semibold text-slate-700 dark:text-slate-200">
               Tên nhóm
             </label>
             <input
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+              className={cn("mt-1 w-full", inputCls)}
             />
           </div>
           {(isSuperAdmin || activeTrack === "ngoai") && (
             <div>
-              <label className="font-semibold text-slate-700 dark:text-slate-300">
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
                 Ngày thi Khối Ngoại
               </label>
               <input
                 type="date"
                 value={examDate}
                 onChange={(e) => setExamDate(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                className={cn("mt-1 w-full", inputCls)}
               />
             </div>
           )}
           {(isSuperAdmin || activeTrack === "noi") && (
             <div>
-              <label className="font-semibold text-slate-700 dark:text-slate-300">
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
                 Ngày thi Khối Nội
               </label>
               <input
                 type="date"
                 value={examDateNoi}
                 onChange={(e) => setExamDateNoi(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+                className={cn("mt-1 w-full", inputCls)}
               />
             </div>
           )}
           <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
+            <label className="font-semibold text-slate-700 dark:text-slate-200">
               Chu kỳ nhắc ôn lại (ngày)
             </label>
             <input
               value={intervalsStr}
               onChange={(e) => setIntervalsStr(e.target.value)}
               placeholder="3, 7, 14, 30"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-800"
+              className={cn("mt-1 w-full font-mono", inputCls)}
             />
           </div>
         </div>
         <button
           type="submit"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-4 py-2 font-semibold text-white hover:bg-surgical-700"
         >
           {savedFlag && <Check className="h-3.5 w-3.5" />}
           {savedFlag ? "Đã lưu cài đặt" : "Lưu cài đặt"}
         </button>
       </form>
 
-      {/* Member Profiles / Admin Management */}
+      {/* 2. Member Profiles / Admin Management */}
       <div className="glass-card space-y-4 p-5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-bold">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
             {canManageTrackMembers && (
-              <ShieldCheck className="h-4 w-4 text-surgical-600" />
+              <ShieldCheck className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
             )}
             {isSuperAdmin
-              ? "Quản trị toàn bộ thành viên (Khối Ngoại & Khối Nội)"
+              ? "Quản trị thành viên (Khối Ngoại & Khối Nội)"
               : isTrackAdmin
               ? `Quản trị thành viên ${TRACK_META[activeMember.track].shortLabel}`
               : "Hồ sơ cá nhân của bạn"}
           </h3>
           {canManageTrackMembers && (
-            <span className="rounded-full bg-surgical-50 px-2.5 py-0.5 text-[11px] font-semibold text-surgical-700 dark:bg-surgical-900/50 dark:text-surgical-300">
+            <span className="rounded-full bg-surgical-50 px-2.5 py-0.5 text-[11px] font-semibold text-surgical-700 dark:bg-sky-500/15 dark:text-sky-200">
               {isSuperAdmin
                 ? `${state.members.length} thành viên (2 khối)`
                 : `${trackMembers.length} thành viên trong khối`}
@@ -588,7 +478,7 @@ export default function SettingsPage() {
         {isSuperAdmin ? (
           <div className="space-y-4">
             <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-surgical-700 dark:text-surgical-300">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-surgical-700 dark:text-sky-300">
                 Khối Ngoại ({ngoaiMembers.length})
               </h4>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -597,7 +487,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-crimson-600 dark:text-crimson-400">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-crimson-600 dark:text-rose-300">
                 Khối Nội ({noiMembers.length})
               </h4>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -619,16 +509,16 @@ export default function SettingsPage() {
         {canManageTrackMembers && (
           <form
             onSubmit={handleCreateMember}
-            className="mt-4 space-y-3 rounded-xl border border-surgical-200 bg-surgical-50/40 p-4 dark:border-surgical-800 dark:bg-surgical-950/20"
+            className="mt-4 space-y-3 rounded-xl border border-surgical-200 bg-surgical-50/50 p-4 dark:border-sky-400/25 dark:bg-[#12223c]"
           >
-            <h4 className="flex items-center gap-1.5 text-xs font-bold text-surgical-800 dark:text-surgical-200">
-              <UserPlus className="h-4 w-4" />
-              + Tạo tài khoản cho thành viên mới
+            <h4 className="flex items-center gap-1.5 text-xs font-bold text-surgical-800 dark:text-sky-200">
+              <UserPlus className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+              Tạo tài khoản cho thành viên mới
             </h4>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Họ tên *
                 </label>
                 <input
@@ -636,11 +526,11 @@ export default function SettingsPage() {
                   value={newMemFullName}
                   onChange={(e) => setNewMemFullName(e.target.value)}
                   placeholder="Nguyễn Văn A"
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  className={cn("mt-1 w-full bg-white", compactInputCls)}
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Tên ngắn *
                 </label>
                 <input
@@ -648,11 +538,11 @@ export default function SettingsPage() {
                   value={newMemShortName}
                   onChange={(e) => setNewMemShortName(e.target.value)}
                   placeholder="Văn A"
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  className={cn("mt-1 w-full bg-white", compactInputCls)}
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Email {isSupabaseReady ? "*" : "(tuỳ chọn)"}
                 </label>
                 <input
@@ -661,11 +551,11 @@ export default function SettingsPage() {
                   value={newMemEmail}
                   onChange={(e) => setNewMemEmail(e.target.value)}
                   placeholder="banmoi@example.com"
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  className={cn("mt-1 w-full bg-white", compactInputCls)}
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Mật khẩu {isSupabaseReady ? "(>= 6 ký tự) *" : "(tuỳ chọn)"}
                 </label>
                 <input
@@ -675,12 +565,12 @@ export default function SettingsPage() {
                   value={newMemPassword}
                   onChange={(e) => setNewMemPassword(e.target.value)}
                   placeholder="••••••"
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  className={cn("mt-1 w-full bg-white", compactInputCls)}
                 />
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Khối thi
                 </label>
                 {isSuperAdmin ? (
@@ -689,7 +579,7 @@ export default function SettingsPage() {
                     onChange={(e) =>
                       setNewMemTrack(e.target.value as StudyTrack)
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                    className={cn("mt-1 w-full bg-white", compactInputCls)}
                   >
                     <option value="ngoai">Khối Ngoại</option>
                     <option value="noi">Khối Nội</option>
@@ -698,13 +588,13 @@ export default function SettingsPage() {
                   <input
                     disabled
                     value={TRACK_META[activeMember.track].shortLabel}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-slate-600 dark:border-sky-300/20 dark:bg-[#0e1b30] dark:text-slate-300"
                   />
                 )}
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Quyền hạn
                 </label>
                 <select
@@ -712,7 +602,7 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setNewMemRole(e.target.value as MemberRole)
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  className={cn("mt-1 w-full bg-white", compactInputCls)}
                 >
                   <option value="member">Thành viên</option>
                   <option value="track_admin">Trưởng khối (Admin)</option>
@@ -723,7 +613,7 @@ export default function SettingsPage() {
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                <label className="font-semibold text-slate-700 dark:text-slate-200">
                   Màu đại diện
                 </label>
                 <div className="mt-1 flex items-center gap-2">
@@ -731,9 +621,9 @@ export default function SettingsPage() {
                     type="color"
                     value={newMemColor}
                     onChange={(e) => setNewMemColor(e.target.value)}
-                    className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800"
+                    className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5 dark:border-sky-300/25 dark:bg-[#101e34]"
                   />
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-300">
                     {newMemColor}
                   </span>
                 </div>
@@ -755,7 +645,7 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={creatingMember}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-4 py-2 font-semibold text-white hover:bg-surgical-700 disabled:opacity-60"
             >
               {creatingMember ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -768,81 +658,114 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* Backup & Reset */}
-      <div className="glass-card space-y-3 p-5 text-xs">
-        <h3 className="text-sm font-bold">Sao lưu &amp; Khôi phục dữ liệu</h3>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={handleDownloadBackup}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+      {/* 3. Account Security & Local Backup (Compact 2-col row) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {isSupabaseReady && authUser && (
+          <form
+            onSubmit={handleChangePassword}
+            className="glass-card space-y-3 p-5 text-xs"
           >
-            <Download className="h-3.5 w-3.5" />
-            Xuất file Backup (.json)
-          </button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
-            <Upload className="h-3.5 w-3.5" />
-            Nhập từ file Backup
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <KeyRound className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+              Đổi mật khẩu cá nhân
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Tài khoản:{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {authUser.email}
+              </strong>
+            </p>
             <input
-              type="file"
-              accept="application/json"
-              onChange={handleUploadBackup}
-              className="hidden"
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Mật khẩu mới (>= 6 ký tự)"
+              className={cn("w-full", inputCls)}
             />
-          </label>
-          {!isSupabaseReady && (
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Khôi phục toàn bộ về dữ liệu mẫu ban đầu của Nụ Trối?"
-                  )
-                ) {
-                  resetDemoData();
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Nhập lại mật khẩu mới"
+              className={cn("w-full", inputCls)}
+            />
+            {pwMessage && (
+              <p
+                className={
+                  pwMessage.type === "ok"
+                    ? "font-medium text-emerald-600 dark:text-emerald-400"
+                    : "font-medium text-rose-600 dark:text-rose-400"
                 }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3.5 py-2 font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
+              >
+                {pwMessage.text}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={pwLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-4 py-2 font-semibold text-white hover:bg-surgical-700 disabled:opacity-60"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset dữ liệu mẫu
+              {pwLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Cập nhật mật khẩu
             </button>
-          )}
-        </div>
-        {importStatus && (
-          <p className="font-medium text-surgical-700 dark:text-surgical-300">
-            {importStatus}
-          </p>
+          </form>
         )}
-      </div>
 
-      {/* 3-Step Supabase + Vercel Guide */}
-      <div className="glass-card space-y-2.5 p-5 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-bold">
-            <Database className="h-4 w-4 text-surgical-600" />
-            Kết nối Supabase + Vercel (Khối Ngoại &amp; Khối Nội)
-          </h3>
-          <span className="font-mono text-[11px] text-slate-500">
-            {isSupabaseReady ? "Đã cấu hình ENV" : "Đang chạy Local Demo"}
-          </span>
+        <div className="glass-card flex flex-col justify-between space-y-3 p-5 text-xs">
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Sao lưu dự phòng (.json)
+            </h3>
+            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              Dữ liệu đã tự động đồng bộ Cloud. Bạn có thể xuất thêm file JSON lưu máy khi cần.
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleDownloadBackup}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-200 dark:hover:bg-[#1b3052]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Xuất Backup (.json)
+              </button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-200 dark:hover:bg-[#1b3052]">
+                <Upload className="h-3.5 w-3.5" />
+                Khôi phục từ file
+                <input
+                  type="file"
+                  accept="application/json"
+                  onChange={handleUploadBackup}
+                  className="hidden"
+                />
+              </label>
+              {!isSupabaseReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Khôi phục toàn bộ về dữ liệu mẫu ban đầu của Nụ Trối?"
+                      )
+                    ) {
+                      resetDemoData();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3.5 py-2 font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset dữ liệu mẫu
+                </button>
+              )}
+            </div>
+            {importStatus && (
+              <p className="font-medium text-surgical-700 dark:text-sky-300">
+                {importStatus}
+              </p>
+            )}
+          </div>
         </div>
-        <ol className="list-decimal space-y-1.5 pl-5 leading-relaxed text-slate-600 dark:text-slate-300">
-          <li>
-            Tạo project tại <strong>supabase.com</strong> → mở{" "}
-            <strong>SQL Editor</strong> và chạy file{" "}
-            <code>supabase/schema.sql</code>.
-          </li>
-          <li>
-            Tạo tài khoản <code>super_admin</code> / <code>track_admin</code>,
-            sau đó tạo thành viên theo từng khối ngay trong mục Quản trị ở trên.
-          </li>
-          <li>
-            Thêm <code>NEXT_PUBLIC_SUPABASE_URL</code> và{" "}
-            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> vào{" "}
-            <code>.env.local</code> hoặc Vercel Environment Variables.
-          </li>
-        </ol>
       </div>
     </div>
   );

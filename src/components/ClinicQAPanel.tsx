@@ -315,7 +315,7 @@ export function ClinicQAPanel({
                     <button
                       type="button"
                       onClick={() => deleteClinicQuestion(q.id)}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                       title="Xóa câu hỏi"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

@@ -164,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AuthGate>
       <div className="flex min-h-screen flex-col">
         {/* Sleek Single-Row Sticky Header */}
-        <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md dark:border-slate-800/90 dark:bg-slate-950/95">
+        <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95">
           <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4">
             {/* Brand */}
             <div className="flex items-center gap-2.5">
@@ -293,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                  <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-2xl dark:border-sky-300/20 dark:bg-[#14243e] dark:text-slate-100">
                     {/* Sync status header */}
                     <div className="border-b border-slate-100 px-3.5 py-2 dark:border-slate-800">
                       <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
@@ -424,7 +424,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* Mobile Bottom Nav — 4 primary tabs */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95 lg:hidden">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active = isNavActive(item.href, pathname);

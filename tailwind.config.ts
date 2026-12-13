@@ -27,6 +27,7 @@ const config: Config = {
           700: "#17368A",
           800: "#102A6E",
           900: "#0B1E52",
+          950: "#0A1A3A",
         },
         crimson: {
           500: "#FF4D5E",

@@ -470,7 +470,7 @@ export function ExamQuizImportModal({
                       <button
                         type="button"
                         onClick={() => removeManualQuestion(q.id)}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
                       >
                         <Trash2 className="h-3 w-3" />
                         Xóa câu

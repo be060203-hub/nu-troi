@@ -449,7 +449,7 @@ export default function GuidePage() {
                           href={link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="group flex flex-col justify-between rounded-xl border border-slate-200 p-3 text-xs transition hover:border-surgical-400 hover:bg-surgical-50/40 dark:border-slate-800 dark:hover:border-surgical-700"
+                          className="group flex flex-col justify-between rounded-xl border border-slate-200 p-3 text-xs transition hover:border-surgical-400 hover:bg-surgical-50/40 dark:border-sky-300/20 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/10"
                         >
                           <div>
                             <p className="font-bold text-surgical-700 group-hover:underline dark:text-surgical-300 flex items-center justify-between gap-1">

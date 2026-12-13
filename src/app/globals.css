@@ -29,11 +29,12 @@
 }
 
 .dark .imchpmu-mesh {
-  background-color: #090e1a;
+  background-color: #0f1c30;
   background-image:
-    radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.10) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.10) 0px, transparent 45%),
-    radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.08) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.14) 0px, transparent 52%),
+    radial-gradient(at 100% 0%, rgba(59, 130, 246, 0.12) 0px, transparent 48%),
+    radial-gradient(at 100% 100%, rgba(20, 184, 166, 0.09) 0px, transparent 52%),
+    radial-gradient(at 0% 100%, rgba(99, 102, 241, 0.08) 0px, transparent 48%);
 }
 
 .ecg-banner {
@@ -54,9 +55,9 @@
 }
 
 .dark .glass-card {
-  background: rgba(17, 24, 39, 0.96);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+  background: rgba(20, 35, 58, 0.92);
+  border: 1px solid rgba(125, 168, 230, 0.22);
+  box-shadow: 0 10px 30px -12px rgba(4, 11, 24, 0.55);
 }
 
 /* Global Dark Mode high-contrast safeguards for inputs, selects, labels, and muted text */
@@ -64,7 +65,17 @@
 .dark textarea,
 .dark select {
   color: #f1f5f9;
-  border-color: rgba(148, 163, 184, 0.25);
+  border-color: rgba(125, 168, 230, 0.28);
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus,
+.dark textarea:-webkit-autofill,
+.dark select:-webkit-autofill {
+  -webkit-text-fill-color: #f1f5f9 !important;
+  -webkit-box-shadow: 0 0 0 1000px #152744 inset !important;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 .dark input::placeholder,
@@ -73,12 +84,12 @@
 }
 
 .dark option {
-  background-color: #0f172a;
+  background-color: #13233d;
   color: #f1f5f9;
 }
 
 .dark .text-slate-500 {
-  color: #94a3b8;
+  color: #9bb0cc;
 }
 
 .dark .text-slate-600 {
@@ -232,7 +243,7 @@
 .dark .notion-note-prose td,
 .dark .ProseMirror th,
 .dark .ProseMirror td {
-  border-color: #334155;
+  border-color: rgba(125, 168, 230, 0.24);
 }
 
 .notion-note-prose th,
@@ -244,8 +255,8 @@
 
 .dark .notion-note-prose th,
 .dark .ProseMirror th {
-  background-color: rgba(35, 80, 198, 0.22);
-  color: #e2e8f0;
+  background-color: rgba(37, 99, 235, 0.28);
+  color: #e0f2fe;
 }
 
 .notion-note-prose img,
@@ -264,10 +275,39 @@
   color: #0f172a;
 }
 
-/* Dark-mode safe fallback for arbitrary pastel highlights */
+/* Dark-mode safe fallback for arbitrary highlights & pasted dark text */
 .dark .notion-note-prose mark,
 .dark .ProseMirror mark {
-  color: #0f172a;
+  background-color: rgba(56, 189, 248, 0.28);
+  color: #f8fafc;
+}
+
+.dark .notion-note-prose [style*="color: #0f172a" i],
+.dark .notion-note-prose [style*="color: #000" i],
+.dark .notion-note-prose [style*="color: rgb(0, 0, 0)"],
+.dark .notion-note-prose [style*="color: #1e293b" i],
+.dark .notion-note-prose [style*="color: #334155" i],
+.dark .notion-note-prose [style*="color: #111827" i],
+.dark .notion-note-prose [style*="color: #1f2937" i],
+.dark .notion-note-prose [style*="color: #374151" i],
+.dark .ProseMirror [style*="color: #0f172a" i],
+.dark .ProseMirror [style*="color: #000" i],
+.dark .ProseMirror [style*="color: rgb(0, 0, 0)"],
+.dark .ProseMirror [style*="color: #1e293b" i],
+.dark .ProseMirror [style*="color: #334155" i],
+.dark .ProseMirror [style*="color: #111827" i],
+.dark .ProseMirror [style*="color: #1f2937" i],
+.dark .ProseMirror [style*="color: #374151" i] {
+  color: #e2e8f0 !important;
+}
+
+.dark .notion-note-prose [style*="color: #102a6e" i],
+.dark .notion-note-prose [style*="color: #1e3a8a" i],
+.dark .notion-note-prose [style*="color: #1d4ed8" i],
+.dark .ProseMirror [style*="color: #102a6e" i],
+.dark .ProseMirror [style*="color: #1e3a8a" i],
+.dark .ProseMirror [style*="color: #1d4ed8" i] {
+  color: #93c5fd !important;
 }
 
 /* 9 Notion Highlight Presets — Dark Mode Jewel Tints + Crisp Pastel Text */
@@ -358,8 +398,8 @@
 
 .dark .notion-note-prose details[data-toggle],
 .dark .notion-note-prose details {
-  border-color: #334155;
-  background-color: rgba(15, 23, 42, 0.55);
+  border-color: rgba(125, 168, 230, 0.24);
+  background-color: rgba(20, 36, 62, 0.72);
 }
 
 .notion-note-prose details > summary {
@@ -798,8 +838,8 @@
 }
 
 .dark .notion-embed-card {
-  border-color: #334155;
-  background-color: #0f172a;
+  border-color: rgba(125, 168, 230, 0.24);
+  background-color: #14243e;
 }
 
 .notion-embed-header {
@@ -813,8 +853,8 @@
 }
 
 .dark .notion-embed-header {
-  background-color: rgba(2, 6, 23, 0.6);
-  border-bottom-color: #1e293b;
+  background-color: rgba(13, 25, 45, 0.75);
+  border-bottom-color: rgba(125, 168, 230, 0.16);
 }
 
 .notion-embed-title-wrap {

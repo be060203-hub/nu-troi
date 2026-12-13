@@ -105,15 +105,15 @@ const SLOT_ORDER: Record<TimelineTimeSlot, number> = {
 };
 
 const EVENT_CHIP_STYLE: Record<string, string> = {
-  exam: "border-l-rose-500 bg-rose-50/90 text-rose-950 hover:bg-rose-100/80 dark:bg-rose-950/40 dark:text-rose-100",
+  exam: "border-l-rose-500 bg-rose-50/90 text-rose-950 hover:bg-rose-100/80 dark:bg-rose-500/20 dark:text-rose-100 dark:hover:bg-rose-500/30",
   school:
-    "border-l-indigo-500 bg-indigo-50/90 text-indigo-950 hover:bg-indigo-100/80 dark:bg-indigo-950/40 dark:text-indigo-100",
+    "border-l-indigo-500 bg-indigo-50/90 text-indigo-950 hover:bg-indigo-100/80 dark:bg-indigo-500/20 dark:text-indigo-100 dark:hover:bg-indigo-500/30",
   study:
-    "border-l-teal-500 bg-teal-50/90 text-teal-950 hover:bg-teal-100/80 dark:bg-teal-950/40 dark:text-teal-100",
+    "border-l-teal-500 bg-teal-50/90 text-teal-950 hover:bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-100 dark:hover:bg-teal-500/30",
   meeting:
-    "border-l-sky-500 bg-sky-50/90 text-sky-950 hover:bg-sky-100/80 dark:bg-sky-950/40 dark:text-sky-100",
+    "border-l-sky-500 bg-sky-50/90 text-sky-950 hover:bg-sky-100/80 dark:bg-sky-500/20 dark:text-sky-100 dark:hover:bg-sky-500/30",
   milestone:
-    "border-l-amber-500 bg-amber-50/90 text-amber-950 hover:bg-amber-100/80 dark:bg-amber-950/40 dark:text-amber-100",
+    "border-l-amber-500 bg-amber-50/90 text-amber-950 hover:bg-amber-100/80 dark:bg-amber-500/20 dark:text-amber-100 dark:hover:bg-amber-500/30",
 };
 
 export function TimelineChart({
@@ -360,7 +360,7 @@ export function TimelineChart({
           <button
             type="button"
             onClick={() => jumpToDate(trackExamDate)}
-            className="hidden md:inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/90 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+            className="hidden md:inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/90 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
             title="Nhảy tới Ngày thi BSNT"
           >
             <Flag className="h-3 w-3" />
@@ -552,7 +552,7 @@ export function TimelineChart({
                           e.stopPropagation();
                           setDayModalISO(iso);
                         }}
-                        className="w-full rounded-md px-1.5 py-0.5 text-left text-[11px] font-bold text-surgical-700 hover:bg-surgical-50 dark:text-surgical-300 dark:hover:bg-surgical-950/40"
+                        className="w-full rounded-md px-1.5 py-0.5 text-left text-[11px] font-bold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-500/15"
                       >
                         +{hiddenCount} mục nữa
                       </button>
@@ -730,7 +730,7 @@ export function TimelineChart({
               <button
                 type="button"
                 onClick={() => setDayModalISO(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
