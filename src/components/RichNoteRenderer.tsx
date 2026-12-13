@@ -9,6 +9,7 @@ interface RichNoteRendererProps {
   html: string;
   sectionId?: string;
   className?: string;
+  highlightQuery?: string;
   onReplaceImage?: (oldSrc: string, newSrc: string) => void;
 }
 
@@ -39,6 +40,7 @@ function RichNoteRendererInner({
   html,
   sectionId,
   className,
+  highlightQuery,
   onReplaceImage,
 }: RichNoteRendererProps) {
   const [mounted, setMounted] = useState(false);
@@ -144,8 +146,53 @@ function RichNoteRendererInner({
       checkbox.setAttribute("disabled", "true");
     });
 
+    // 4. Highlight search query hits in Read mode
+    const q = highlightQuery?.trim();
+    if (q && q.length >= 2) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(`(${escaped})`, "gi");
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      const textNodes: Text[] = [];
+      let current: Node | null;
+      while ((current = walker.nextNode())) {
+        const parent = current.parentElement;
+        if (
+          parent &&
+          !parent.closest(
+            ".katex, [data-math-inline], [data-math-block], script, style"
+          ) &&
+          current.nodeValue &&
+          regex.test(current.nodeValue)
+        ) {
+          textNodes.push(current as Text);
+        }
+        regex.lastIndex = 0;
+      }
+      for (const textNode of textNodes) {
+        const val = textNode.nodeValue || "";
+        const frag = doc.createDocumentFragment();
+        let lastIdx = 0;
+        let m: RegExpExecArray | null;
+        regex.lastIndex = 0;
+        while ((m = regex.exec(val)) !== null) {
+          if (m.index > lastIdx) {
+            frag.appendChild(doc.createTextNode(val.slice(lastIdx, m.index)));
+          }
+          const mark = doc.createElement("mark");
+          mark.className = "search-hit-mark";
+          mark.textContent = m[0];
+          frag.appendChild(mark);
+          lastIdx = m.index + m[0].length;
+        }
+        if (lastIdx < val.length) {
+          frag.appendChild(doc.createTextNode(val.slice(lastIdx)));
+        }
+        textNode.replaceWith(frag);
+      }
+    }
+
     return doc.body.innerHTML;
-  }, [html, sectionId, mounted]);
+  }, [html, sectionId, mounted, highlightQuery]);
 
   // Runtime image error fallback (e.g. expired Notion signed URL)
   useEffect(() => {

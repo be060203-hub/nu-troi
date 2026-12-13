@@ -275,7 +275,8 @@ export interface StoreContextValue {
     sectionId: string,
     contentHtml: string,
     summary?: string,
-    title?: string
+    title?: string,
+    options?: { skipRevision?: boolean; previousHtmlOverride?: string }
   ) => void;
   addStudyNoteSection: (topicId: string, title: string) => void;
   deleteStudyNoteSection: (topicId: string, sectionId: string) => void;
@@ -1841,7 +1842,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sectionId: string,
       contentHtml: string,
       summary?: string,
-      title?: string
+      title?: string,
+      options?: { skipRevision?: boolean; previousHtmlOverride?: string }
     ) => {
       const base =
         stateRef.current.studyNotes.find(
@@ -1851,24 +1853,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       const nextSections: NoteSection[] = base.sections.map((sec) => {
         if (sec.id !== sectionId) return sec;
-        const contentChanged = sec.contentHtml !== contentHtml;
-        const nextRevisions: NoteSectionRevision[] = contentChanged
-          ? [
-              {
-                id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                memberId: activeMemberId,
-                memberName:
-                  activeMember?.shortName ||
-                  activeMember?.fullName ||
-                  "Thành viên",
-                memberColor: activeMember?.avatarColor || "#0f766e",
-                editedAt: now,
-                summary: summary?.trim() || "Cập nhật nội dung",
-                previousHtml: sec.contentHtml,
-              },
-              ...(sec.revisions || []),
-            ].slice(0, 25)
-          : sec.revisions || [];
+        const prevHtml = options?.previousHtmlOverride ?? sec.contentHtml;
+        const contentChanged = prevHtml !== contentHtml;
+        const nextRevisions: NoteSectionRevision[] =
+          contentChanged && !options?.skipRevision
+            ? [
+                {
+                  id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  memberId: activeMemberId,
+                  memberName:
+                    activeMember?.shortName ||
+                    activeMember?.fullName ||
+                    "Thành viên",
+                  memberColor: activeMember?.avatarColor || "#0f766e",
+                  editedAt: now,
+                  summary: summary?.trim() || "Cập nhật nội dung",
+                  previousHtml: prevHtml,
+                },
+                ...(sec.revisions || []),
+              ].slice(0, 25)
+            : sec.revisions || [];
 
         return {
           ...sec,

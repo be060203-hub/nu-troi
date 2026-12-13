@@ -689,3 +689,17 @@
 .appflowy-block-handle {
   transition: top 0.12s ease, opacity 0.15s ease, transform 0.15s ease;
 }
+
+/* Search query highlight in Read Mode */
+.notion-note-prose mark.search-hit-mark {
+  background-color: #fde047;
+  color: #0f172a;
+  border-radius: 0.2rem;
+  padding: 0 0.15rem;
+  box-shadow: 0 0 0 1px rgba(234, 179, 8, 0.45);
+}
+
+.dark .notion-note-prose mark.search-hit-mark {
+  background-color: rgba(250, 204, 21, 0.35);
+  color: #fef08a;
+}

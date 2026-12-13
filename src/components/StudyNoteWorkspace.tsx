@@ -186,6 +186,12 @@ export function StudyNoteWorkspace({
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [initialDraftHtml, setInitialDraftHtml] = useState("");
   const draftHtmlRef = useRef("");
+  const editStartHtmlRef = useRef("");
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveBadge, setSaveBadge] = useState<
+    "idle" | "saving" | "autosaved" | "saved"
+  >("idle");
+  const [saveBadgeTime, setSaveBadgeTime] = useState<string | null>(null);
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
@@ -321,18 +327,100 @@ export function StudyNoteWorkspace({
     setExpandedIds({});
   };
 
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const formatTimeHMS = () => {
+    const d = new Date();
+    return d.toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  };
+
   const startEditing = (sec: NoteSection) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     const html = sec.contentHtml || "";
+    editStartHtmlRef.current = html;
     draftHtmlRef.current = html;
     setInitialDraftHtml(html);
+    setSaveBadge("idle");
+    setSaveBadgeTime(null);
     setEditingSectionId(sec.id);
     setExpandedIds((prev) => ({ ...prev, [sec.id]: true }));
   };
 
-  const saveEditing = (sec: NoteSection) => {
+  const handleDraftChange = (sec: NoteSection, html: string) => {
+    draftHtmlRef.current = html;
+    setSaveBadge("saving");
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      updateStudyNoteSection(topicId, sec.id, html, "Tự động lưu nháp", undefined, {
+        skipRevision: true,
+      });
+      setSaveBadge("autosaved");
+      setSaveBadgeTime(formatTimeHMS());
+    }, 2200);
+  };
+
+  const saveEditing = (sec: NoteSection, keepOpen = false) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     const latestHtml = draftHtmlRef.current;
-    const summary = summarizeHtmlDiff(sec.contentHtml || "", latestHtml);
-    updateStudyNoteSection(topicId, sec.id, latestHtml, summary);
+    const originalHtml = editStartHtmlRef.current;
+    const summary = summarizeHtmlDiff(originalHtml, latestHtml);
+    updateStudyNoteSection(topicId, sec.id, latestHtml, summary, undefined, {
+      previousHtmlOverride: originalHtml,
+    });
+    editStartHtmlRef.current = latestHtml;
+    if (keepOpen) {
+      setSaveBadge("saved");
+      setSaveBadgeTime(formatTimeHMS());
+    } else {
+      setSaveBadge("idle");
+      setSaveBadgeTime(null);
+      setEditingSectionId(null);
+    }
+  };
+
+  const cancelEditing = (sec: NoteSection) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const hasChanges = draftHtmlRef.current !== editStartHtmlRef.current;
+    if (hasChanges) {
+      if (
+        !window.confirm(
+          "Hủy chỉnh sửa và khôi phục lại nội dung trước khi mở mục này?"
+        )
+      ) {
+        return;
+      }
+      updateStudyNoteSection(
+        topicId,
+        sec.id,
+        editStartHtmlRef.current,
+        "Khôi phục trước khi sửa",
+        undefined,
+        { skipRevision: true }
+      );
+    }
+    setSaveBadge("idle");
+    setSaveBadgeTime(null);
     setEditingSectionId(null);
   };
 
@@ -507,7 +595,7 @@ export function StudyNoteWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {sections.length > 0 && (
               <>
-                <div ref={templateMenuRef} className="relative">
+                <div className="relative">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
@@ -921,16 +1009,34 @@ export function StudyNoteWorkspace({
                       </button>
                     ) : (
                       <>
+                        {saveBadge !== "idle" && (
+                          <span
+                            className={cn(
+                              "hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                              saveBadge === "saving"
+                                ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            )}
+                          >
+                            {saveBadge === "saving"
+                              ? "Đang lưu nháp..."
+                              : saveBadge === "autosaved"
+                              ? `Tự động lưu ${saveBadgeTime || ""}`
+                              : `Đã lưu ${saveBadgeTime || ""}`}
+                          </span>
+                        )}
+                        <Tooltip label="Lưu & đóng chế độ sửa" shortcut="Ctrl+S để lưu nhanh">
+                          <button
+                            type="button"
+                            onClick={() => saveEditing(sec, false)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                          >
+                            <Save className="h-3 w-3" /> Lưu mục này
+                          </button>
+                        </Tooltip>
                         <button
                           type="button"
-                          onClick={() => saveEditing(sec)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                        >
-                          <Save className="h-3 w-3" /> Lưu mục này
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingSectionId(null)}
+                          onClick={() => cancelEditing(sec)}
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
                         >
                           Hủy
@@ -1069,32 +1175,49 @@ export function StudyNoteWorkspace({
                     {isEditing ? (
                       <NotionSectionEditor
                         initialHtml={initialDraftHtml}
-                        onChange={(html) => {
-                          draftHtmlRef.current = html;
-                        }}
+                        onChange={(html) => handleDraftChange(sec, html)}
+                        onSaveShortcut={() => saveEditing(sec, true)}
                       />
                     ) : hasContent ? (
-                      <RichNoteRenderer
-                        html={sec.contentHtml}
-                        sectionId={sec.id}
-                        className={RICH_NOTE_PROSE_CLASS}
-                        onReplaceImage={(oldSrc, newSrc) => {
-                          if (!oldSrc) return;
-                          const nextHtml = sec.contentHtml.replaceAll(
-                            oldSrc,
-                            newSrc
-                          );
-                          updateStudyNoteSection(
-                            topicId,
-                            sec.id,
-                            nextHtml,
-                            "Cập nhật hình ảnh từ Notion"
-                          );
+                      <div
+                        onDoubleClick={(e) => {
+                          const target = e.target as HTMLElement;
+                          if (
+                            target.closest("a, button, summary, img, input")
+                          ) {
+                            return;
+                          }
+                          startEditing(sec);
                         }}
-                      />
+                        title="Click đúp để chỉnh sửa nhanh"
+                        className="cursor-text"
+                      >
+                        <RichNoteRenderer
+                          html={sec.contentHtml}
+                          sectionId={sec.id}
+                          highlightQuery={searchQuery}
+                          className={RICH_NOTE_PROSE_CLASS}
+                          onReplaceImage={(oldSrc, newSrc) => {
+                            if (!oldSrc) return;
+                            const nextHtml = sec.contentHtml.replaceAll(
+                              oldSrc,
+                              newSrc
+                            );
+                            updateStudyNoteSection(
+                              topicId,
+                              sec.id,
+                              nextHtml,
+                              "Cập nhật hình ảnh từ Notion"
+                            );
+                          }}
+                        />
+                      </div>
                     ) : (
-                      <div className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3.5 py-3 text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-950/30">
-                        <span>Mục này chưa có nội dung.</span>
+                      <div
+                        onDoubleClick={() => startEditing(sec)}
+                        className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3.5 py-3 text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-950/30"
+                      >
+                        <span>Mục này chưa có nội dung (click đúp để viết).</span>
                         <button
                           type="button"
                           onClick={() => startEditing(sec)}

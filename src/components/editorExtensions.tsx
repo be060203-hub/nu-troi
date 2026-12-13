@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
+  InputRule,
   Node,
   NodeViewContent,
   NodeViewWrapper,
@@ -451,6 +452,24 @@ export const MathInlineExtension = Node.create({
   addNodeView() {
     return ReactNodeViewRenderer(MathNodeView);
   },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /(?:^|[^$\\])(\$([^$\n]+)\$)$/,
+        handler: ({ state, range, match }) => {
+          const full = match[0];
+          const dollarExpr = match[1];
+          const latex = (match[2] || "").trim();
+          if (!latex) return;
+          const prefixLen = full.length - dollarExpr.length;
+          const start = range.from + prefixLen;
+          const end = range.to;
+          state.tr.replaceWith(start, end, this.type.create({ latex }));
+        },
+      }),
+    ];
+  },
 });
 
 export const MathBlockExtension = Node.create({
@@ -482,6 +501,19 @@ export const MathBlockExtension = Node.create({
 
   addNodeView() {
     return ReactNodeViewRenderer(MathNodeView);
+  },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /^\$\$([^$\n]+)\$\$$/,
+        handler: ({ state, range, match }) => {
+          const latex = (match[1] || "").trim();
+          if (!latex) return;
+          state.tr.replaceWith(range.from, range.to, this.type.create({ latex }));
+        },
+      }),
+    ];
   },
 });
 

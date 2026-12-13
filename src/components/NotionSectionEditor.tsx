@@ -42,6 +42,8 @@ import {
   Palette,
   Plus,
   Redo2,
+  Replace,
+  Search,
   Sigma,
   Strikethrough,
   Table2,
@@ -107,12 +109,14 @@ const QUICK_MATH_SNIPPETS = [
 interface NotionSectionEditorProps {
   initialHtml: string;
   onChange: (html: string) => void;
+  onSaveShortcut?: () => void;
   placeholder?: string;
 }
 
 export function NotionSectionEditor({
   initialHtml,
   onChange,
+  onSaveShortcut,
   placeholder = "Gõ / để chèn nhanh khối, hoặc dán từ Notion / Google Docs / ảnh...",
 }: NotionSectionEditorProps) {
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
@@ -151,13 +155,34 @@ export function NotionSectionEditor({
   const [bubbleLinkOpen, setBubbleLinkOpen] = useState(false);
   const [bubbleLinkUrl, setBubbleLinkUrl] = useState("");
 
-  // Block Action Handle (+ and ⋮⋮) state
+  // Block Action Handle (+ and ⋮⋮) & Drag-Drop state
   const [blockHandle, setBlockHandle] = useState<{
     top: number;
     blockPos: number;
     blockIndex: number;
   } | null>(null);
   const [blockMenuOpen, setBlockMenuOpen] = useState(false);
+  const [dropIndicatorTop, setDropIndicatorTop] = useState<number | null>(null);
+  const [draggingBlockIdx, setDraggingBlockIdx] = useState<number | null>(null);
+  const dragBlockRef = useRef<{ blockIndex: number; blockPos: number } | null>(
+    null
+  );
+  const dropTargetIndexRef = useRef<number | null>(null);
+
+  // Find & Replace state (Ctrl+F / Ctrl+H)
+  const [findOpen, setFindOpen] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [replaceQuery, setReplaceQuery] = useState("");
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findMatchIdx, setFindMatchIdx] = useState(0);
+  const [findMatches, setFindMatches] = useState<
+    Array<{ from: number; to: number }>
+  >([]);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+
+  const onSaveShortcutRef = useRef(onSaveShortcut);
+  onSaveShortcutRef.current = onSaveShortcut;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -311,6 +336,58 @@ export function NotionSectionEditor({
     }
   }, []);
 
+  const openFindBar = useCallback((withReplace: boolean) => {
+    const ed = editorRef.current;
+    if (ed) {
+      const { from, to, empty } = ed.state.selection;
+      if (!empty && to - from <= 80) {
+        const selectedText = ed.state.doc.textBetween(from, to, " ").trim();
+        if (selectedText && !selectedText.includes("\n")) {
+          setFindQuery(selectedText);
+        }
+      }
+    }
+    setFindOpen(true);
+    if (withReplace) setShowReplace(true);
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    });
+  }, []);
+
+  const moveBlockBetween = useCallback(
+    (fromIndex: number, toInsertIndex: number) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+      const { doc, tr } = ed.state;
+      if (fromIndex < 0 || fromIndex >= doc.childCount) return;
+      const clampedTarget = Math.max(0, Math.min(doc.childCount, toInsertIndex));
+      if (clampedTarget === fromIndex || clampedTarget === fromIndex + 1) return;
+
+      const posAt = (idx: number) => {
+        let pos = 0;
+        for (let i = 0; i < idx; i += 1) {
+          pos += doc.child(i).nodeSize;
+        }
+        return pos;
+      };
+
+      const node = doc.child(fromIndex);
+      const fromPos = posAt(fromIndex);
+      const insertPos = posAt(clampedTarget);
+
+      if (clampedTarget > fromIndex) {
+        tr.insert(insertPos, node);
+        tr.delete(fromPos, fromPos + node.nodeSize);
+      } else {
+        tr.delete(fromPos, fromPos + node.nodeSize);
+        tr.insert(insertPos, node);
+      }
+      ed.view.dispatch(tr.scrollIntoView());
+    },
+    []
+  );
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -359,6 +436,76 @@ export function NotionSectionEditor({
         ),
       },
       handleKeyDown: (_view, event) => {
+        const isMod = event.ctrlKey || event.metaKey;
+        const lowerKey = event.key.toLowerCase();
+
+        // Productivity shortcuts (Notion / AppFlowy style)
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === "s") {
+          if (onSaveShortcutRef.current) {
+            event.preventDefault();
+            onSaveShortcutRef.current();
+            return true;
+          }
+        }
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === "f") {
+          event.preventDefault();
+          openFindBar(false);
+          return true;
+        }
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === "h") {
+          event.preventDefault();
+          openFindBar(true);
+          return true;
+        }
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === "d") {
+          const ed = editorRef.current;
+          if (ed) {
+            const { $from } = ed.state.selection;
+            if ($from.depth >= 1) {
+              event.preventDefault();
+              const blockPos = $from.before(1);
+              const node = ed.state.doc.nodeAt(blockPos);
+              if (node) {
+                ed.chain()
+                  .focus()
+                  .insertContentAt(blockPos + node.nodeSize, node.toJSON())
+                  .run();
+              }
+              return true;
+            }
+          }
+        }
+        if (
+          event.altKey &&
+          !isMod &&
+          (event.key === "ArrowUp" || event.key === "ArrowDown")
+        ) {
+          const ed = editorRef.current;
+          if (ed) {
+            const { $from } = ed.state.selection;
+            if ($from.depth >= 1) {
+              event.preventDefault();
+              const idx = $from.index(0);
+              const dir = event.key === "ArrowUp" ? "up" : "down";
+              moveBlockBetween(idx, dir === "up" ? idx - 1 : idx + 2);
+              return true;
+            }
+          }
+        }
+        if (
+          isMod &&
+          event.shiftKey &&
+          (event.key === "1" || event.key === "2" || event.key === "3")
+        ) {
+          const ed = editorRef.current;
+          if (ed) {
+            event.preventDefault();
+            const level = Number(event.key) as 1 | 2 | 3;
+            ed.chain().focus().toggleHeading({ level }).run();
+            return true;
+          }
+        }
+
         if (!slashOpenRef.current) return false;
         const items = filteredSlashItemsRef.current;
 
@@ -621,6 +768,147 @@ export function NotionSectionEditor({
       });
     },
     [editor, blockMenuOpen]
+  );
+
+  // Compute Find & Replace matches inside the current Tiptap document
+  const computeMatches = useCallback(
+    (query: string, caseSensitive: boolean) => {
+      const ed = editorRef.current;
+      if (!ed || !query) return [] as Array<{ from: number; to: number }>;
+      const needle = caseSensitive ? query : query.toLowerCase();
+      const found: Array<{ from: number; to: number }> = [];
+      ed.state.doc.descendants((node, pos) => {
+        if (!node.isText || !node.text) return;
+        const hay = caseSensitive ? node.text : node.text.toLowerCase();
+        let idx = 0;
+        while (idx <= hay.length - needle.length) {
+          const hit = hay.indexOf(needle, idx);
+          if (hit === -1) break;
+          found.push({ from: pos + hit, to: pos + hit + needle.length });
+          idx = hit + Math.max(1, needle.length);
+        }
+      });
+      return found;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!findOpen || !editor) {
+      setFindMatches([]);
+      setFindMatchIdx(0);
+      return;
+    }
+    const hits = computeMatches(findQuery, findCaseSensitive);
+    setFindMatches(hits);
+    setFindMatchIdx((prev) =>
+      hits.length === 0 ? 0 : Math.min(prev, hits.length - 1)
+    );
+  }, [findOpen, findQuery, findCaseSensitive, editor, computeMatches]);
+
+  const jumpToMatch = useCallback(
+    (index: number, matchesOverride?: Array<{ from: number; to: number }>) => {
+      const ed = editorRef.current;
+      const list = matchesOverride ?? findMatches;
+      if (!ed || list.length === 0) return;
+      const safeIdx = ((index % list.length) + list.length) % list.length;
+      const target = list[safeIdx];
+      setFindMatchIdx(safeIdx);
+      ed.chain()
+        .setTextSelection({ from: target.from, to: target.to })
+        .scrollIntoView()
+        .run();
+    },
+    [findMatches]
+  );
+
+  const handleReplaceOne = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || findMatches.length === 0) return;
+    const target = findMatches[findMatchIdx] || findMatches[0];
+    if (!target) return;
+    const tr = ed.state.tr.insertText(replaceQuery, target.from, target.to);
+    ed.view.dispatch(tr);
+    requestAnimationFrame(() => {
+      const nextHits = computeMatches(findQuery, findCaseSensitive);
+      setFindMatches(nextHits);
+      if (nextHits.length > 0) {
+        const nextIdx = findMatchIdx % nextHits.length;
+        setFindMatchIdx(nextIdx);
+        const m = nextHits[nextIdx];
+        ed.chain().setTextSelection({ from: m.from, to: m.to }).scrollIntoView().run();
+      } else {
+        setFindMatchIdx(0);
+      }
+    });
+  }, [findMatches, findMatchIdx, replaceQuery, computeMatches, findQuery, findCaseSensitive]);
+
+  const handleReplaceAll = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || !findQuery) return;
+    const hits = computeMatches(findQuery, findCaseSensitive);
+    if (hits.length === 0) return;
+    const tr = ed.state.tr;
+    // Replace from end to start so earlier positions remain valid
+    for (let i = hits.length - 1; i >= 0; i -= 1) {
+      const { from, to } = hits[i];
+      tr.insertText(replaceQuery, from, to);
+    }
+    ed.view.dispatch(tr);
+    setFindMatches([]);
+    setFindMatchIdx(0);
+  }, [findQuery, findCaseSensitive, replaceQuery, computeMatches]);
+
+  // Drag-and-drop handlers for block gutter handle (⋮⋮)
+  const handleEditorDragOver = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (!dragBlockRef.current || !editorRef.current) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const container = editorContainerRef.current;
+      if (!container) return;
+      const prose = container.querySelector(".ProseMirror");
+      if (!prose) return;
+      const children = Array.from(prose.children) as HTMLElement[];
+      if (children.length === 0) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const mouseY = e.clientY;
+      let targetIndex = children.length;
+      let lineY = children[children.length - 1].getBoundingClientRect().bottom;
+
+      for (let i = 0; i < children.length; i += 1) {
+        const rect = children[i].getBoundingClientRect();
+        const mid = (rect.top + rect.bottom) / 2;
+        if (mouseY < mid) {
+          targetIndex = i;
+          lineY = rect.top - 2;
+          break;
+        }
+      }
+
+      dropTargetIndexRef.current = targetIndex;
+      setDropIndicatorTop(Math.round(lineY - containerRect.top));
+    },
+    []
+  );
+
+  const handleEditorDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (!dragBlockRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const fromIdx = dragBlockRef.current.blockIndex;
+      const toIdx = dropTargetIndexRef.current;
+      dragBlockRef.current = null;
+      dropTargetIndexRef.current = null;
+      setDraggingBlockIdx(null);
+      setDropIndicatorTop(null);
+      if (toIdx !== null) {
+        moveBlockBetween(fromIdx, toIdx);
+      }
+    },
+    [moveBlockBetween]
   );
 
   if (!editor) {
@@ -1463,7 +1751,160 @@ export function NotionSectionEditor({
             <Redo2 className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        <Tooltip label="Tìm kiếm & Thay thế" shortcut="Ctrl+F">
+          <button
+            type="button"
+            onClick={() => {
+              if (findOpen) {
+                setFindOpen(false);
+                editor.chain().focus().run();
+              } else {
+                openFindBar(false);
+              }
+            }}
+            className={btnClass(findOpen)}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       </div>
+
+      {/* Find & Replace Bar (Ctrl+F / Ctrl+H) */}
+      {findOpen && (
+        <div className="border-b border-slate-200 bg-slate-50/95 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/95">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative flex flex-1 min-w-[180px] items-center">
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                ref={findInputRef}
+                type="text"
+                value={findQuery}
+                onChange={(e) => setFindQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    jumpToMatch(e.shiftKey ? findMatchIdx - 1 : findMatchIdx + 1);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setFindOpen(false);
+                    editor.chain().focus().run();
+                  }
+                }}
+                placeholder="Tìm trong mục đang soạn..."
+                className="w-full rounded-lg border border-slate-200 bg-white py-1 pl-8 pr-16 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <span className="pointer-events-none absolute right-2 font-mono text-[10px] text-slate-400">
+                {findMatches.length > 0
+                  ? `${findMatchIdx + 1}/${findMatches.length}`
+                  : "0/0"}
+              </span>
+            </div>
+
+            <Tooltip label="Phân biệt hoa/thường">
+              <button
+                type="button"
+                onClick={() => setFindCaseSensitive((v) => !v)}
+                className={cn(
+                  "rounded-lg border px-2 py-1 font-mono text-[11px] font-bold transition",
+                  findCaseSensitive
+                    ? "border-surgical-500 bg-surgical-50 text-surgical-700 dark:bg-surgical-950/60 dark:text-sky-300"
+                    : "border-slate-200 bg-white text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400"
+                )}
+              >
+                Aa
+              </button>
+            </Tooltip>
+
+            <Tooltip label="Kết quả trước (Shift+Enter)">
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={() => jumpToMatch(findMatchIdx - 1)}
+                className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Kết quả tiếp theo (Enter)">
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={() => jumpToMatch(findMatchIdx + 1)}
+                className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+
+            <button
+              type="button"
+              onClick={() => setShowReplace((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                showReplace
+                  ? "border-surgical-300 bg-surgical-50 text-surgical-700 dark:border-surgical-700 dark:bg-surgical-950/50 dark:text-sky-300"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              )}
+            >
+              <Replace className="h-3 w-3" />
+              Thay thế
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFindOpen(false);
+                editor.chain().focus().run();
+              }}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800"
+              title="Đóng (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {showReplace && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={replaceQuery}
+                onChange={(e) => setReplaceQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleReplaceOne();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setFindOpen(false);
+                    editor.chain().focus().run();
+                  }
+                }}
+                placeholder="Thay thế bằng..."
+                className="flex-1 min-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={handleReplaceOne}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                Thay 1
+              </button>
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={handleReplaceAll}
+                className="rounded-lg bg-surgical-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-surgical-700 disabled:opacity-40"
+              >
+                Thay tất cả ({findMatches.length})
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Sync / Attachment Helper Notices */}
       {mirroringNotice && (
@@ -1485,15 +1926,31 @@ export function NotionSectionEditor({
         </div>
       )}
 
-      {/* Editor Surface with AppFlowy Block Gutter Handle (+ & ⋮⋮) */}
+      {/* Editor Surface with AppFlowy Block Gutter Handle (+ & ⋮⋮ Drag-Drop) */}
       <div
         ref={editorContainerRef}
         onMouseMove={handleEditorMouseMove}
         onMouseLeave={() => {
           if (!blockMenuOpen) setBlockHandle(null);
         }}
+        onDragOver={handleEditorDragOver}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDropIndicatorTop(null);
+          }
+        }}
+        onDrop={handleEditorDrop}
         className="relative z-10 pl-9 sm:pl-10"
       >
+        {dropIndicatorTop !== null && (
+          <div
+            style={{ top: dropIndicatorTop }}
+            className="pointer-events-none absolute left-9 right-3 z-30 flex items-center"
+          >
+            <span className="h-2 w-2 -ml-1 rounded-full bg-surgical-500 shadow-sm" />
+            <div className="h-0.5 flex-1 bg-surgical-500 shadow-sm" />
+          </div>
+        )}
         {blockHandle && (
           <div
             style={{ top: blockHandle.top }}
@@ -1509,11 +1966,37 @@ export function NotionSectionEditor({
               </button>
             </Tooltip>
             <div className="relative">
-              <Tooltip label="Thao tác khối" side="top">
+              <Tooltip label="Kéo để sắp xếp · Bấm để mở menu" side="top">
                 <button
                   type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    dragBlockRef.current = {
+                      blockIndex: blockHandle.blockIndex,
+                      blockPos: blockHandle.blockPos,
+                    };
+                    setDraggingBlockIdx(blockHandle.blockIndex);
+                    setBlockMenuOpen(false);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", String(blockHandle.blockIndex));
+                    const prose = editorContainerRef.current?.querySelector(".ProseMirror");
+                    const blockEl = prose?.children[blockHandle.blockIndex] as HTMLElement | undefined;
+                    if (blockEl && e.dataTransfer.setDragImage) {
+                      e.dataTransfer.setDragImage(blockEl, 12, 12);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    dragBlockRef.current = null;
+                    dropTargetIndexRef.current = null;
+                    setDraggingBlockIdx(null);
+                    setDropIndicatorTop(null);
+                  }}
                   onClick={() => setBlockMenuOpen((v) => !v)}
-                  className="flex h-5 w-4 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  className={cn(
+                    "flex h-5 w-4 cursor-grab items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-800 dark:hover:text-slate-200",
+                    draggingBlockIdx === blockHandle.blockIndex &&
+                      "bg-surgical-100 text-surgical-700 dark:bg-surgical-900/60"
+                  )}
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                 </button>
