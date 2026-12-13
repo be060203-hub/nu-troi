@@ -648,10 +648,17 @@ export function markdownToHtml(md: string): string {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
         i += 1;
       }
-      const firstLine = quoteLines[0] || "";
-      const calloutMatch = firstLine.match(
-        /^\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\]\s*(.*)$/i
-      );
+      const firstLineRaw = (quoteLines[0] || "").trim();
+      const firstLineClean = unescapeNotionMarkdown(firstLineRaw)
+        .replace(/^(?:\*\*|__|[*_])+\s*/, "")
+        .replace(/\s*(?:\*\*|__|[*_])+$/, "");
+      const calloutMatch =
+        firstLineClean.match(
+          /^\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\](?:\*\*|__|[*_])*\s*(.*)$/i
+        ) ||
+        firstLineRaw.match(
+          /^(?:\*\*|__|[*_])*\\?\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\\?\](?:\*\*|__|[*_])*\s*(.*)$/i
+        );
       if (calloutMatch) {
         const rawKind = calloutMatch[1].toUpperCase();
         const kind =
@@ -662,22 +669,58 @@ export function markdownToHtml(md: string): string {
               : rawKind === "CAUTION" || rawKind === "DANGER"
                 ? "danger"
                 : "info";
-        const restLines = [calloutMatch[2], ...quoteLines.slice(1)]
-          .map((l) => l.trim())
-          .filter(Boolean);
-        const body = restLines
-          .map((l) => `<p>${inlineMarkdownToHtml(l)}</p>`)
-          .join("");
-        htmlParts.push(
-          `<div data-callout="${kind}">${body || "<p></p>"}</div>`
-        );
+        const firstRest = calloutMatch[2]
+          .replace(/^(?:\*\*|__|[*_])+\s*$/, "")
+          .trim();
+        const innerMd = [firstRest, ...quoteLines.slice(1)]
+          .join("\n")
+          .trim();
+        const body = innerMd ? markdownToHtml(innerMd) : "<p></p>";
+        htmlParts.push(`<div data-callout="${kind}">${body}</div>`);
       } else {
-        const body = quoteLines
-          .filter(Boolean)
-          .map((l) => `<p>${inlineMarkdownToHtml(l)}</p>`)
-          .join("");
+        const innerMd = quoteLines.join("\n").trim();
+        const body = innerMd ? markdownToHtml(innerMd) : "<p></p>";
         htmlParts.push(`<blockquote>${body}</blockquote>`);
       }
+      continue;
+    }
+
+    // Standalone [!DANGER] / [!WARNING] / [!TIP] / [!INFO] / [!NOTE] / [!CAUTION] block without '>'
+    const standaloneCalloutMatch = unescapeNotionMarkdown(trimmed)
+      .replace(/^(?:\*\*|__|[*_])+\s*/, "")
+      .match(/^\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\](?:\*\*|__|[*_])*\s*(.*)$/i);
+    if (standaloneCalloutMatch) {
+      const rawKind = standaloneCalloutMatch[1].toUpperCase();
+      const kind =
+        rawKind === "WARNING"
+          ? "warning"
+          : rawKind === "TIP"
+            ? "tip"
+            : rawKind === "CAUTION" || rawKind === "DANGER"
+              ? "danger"
+              : "info";
+      const firstRest = standaloneCalloutMatch[2]
+        .replace(/^(?:\*\*|__|[*_])+\s*$/, "")
+        .trim();
+      const blockLines: string[] = [];
+      if (firstRest) blockLines.push(firstRest);
+      i += 1;
+      while (
+        i < lines.length &&
+        lines[i].trim() !== "" &&
+        !/^(#{1,4}\s+|>\s?|(-{3,}|\*{3,}|_{3,})$|\||\$\$|\\\[|<(callout|aside|details|image)\b)/i.test(
+          lines[i].trim()
+        ) &&
+        !/^(?:\*\*|__|[*_])*\\?\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\\?\]/i.test(
+          lines[i].trim()
+        )
+      ) {
+        blockLines.push(lines[i]);
+        i += 1;
+      }
+      const innerMd = blockLines.join("\n").trim();
+      const body = innerMd ? markdownToHtml(innerMd) : "<p></p>";
+      htmlParts.push(`<div data-callout="${kind}">${body}</div>`);
       continue;
     }
 
@@ -896,7 +939,151 @@ function stripLiteralMarkerFromNode(
   }
 }
 
+const CALLOUT_TAG_RE = /^\s*\\?\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\\?\]\s*/i;
+const BULLET_LINE_RE = /^\s*[-*+]\s+/;
+
+function mapCalloutTagToKind(tag: string): "info" | "warning" | "danger" | "tip" {
+  const upper = tag.toUpperCase();
+  if (upper === "WARNING") return "warning";
+  if (upper === "TIP") return "tip";
+  if (upper === "CAUTION" || upper === "DANGER") return "danger";
+  return "info";
+}
+
+function stripLeadingPatternFromElement(el: Element, pattern: RegExp) {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let cur = walker.nextNode() as Text | null;
+  while (cur) {
+    const val = cur.nodeValue || "";
+    if (!val.trim()) {
+      cur = walker.nextNode() as Text | null;
+      continue;
+    }
+    if (pattern.test(val)) {
+      cur.nodeValue = val.replace(pattern, "");
+    }
+    break;
+  }
+  // Remove empty leading inline wrappers or <br>
+  while (el.firstChild) {
+    const fc = el.firstChild;
+    if (fc.nodeType === Node.TEXT_NODE && !(fc.nodeValue || "").trim()) {
+      el.removeChild(fc);
+    } else if (
+      fc.nodeType === Node.ELEMENT_NODE &&
+      ((fc as Element).tagName === "BR" ||
+        (!(fc as Element).textContent?.trim() &&
+          !(fc as Element).querySelector("img, [data-math-inline], [data-math-block]")))
+    ) {
+      el.removeChild(fc);
+    } else {
+      break;
+    }
+  }
+}
+
+function splitParagraphOnBrIfBulletLines(doc: Document, container: Element) {
+  for (const child of Array.from(container.children)) {
+    if (child.tagName.toUpperCase() !== "P") continue;
+    const brs = child.querySelectorAll("br");
+    if (brs.length === 0) continue;
+    // Check if splitting by <br> produces bullet lines
+    const rawParts = child.innerHTML.split(/<br\s*\/?>/i);
+    if (rawParts.length <= 1) continue;
+    const hasBullet = rawParts.some((part) => {
+      const tmp = doc.createElement("div");
+      tmp.innerHTML = part;
+      return BULLET_LINE_RE.test(tmp.textContent || "");
+    });
+    if (!hasBullet) continue;
+    const frag = doc.createDocumentFragment();
+    for (const part of rawParts) {
+      const p = doc.createElement("p");
+      p.innerHTML = part.trim();
+      if (p.textContent?.trim() || p.querySelector("img, [data-math-inline]")) {
+        frag.appendChild(p);
+      }
+    }
+    child.replaceWith(frag);
+  }
+}
+
+function convertMarkdownBulletParagraphsToUl(doc: Document, container: Element) {
+  splitParagraphOnBrIfBulletLines(doc, container);
+  const children = Array.from(container.children);
+  let i = 0;
+  while (i < children.length) {
+    const el = children[i];
+    if (
+      el.tagName.toUpperCase() === "P" &&
+      BULLET_LINE_RE.test(el.textContent || "")
+    ) {
+      const ul = doc.createElement("ul");
+      container.insertBefore(ul, el);
+      while (
+        i < children.length &&
+        children[i].tagName.toUpperCase() === "P" &&
+        BULLET_LINE_RE.test(children[i].textContent || "")
+      ) {
+        const p = children[i];
+        stripLeadingPatternFromElement(p, BULLET_LINE_RE);
+        const li = doc.createElement("li");
+        li.appendChild(p);
+        ul.appendChild(li);
+        i += 1;
+      }
+    } else {
+      i += 1;
+    }
+  }
+}
+
 function convertAsideAndCalloutNodes(doc: Document) {
+  // 0. Upgrade <blockquote> starting with [!DANGER], [!WARNING], [!TIP], [!INFO], [!NOTE], [!CAUTION]
+  Array.from(doc.querySelectorAll("blockquote")).forEach((bq) => {
+    const match = (bq.textContent || "").match(CALLOUT_TAG_RE);
+    if (!match) return;
+    const kind = mapCalloutTagToKind(match[1]);
+    stripLeadingPatternFromElement(bq, CALLOUT_TAG_RE);
+    // Remove leading empty <p> if [!DANGER] was on its own line
+    while (
+      bq.firstElementChild &&
+      bq.firstElementChild.tagName.toUpperCase() === "P" &&
+      !(bq.firstElementChild.textContent || "").trim() &&
+      !bq.firstElementChild.querySelector("img, table, [data-math-inline], [data-math-block]")
+    ) {
+      bq.firstElementChild.remove();
+    }
+    convertMarkdownBulletParagraphsToUl(doc, bq);
+    const div = doc.createElement("div");
+    div.setAttribute("data-callout", kind);
+    while (bq.firstChild) {
+      div.appendChild(bq.firstChild);
+    }
+    if (!div.innerHTML.trim()) {
+      div.innerHTML = "<p></p>";
+    }
+    bq.replaceWith(div);
+  });
+
+  // 0b. Upgrade standalone <p> starting with [!DANGER], [!WARNING], etc. (outside callouts/code)
+  Array.from(doc.body.querySelectorAll("p")).forEach((p) => {
+    if (p.closest("[data-callout], blockquote, pre, code")) return;
+    const match = (p.textContent || "").match(CALLOUT_TAG_RE);
+    if (!match) return;
+    const kind = mapCalloutTagToKind(match[1]);
+    stripLeadingPatternFromElement(p, CALLOUT_TAG_RE);
+    const div = doc.createElement("div");
+    div.setAttribute("data-callout", kind);
+    const clonedP = p.cloneNode(true) as Element;
+    div.appendChild(clonedP);
+    convertMarkdownBulletParagraphsToUl(doc, div);
+    if (!div.innerHTML.trim()) {
+      div.innerHTML = "<p></p>";
+    }
+    p.replaceWith(div);
+  });
+
   // Real <aside> and <callout> tags
   doc.querySelectorAll("aside, callout").forEach((el) => {
     const colorAttr = el.getAttribute("color");

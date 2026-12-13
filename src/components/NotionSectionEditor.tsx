@@ -66,6 +66,7 @@ import {
   HIGHLIGHT_PALETTE,
   markdownToHtml,
   mirrorAndUploadImagesInHtml,
+  normalizeNoteHtml,
   sanitizePastedHtml,
 } from "@/lib/noteImporter";
 import {
@@ -893,6 +894,11 @@ export function NotionSectionEditor({
     []
   );
 
+  const normalizedInitialHtml = useMemo(
+    () => (initialHtml ? normalizeNoteHtml(initialHtml) : ""),
+    [initialHtml]
+  );
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -929,7 +935,7 @@ export function NotionSectionEditor({
       EmbedBlockExtension,
       HtmlDiagramExtension,
     ],
-    content: initialHtml || "",
+    content: normalizedInitialHtml,
     onUpdate: ({ editor: ed }) => {
       onChange(ed.getHTML());
       updateSlashAndBubble();
@@ -1117,7 +1123,7 @@ export function NotionSectionEditor({
         if (
           plain.trim() &&
           ed &&
-          (/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$[^\s$][^$\n]*?\$|<(?:aside|callout|details)\b|^#{1,4}\s+|^\|.+\||^-\s+\[[ xX]\])/m.test(
+          (/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$[^\s$][^$\n]*?\$|<(?:aside|callout|details)\b|^#{1,4}\s+|^\|.+\||^-\s+\[[ xX]\]|^>\s*\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\]|^>\s+|^\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\])/im.test(
             plain
           ))
         ) {
@@ -1163,10 +1169,10 @@ export function NotionSectionEditor({
 
   useEffect(() => {
     if (!editor) return;
-    if (editor.getHTML() !== (initialHtml || "") && !editor.isFocused) {
-      editor.commands.setContent(initialHtml || "", false);
+    if (editor.getHTML() !== normalizedInitialHtml && !editor.isFocused) {
+      editor.commands.setContent(normalizedInitialHtml, false);
     }
-  }, [initialHtml, editor]);
+  }, [normalizedInitialHtml, editor]);
 
   // Keep floating SlashMenu & Selection BubbleMenu aligned on scroll/resize
   useEffect(() => {
@@ -1851,7 +1857,69 @@ export function NotionSectionEditor({
     setMathMenuOpen(false);
   };
 
+  const extractSelectedBlocksJson = (): Array<Record<string, unknown>> | null => {
+    const { state } = editor;
+    const { from, to, empty } = state.selection;
+    if (empty) return null;
+
+    const slice = state.doc.slice(from, to);
+    const blocks: Array<Record<string, unknown>> = [];
+    let pendingInline: Array<Record<string, unknown>> = [];
+
+    const flushInline = () => {
+      if (pendingInline.length > 0) {
+        blocks.push({ type: "paragraph", content: pendingInline });
+        pendingInline = [];
+      }
+    };
+
+    const pushNode = (node: typeof slice.content.firstChild) => {
+      if (!node) return;
+      const name = node.type.name;
+      if (node.isInline) {
+        pendingInline.push(node.toJSON());
+        return;
+      }
+      flushInline();
+      if (name === "listItem") {
+        blocks.push({ type: "bulletList", content: [node.toJSON()] });
+      } else if (name === "taskItem") {
+        blocks.push({ type: "taskList", content: [node.toJSON()] });
+      } else if (name === "tableRow") {
+        blocks.push({ type: "table", content: [node.toJSON()] });
+      } else if (
+        name === "tableCell" ||
+        name === "tableHeader" ||
+        name === "columnItem" ||
+        name === "toggleContent"
+      ) {
+        node.content.forEach((child) => pushNode(child));
+      } else if (name === "toggleSummary") {
+        blocks.push({
+          type: "paragraph",
+          content: node.content.size > 0 ? node.content.toJSON() : [],
+        });
+      } else if (node.isBlock) {
+        blocks.push(node.toJSON());
+      }
+    };
+
+    slice.content.forEach((node) => pushNode(node));
+    flushInline();
+
+    if (blocks.length === 0) {
+      const text = state.doc.textBetween(from, to, "\n").trim();
+      if (!text) return null;
+      return text.split("\n").map((line) => ({
+        type: "paragraph",
+        content: line ? [{ type: "text", text: line }] : [],
+      }));
+    }
+    return blocks;
+  };
+
   const insertToggleBlock = () => {
+    const selectedBlocks = extractSelectedBlocksJson();
     editor
       .chain()
       .focus()
@@ -1865,7 +1933,7 @@ export function NotionSectionEditor({
           },
           {
             type: "toggleContent",
-            content: [{ type: "paragraph" }],
+            content: selectedBlocks || [{ type: "paragraph" }],
           },
         ],
       })
@@ -1873,21 +1941,54 @@ export function NotionSectionEditor({
   };
 
   const insertColumns = (count: 2 | 3) => {
+    const selectedBlocks = extractSelectedBlocksJson();
     editor
       .chain()
       .focus()
       .insertContent({
         type: "columnGroup",
         attrs: { columns: count },
-        content: Array.from({ length: count }, () => ({
+        content: Array.from({ length: count }, (_, idx) => ({
           type: "columnItem",
-          content: [{ type: "paragraph" }],
+          content:
+            idx === 0 && selectedBlocks
+              ? selectedBlocks
+              : [{ type: "paragraph" }],
         })),
       })
       .run();
   };
 
   const insertCallout = (kind: "info" | "warning" | "danger" | "tip") => {
+    const { selection } = editor.state;
+    const selectedBlocks = extractSelectedBlocksJson();
+
+    if (selectedBlocks) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "callout",
+          attrs: { type: kind },
+          content: selectedBlocks,
+        })
+        .run();
+      setCalloutMenuOpen(false);
+      return;
+    }
+
+    const { $from } = selection;
+    const currentHasText = $from.parent.textContent.trim().length > 0;
+    if (
+      currentHasText &&
+      !editor.isActive("callout") &&
+      editor.can().wrapIn("callout", { type: kind })
+    ) {
+      editor.chain().focus().wrapIn("callout", { type: kind }).run();
+      setCalloutMenuOpen(false);
+      return;
+    }
+
     editor
       .chain()
       .focus()
@@ -2025,7 +2126,14 @@ export function NotionSectionEditor({
     } else if (target === "taskList") {
       toggleTaskListSafe();
     } else if (target === "toggle") {
-      const text = node.textContent || "Mục thu gọn...";
+      const isTextBlock =
+        node.type.name === "paragraph" || node.type.name === "heading";
+      const summaryContent = isTextBlock
+        ? node.content.size > 0
+          ? node.content.toJSON()
+          : [{ type: "text", text: "Mục thu gọn..." }]
+        : [{ type: "text", text: "Mục thu gọn..." }];
+      const bodyContent = isTextBlock ? [{ type: "paragraph" }] : [node.toJSON()];
       editor
         .chain()
         .focus()
@@ -2039,17 +2147,26 @@ export function NotionSectionEditor({
           content: [
             {
               type: "toggleSummary",
-              content: [{ type: "text", text }],
+              content: summaryContent,
             },
             {
               type: "toggleContent",
-              content: [{ type: "paragraph" }],
+              content: bodyContent,
             },
           ],
         })
         .run();
     } else if (target === "callout") {
-      const text = node.textContent || "";
+      const isTextBlock =
+        node.type.name === "paragraph" || node.type.name === "heading";
+      const innerContent = isTextBlock
+        ? [
+            {
+              type: "paragraph",
+              content: node.content.size > 0 ? node.content.toJSON() : [],
+            },
+          ]
+        : [node.toJSON()];
       editor
         .chain()
         .focus()
@@ -2060,12 +2177,7 @@ export function NotionSectionEditor({
         .insertContentAt(blockHandle.blockPos, {
           type: "callout",
           attrs: { type: "info" },
-          content: [
-            {
-              type: "paragraph",
-              content: text ? [{ type: "text", text }] : [],
-            },
-          ],
+          content: innerContent,
         })
         .run();
     }
@@ -2795,20 +2907,22 @@ export function NotionSectionEditor({
         <Tooltip label="Tải lên & Sửa trực tiếp sơ đồ .html (không cần code)">
             <button
               type="button"
-              onClick={() =>
-                editor
-                  .chain()
-                  .focus()
-                  .insertContent({
-                    type: "htmlDiagram",
-                    attrs: {
-                      title: "Sơ đồ HTML",
-                      height: 540,
-                      encodedHtml: "",
-                    },
-                  })
-                  .run()
-              }
+              onClick={() => {
+                const { empty, to } = editor.state.selection;
+                const payload = {
+                  type: "htmlDiagram",
+                  attrs: {
+                    title: "Sơ đồ HTML",
+                    height: 540,
+                    encodedHtml: "",
+                  },
+                };
+                if (!empty) {
+                  editor.chain().focus().insertContentAt(to, payload).run();
+                } else {
+                  editor.chain().focus().insertContent(payload).run();
+                }
+              }}
               className={btnClass(editor.isActive("htmlDiagram"))}
             >
               <FileCode2 className="h-3.5 w-3.5" />
@@ -2817,16 +2931,18 @@ export function NotionSectionEditor({
           <Tooltip label="Chèn Bookmark / Nhúng PDF, Drive, YouTube">
           <button
             type="button"
-            onClick={() =>
-              editor
-                .chain()
-                .focus()
-                .insertContent({
-                  type: "embedBlock",
-                  attrs: { kind: "bookmark", url: "" },
-                })
-                .run()
-            }
+            onClick={() => {
+              const { empty, to } = editor.state.selection;
+              const payload = {
+                type: "embedBlock",
+                attrs: { kind: "bookmark", url: "" },
+              };
+              if (!empty) {
+                editor.chain().focus().insertContentAt(to, payload).run();
+              } else {
+                editor.chain().focus().insertContent(payload).run();
+              }
+            }}
             className={btnClass(editor.isActive("embedBlock"))}
           >
             <Bookmark className="h-3.5 w-3.5" />
