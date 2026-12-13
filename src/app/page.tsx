@@ -60,7 +60,7 @@ export default function DashboardPage() {
     let completed = 0;
     let inProgress = 0;
     for (const t of myTopics) {
-      const p = getProgress(t.id, activeMember.id);
+      const p = getProgress(activeMember.id, t.id);
       if (isProgressCompleted(p.status)) completed++;
       else if (p.status === "in_progress" || p.status === "needs_review") {
         inProgress++;
@@ -73,7 +73,7 @@ export default function DashboardPage() {
   // Top 5 topics that need attention (due for review or in_progress)
   const focusTopics = useMemo(() => {
     const list = myTopics
-      .map((t) => ({ topic: t, prog: getProgress(t.id, activeMember.id) }))
+      .map((t) => ({ topic: t, prog: getProgress(activeMember.id, t.id) }))
       .filter(({ prog }) => {
         const isDue = Boolean(prog.nextReviewAt && prog.nextReviewAt <= today);
         return (
@@ -112,7 +112,7 @@ export default function DashboardPage() {
         );
         const topics = myTopics.filter((t) => secIds.has(t.sectionId));
         const done = topics.filter((t) =>
-          isProgressCompleted(getProgress(t.id, activeMember.id).status)
+          isProgressCompleted(getProgress(activeMember.id, t.id).status)
         ).length;
         const pct = topics.length > 0 ? Math.round((done / topics.length) * 100) : 0;
         const examCount = visibleExamPapers.filter(
@@ -128,6 +128,11 @@ export default function DashboardPage() {
         };
       });
   }, [mySubjects, mySections, myTopics, visibleExamPapers, getProgress, activeMember.id]);
+
+  const readyExamCount = useMemo(
+    () => visibleExamPapers.filter((p) => Boolean(quizBank[p.id])).length,
+    [visibleExamPapers, quizBank]
+  );
 
   const handleSaveExamDate = () => {
     if (!draftExamDate) return;
@@ -192,15 +197,21 @@ export default function DashboardPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="h-2 w-44 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800 sm:w-56">
-              <div
-                className="h-full rounded-full bg-surgical-600 transition-all"
-                style={{ width: `${overallStats.pct}%` }}
-              />
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800 sm:w-52">
+                <div
+                  className="h-full rounded-full bg-surgical-600 transition-all"
+                  style={{ width: `${overallStats.pct}%` }}
+                />
+              </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {overallStats.completed}/{overallStats.total} bài ({overallStats.pct}%)
+              </span>
             </div>
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              {overallStats.completed}/{overallStats.total} bài ({overallStats.pct}%)
+            <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">•</span>
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              {readyExamCount}/{visibleExamPapers.length} đề sẵn sàng làm
             </span>
           </div>
         </div>
@@ -253,7 +264,7 @@ export default function DashboardPage() {
                 return (
                   <Link
                     key={paper.id}
-                    href="/exams"
+                    href={quiz ? `/exams?open=${paper.id}` : "/exams"}
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3.5 py-2.5 transition hover:border-emerald-300 hover:bg-emerald-50/40 dark:border-slate-800 dark:bg-slate-900/50"
                   >
                     <div className="min-w-0">

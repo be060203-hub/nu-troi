@@ -95,12 +95,17 @@ function UnifiedDocumentsContent() {
   const [topicFilter, setTopicFilter] = useState<"all" | "notes" | "slides">("all");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
-  // Sync selectedSubjectId when track changes
+  // Sync selectedSubjectId when query param or track changes
   useEffect(() => {
+    const paramSub = searchParams.get("subject");
+    if (paramSub && mySubjects.some((s) => s.id === paramSub)) {
+      setSelectedSubjectId(paramSub);
+      return;
+    }
     if (!mySubjects.some((s) => s.id === selectedSubjectId)) {
       setSelectedSubjectId(mySubjects[0]?.id || "");
     }
-  }, [mySubjects, selectedSubjectId]);
+  }, [searchParams, mySubjects, selectedSubjectId]);
 
   const activeSubject = useMemo(
     () => mySubjects.find((s) => s.id === selectedSubjectId) || mySubjects[0] || null,
@@ -379,10 +384,20 @@ function UnifiedDocumentsContent() {
       }));
   }, [myTopics, subjectSections]);
 
-  const totalTopicsInSub = useMemo(() => {
+  const { totalTopicsInSub, doneTopicsInSub, subjectProgressPct } = useMemo(() => {
     const secIds = new Set(subjectSections.map((s) => s.id));
-    return myTopics.filter((t) => secIds.has(t.sectionId)).length;
-  }, [myTopics, subjectSections]);
+    const list = myTopics.filter((t) => secIds.has(t.sectionId));
+    const done = list.filter((t) => {
+      const st = getProgress(activeMember.id, t.id).status;
+      return st === "round_1" || st === "round_2" || st === "mastered";
+    }).length;
+    const pct = list.length > 0 ? Math.round((done / list.length) * 100) : 0;
+    return {
+      totalTopicsInSub: list.length,
+      doneTopicsInSub: done,
+      subjectProgressPct: pct,
+    };
+  }, [myTopics, subjectSections, getProgress, activeMember.id]);
 
   return (
     <div className="space-y-4">
@@ -491,12 +506,25 @@ function UnifiedDocumentsContent() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
         {/* COLUMN 1: Danh sách bài học theo Đề cương (Bài soạn & Slide) */}
         <section className="glass-card overflow-hidden lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-2.5">
               <NotebookPen className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                 {activeSubject?.name} — Bài soạn &amp; Slide
               </h2>
+              {totalTopicsInSub > 0 && (
+                <div className="flex items-center gap-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div
+                      className="h-full rounded-full bg-surgical-600 transition-all dark:bg-sky-400"
+                      style={{ width: `${subjectProgressPct}%` }}
+                    />
+                  </div>
+                  <span>
+                    {doneTopicsInSub}/{totalTopicsInSub} ({subjectProgressPct}%)
+                  </span>
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -601,7 +629,7 @@ function UnifiedDocumentsContent() {
                             return (
                               <div
                                 key={topic.id}
-                                className="flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                                className="group/row flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -626,6 +654,12 @@ function UnifiedDocumentsContent() {
                                     >
                                       {topic.title}
                                     </Link>
+
+                                    {topic.priority === "high" && (
+                                      <span className="hidden shrink-0 sm:inline-flex">
+                                        <PriorityBadge priority="high" />
+                                      </span>
+                                    )}
                                   </div>
 
                                   <div className="flex shrink-0 items-center gap-1.5">
@@ -656,28 +690,24 @@ function UnifiedDocumentsContent() {
                                       {slides.length > 0 ? `+ (${slides.length})` : "+ Slide"}
                                     </button>
 
-                                    {topic.priority === "high" && (
-                                      <span className="hidden sm:inline-flex">
-                                        <PriorityBadge priority="high" />
-                                      </span>
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      onClick={() => openEditTopic(topic)}
-                                      title="Sửa tên bài"
-                                      className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                                    >
-                                      <Edit3 className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => deleteTopic(topic.id)}
-                                      title="Xóa bài (Ctrl+Z để hoàn tác)"
-                                      className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </button>
+                                    <div className="flex items-center gap-0.5 transition sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100">
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditTopic(topic)}
+                                        title="Sửa tên bài"
+                                        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteTopic(topic.id)}
+                                        title="Xóa bài (Ctrl+Z để hoàn tác)"
+                                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                      </button>
+                                    </div>
                                   </div>
                                 </div>
 
@@ -737,7 +767,7 @@ function UnifiedDocumentsContent() {
         </section>
 
         {/* COLUMN 2: Sách & Giáo trình riêng cho môn thi đang chọn */}
-        <section className="glass-card overflow-hidden lg:col-span-4">
+        <section className="glass-card overflow-visible lg:col-span-4">
           <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />

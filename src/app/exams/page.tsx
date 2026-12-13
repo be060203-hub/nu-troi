@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ChevronDown,
@@ -25,7 +26,7 @@ import {
   type QuizQuestion,
 } from "@/types/quiz";
 import type { ExamPaper } from "@/types";
-import { SUBJECT_COLOR_HEX } from "@/lib/utils";
+import { cn, SUBJECT_COLOR_HEX } from "@/lib/utils";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   deleteExamQuizRow,
@@ -35,7 +36,8 @@ import {
 
 const GENERAL_KEY = "__general_exams__";
 
-export default function ExamsPage() {
+function ExamsPageContent() {
+  const searchParams = useSearchParams();
   const {
     activeMember,
     activeTrack,
@@ -48,6 +50,8 @@ export default function ExamsPage() {
   } = useStore();
 
   const [search, setSearch] = useState("");
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "in_progress" | "empty">("all");
   const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
 
   // Quiz bank & modals
@@ -60,6 +64,7 @@ export default function ExamsPage() {
   const [attemptTick, setAttemptTick] = useState(0);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [syncingNow, setSyncingNow] = useState(false);
+  const openedParamRef = useRef<string | null>(null);
 
   const syncQuizToCloud = useCallback(
     async (item: QuizBankItem, delayMs = 0) => {
@@ -157,9 +162,36 @@ export default function ExamsPage() {
     void runCloudSync();
   }, [runCloudSync]);
 
+  // Auto-open quiz when navigated via /exams?open=<paperId>
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (!openId || openedParamRef.current === openId) return;
+    const targetQuiz = quizBank[openId];
+    if (targetQuiz) {
+      openedParamRef.current = openId;
+      setActiveQuiz(targetQuiz);
+    }
+  }, [searchParams, quizBank]);
+
   const displayedSubjects = useMemo(
     () => [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder),
     [mySubjects]
+  );
+
+  // Reset subject filter if track changes
+  useEffect(() => {
+    if (
+      selectedSubjectFilter !== "all" &&
+      selectedSubjectFilter !== GENERAL_KEY &&
+      !displayedSubjects.some((s) => s.id === selectedSubjectFilter)
+    ) {
+      setSelectedSubjectFilter("all");
+    }
+  }, [displayedSubjects, selectedSubjectFilter]);
+
+  const readyCount = useMemo(
+    () => visibleExamPapers.filter((p) => Boolean(quizBank[p.id])).length,
+    [visibleExamPapers, quizBank]
   );
 
   const filtered = useMemo(() => {
@@ -172,13 +204,26 @@ export default function ExamsPage() {
         return (b.year || 0) - (a.year || 0);
       })
       .filter((p) => {
+        if (selectedSubjectFilter !== "all") {
+          if (selectedSubjectFilter === GENERAL_KEY && p.subjectId) return false;
+          if (selectedSubjectFilter !== GENERAL_KEY && p.subjectId !== selectedSubjectFilter) return false;
+        }
+        const quiz = quizBank[p.id];
+        if (statusFilter === "ready" && !quiz) return false;
+        if (statusFilter === "empty" && quiz) return false;
+        if (statusFilter === "in_progress") {
+          if (!quiz) return false;
+          const attempt = loadQuizAttempt(p.id);
+          const marked = attempt ? Object.keys(attempt.selectedAnswers || {}).length : 0;
+          if (marked === 0) return false;
+        }
         if (!q) return true;
         return (
           p.title.toLowerCase().includes(q) ||
           String(p.year || "").includes(q)
         );
       });
-  }, [visibleExamPapers, search, quizBank]);
+  }, [visibleExamPapers, search, quizBank, selectedSubjectFilter, statusFilter, attemptTick]);
 
   const subjectGroups = useMemo(() => {
     const groups: Array<{
@@ -203,12 +248,18 @@ export default function ExamsPage() {
       });
     }
 
-    return groups.filter((g) => (search.trim() ? g.papers.length > 0 : true));
-  }, [displayedSubjects, filtered, search]);
+    const isFiltering = Boolean(
+      search.trim() || selectedSubjectFilter !== "all" || statusFilter !== "all"
+    );
+    return groups.filter((g) => (isFiltering ? g.papers.length > 0 : true));
+  }, [displayedSubjects, filtered, search, selectedSubjectFilter, statusFilter]);
 
-  const isSubjectOpen = (key: string) => {
-    if (search.trim()) return true;
-    return openSubjects[key] ?? true;
+  const isSubjectOpen = (key: string, paperCount: number) => {
+    if (search.trim() || selectedSubjectFilter !== "all" || statusFilter !== "all") {
+      return true;
+    }
+    if (openSubjects[key] !== undefined) return openSubjects[key];
+    return paperCount > 0;
   };
 
   const renderPaperRow = (paper: ExamPaper) => {
@@ -314,10 +365,15 @@ export default function ExamsPage() {
       {/* Clean Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
-            <FileCheck2 className="h-5 w-5 text-surgical-600" />
-            Ngân hàng Đề thi
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
+              <FileCheck2 className="h-5 w-5 text-surgical-600" />
+              Ngân hàng Đề thi
+            </h2>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              {readyCount}/{visibleExamPapers.length} đề sẵn sàng làm
+            </span>
+          </div>
           <p className="mt-0.5 text-xs text-slate-500">
             Đồng bộ dùng chung cho tất cả thành viên cùng khối — ai cũng có thể thêm đề, làm bài và chỉnh sửa lời giải.
           </p>
@@ -360,73 +416,150 @@ export default function ExamsPage() {
         </div>
       )}
 
-      {/* Simple Search Bar */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm tên đề thi..."
-          className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-        />
+      {/* Subject Filter Pills + Search + Status Filter */}
+      <div className="glass-card space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedSubjectFilter("all")}
+            className={cn(
+              "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+              selectedSubjectFilter === "all"
+                ? "border-surgical-600 bg-surgical-600 text-white shadow-xs dark:border-sky-500 dark:bg-sky-600"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            )}
+          >
+            Tất cả ({visibleExamPapers.length})
+          </button>
+          {displayedSubjects.map((sub) => {
+            const active = selectedSubjectFilter === sub.id;
+            const dot = SUBJECT_COLOR_HEX[sub.id] || "#0f766e";
+            const count = visibleExamPapers.filter((p) => p.subjectId === sub.id).length;
+            return (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setSelectedSubjectFilter(sub.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                  active
+                    ? "border-surgical-600 bg-surgical-600 text-white shadow-xs dark:border-sky-500 dark:bg-sky-600"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                )}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: active ? "#ffffff" : dot }}
+                />
+                {sub.name}
+                <span className={cn("text-[10px]", active ? "text-white/80" : "text-slate-400")}>
+                  ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm tên đề thi hoặc năm..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
+            {(
+              [
+                { id: "all", label: "Tất cả" },
+                { id: "ready", label: "Sẵn sàng" },
+                { id: "in_progress", label: "Đang làm" },
+                { id: "empty", label: "Chưa nạp" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={cn(
+                  "rounded-lg px-2.5 py-1.5 font-semibold transition",
+                  statusFilter === tab.id
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Subject Groups */}
       <div className="space-y-3">
-        {subjectGroups.map((group) => {
-          const open = isSubjectOpen(group.key);
-          const colorHex = group.subjectId
-            ? SUBJECT_COLOR_HEX[group.subjectId] || "#0f766e"
-            : "#64748b";
+        {subjectGroups.length === 0 ? (
+          <div className="glass-card p-8 text-center text-xs text-slate-400">
+            Không có đề thi nào khớp với bộ lọc hiện tại.
+          </div>
+        ) : (
+          subjectGroups.map((group) => {
+            const open = isSubjectOpen(group.key, group.papers.length);
+            const colorHex = group.subjectId
+              ? SUBJECT_COLOR_HEX[group.subjectId] || "#0f766e"
+              : "#64748b";
 
-          return (
-            <section
-              key={group.key}
-              className="glass-card overflow-hidden border border-slate-200/80 dark:border-slate-800"
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  setOpenSubjects((prev) => ({
-                    ...prev,
-                    [group.key]: !open,
-                  }))
-                }
-                className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-900/50"
+            return (
+              <section
+                key={group.key}
+                className="glass-card overflow-hidden border border-slate-200/80 dark:border-slate-800"
               >
-                <div className="flex items-center gap-2.5">
-                  {open ? (
-                    <ChevronDown className="h-4 w-4 text-slate-400" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                  )}
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: colorHex }}
-                  />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {group.name}
-                  </h3>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {group.papers.length} đề
-                  </span>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenSubjects((prev) => ({
+                      ...prev,
+                      [group.key]: !open,
+                    }))
+                  }
+                  className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-900/50"
+                >
+                  <div className="flex items-center gap-2.5">
+                    {open ? (
+                      <ChevronDown className="h-4 w-4 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    )}
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: colorHex }}
+                    />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {group.name}
+                    </h3>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {group.papers.length} đề
+                    </span>
+                  </div>
+                </button>
 
-              {open && (
-                <div className="space-y-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-                  {group.papers.length === 0 ? (
-                    <p className="py-2 text-center text-xs text-slate-400">
-                      Chưa có đề nào cho môn này. Bấm &ldquo;Thêm đề thi&rdquo; để tạo mới.
-                    </p>
-                  ) : (
-                    group.papers.map(renderPaperRow)
-                  )}
-                </div>
-              )}
-            </section>
-          );
-        })}
+                {open && (
+                  <div className="space-y-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">
+                    {group.papers.length === 0 ? (
+                      <p className="py-2 text-center text-xs text-slate-400">
+                        Chưa có đề nào cho môn này. Bấm &ldquo;Thêm đề thi&rdquo; để tạo mới.
+                      </p>
+                    ) : (
+                      group.papers.map(renderPaperRow)
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })
+        )}
       </div>
 
       {/* Add Exam Modal */}
@@ -482,5 +615,19 @@ export default function ExamsPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function ExamsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="glass-card p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          Đang tải Ngân hàng Đề thi...
+        </div>
+      }
+    >
+      <ExamsPageContent />
+    </Suspense>
   );
 }

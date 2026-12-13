@@ -33,10 +33,10 @@ const PRIMARY_NAV = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/syllabus", label: "Tài liệu", icon: FolderOpen },
   { href: "/exams", label: "Đề thi", icon: FileCheck2 },
+  { href: "/timeline", label: "Lộ trình", icon: CalendarClock },
 ];
 
 const SECONDARY_NAV = [
-  { href: "/timeline", label: "Timeline lộ trình", icon: CalendarClock },
   { href: "/guide", label: "Cẩm nang ôn thi", icon: BookOpenCheck },
   { href: "/settings", label: "Cài đặt & Thành viên", icon: Settings },
 ];
