@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -64,6 +64,14 @@ export default function GuidePage() {
   const [activeTab, setActiveTab] = useState<"strategy" | "clinic_qa" | "ai_skills">(
     "strategy"
   );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "clinic_qa" || tab === "ai_skills" || tab === "strategy") {
+      setActiveTab(tab);
+    }
+  }, []);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<GuideFilter>("all");
   const [collapsedSections, setCollapsedSections] = useState<

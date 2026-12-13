@@ -38,6 +38,13 @@ import type {
   WeeklySprint,
   WorkspaceSettings,
 } from "@/types";
+import {
+  deleteQuizBankItem,
+  loadQuizBank,
+  saveQuizBankItem,
+  type QuizBankItem,
+  type QuizQuestion,
+} from "@/types/quiz";
 import { createSeedState } from "@/data/seed";
 import {
   calculateNextReview,
@@ -55,6 +62,7 @@ import {
   createInvitedMemberAccount,
   deleteClinicQuestionRow,
   deleteExamPaperRow,
+  deleteExamQuizRow,
   deletePhaseRow,
   deleteProfileRow,
   deleteResourceRow,
@@ -64,6 +72,7 @@ import {
   deleteTimelineEventRow,
   deleteTopicResourceRow,
   deleteTopicRow,
+  fetchExamQuizzesFromCloud,
   fetchWorkspaceFromSupabase,
   insertClinicQuestionRow,
   insertExamPaperRows,
@@ -82,6 +91,7 @@ import {
   updateTopicSprintRow,
   updateResourceRow,
   upsertExamPaperRow,
+  upsertExamQuizRow,
   upsertPhaseRow,
   upsertProgressRow,
   upsertSessionRow,
@@ -145,6 +155,12 @@ export interface StoreContextValue {
   visibleSessions: GroupSession[];
   visibleResources: Resource[];
   trackStudyNotes: StudyNote[];
+  quizBank: Record<string, QuizBankItem>;
+  quizSyncing: boolean;
+  quizSyncError: string | null;
+  syncQuizBankFromCloud: () => Promise<void>;
+  saveQuizToBank: (item: QuizBankItem, delayMs?: number) => void;
+  removeQuizFromBank: (examPaperId: string) => void;
   updateMySyllabusSubjects: (subjectIds: string[]) => void;
   resetMySyllabusCustomizations: () => void;
   updateMemberSyncPrefs: (memberId: string, prefs: MemberSyncPrefs) => void;
@@ -790,6 +806,127 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const trackStudyNotes = useMemo(
     () => state.studyNotes.filter((n) => n.track === activeTrack),
     [state.studyNotes, activeTrack]
+  );
+
+  // Unified Quiz Bank state & Cloud sync (shared between Dashboard & Exams)
+  const [quizBank, setQuizBank] = useState<Record<string, QuizBankItem>>({});
+  const [quizSyncing, setQuizSyncing] = useState(false);
+  const [quizSyncError, setQuizSyncError] = useState<string | null>(null);
+
+  const syncQuizToCloud = useCallback(
+    async (item: QuizBankItem, delayMs = 0) => {
+      if (!isCloudActive) return;
+      const client = getSupabaseClient();
+      if (!client) return;
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      let res = await upsertExamQuizRow(client, {
+        examPaperId: item.examPaperId,
+        track: activeTrack,
+        title: item.title,
+        subjectId: item.subjectId,
+        questions: item.questions,
+        updatedBy: activeMemberId,
+      });
+      if (res.error && res.error.toLowerCase().includes("foreign key")) {
+        await new Promise((r) => setTimeout(r, 700));
+        res = await upsertExamQuizRow(client, {
+          examPaperId: item.examPaperId,
+          track: activeTrack,
+          title: item.title,
+          subjectId: item.subjectId,
+          questions: item.questions,
+          updatedBy: activeMemberId,
+        });
+      }
+      if (res.error) {
+        setQuizSyncError(res.error);
+      } else {
+        setQuizSyncError(null);
+      }
+    },
+    [isCloudActive, activeTrack, activeMemberId]
+  );
+
+  const syncQuizBankFromCloud = useCallback(async () => {
+    const local = loadQuizBank();
+    setQuizBank(local);
+
+    if (!isCloudActive) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    setQuizSyncing(true);
+    const { rows, error } = await fetchExamQuizzesFromCloud(client);
+    if (error) {
+      setQuizSyncError(error);
+      setQuizSyncing(false);
+      return;
+    }
+
+    setQuizSyncError(null);
+    const cloudMap = new Map(rows.map((r) => [r.exam_paper_id, r]));
+    let merged = { ...local };
+
+    for (const row of rows) {
+      const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
+      const localItem = merged[row.exam_paper_id];
+      const localTime = localItem?.importedAt
+        ? Date.parse(localItem.importedAt)
+        : 0;
+
+      if (!localItem || cloudTime > localTime) {
+        const item: QuizBankItem = {
+          examPaperId: row.exam_paper_id,
+          title: row.title,
+          subjectId: row.subject_id,
+          importedAt: row.updated_at || new Date().toISOString(),
+          questions: Array.isArray(row.questions)
+            ? (row.questions as QuizQuestion[])
+            : [],
+        };
+        merged = saveQuizBankItem(item);
+      }
+    }
+
+    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
+    for (const item of Object.values(local)) {
+      if (!visiblePaperIds.has(item.examPaperId)) continue;
+      if (!cloudMap.has(item.examPaperId) && item.questions.length > 0) {
+        await syncQuizToCloud(item);
+      }
+    }
+
+    setQuizBank(merged);
+    setQuizSyncing(false);
+  }, [isCloudActive, visibleExamPapers, syncQuizToCloud]);
+
+  useEffect(() => {
+    void syncQuizBankFromCloud();
+  }, [syncQuizBankFromCloud]);
+
+  const saveQuizToBank = useCallback(
+    (item: QuizBankItem, delayMs = 0) => {
+      const nextBank = saveQuizBankItem(item);
+      setQuizBank(nextBank);
+      void syncQuizToCloud(item, delayMs);
+    },
+    [syncQuizToCloud]
+  );
+
+  const removeQuizFromBank = useCallback(
+    (examPaperId: string) => {
+      const nextBank = deleteQuizBankItem(examPaperId);
+      setQuizBank(nextBank);
+      if (isCloudActive) {
+        const client = getSupabaseClient();
+        if (client) {
+          void deleteExamQuizRow(client, examPaperId);
+        }
+      }
+    },
+    [isCloudActive]
   );
 
   const signIn = useCallback(
@@ -2343,6 +2480,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     visibleSessions,
     visibleResources,
     trackStudyNotes,
+    quizBank,
+    quizSyncing,
+    quizSyncError,
+    syncQuizBankFromCloud,
+    saveQuizToBank,
+    removeQuizFromBank,
     updateMySyllabusSubjects,
     resetMySyllabusCustomizations,
     updateMemberSyncPrefs,

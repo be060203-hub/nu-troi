@@ -26,20 +26,14 @@ import type {
 } from "@/types";
 import {
   cn,
+  daysBetween,
   formatDateVN,
   getTodayISO,
+  normalizeVN,
   TIME_SLOT_META,
   TIMELINE_EVENT_META,
   TRACK_META,
 } from "@/lib/utils";
-
-function daysUntil(isoDate: string): number {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const target = new Date(y, (m || 1) - 1, d || 1);
-  const now = new Date();
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - todayMidnight.getTime()) / 86400000);
-}
 
 const CATEGORIES: TimelineEventCategory[] = [
   "exam",
@@ -84,7 +78,7 @@ export default function TimelinePage() {
     activeTrack === "noi"
       ? state.settings.examDateNoi || state.settings.examDate
       : state.settings.examDate;
-  const remainingDays = daysUntil(trackExamDate);
+  const remainingDays = daysBetween(today, trackExamDate);
 
   const [query, setQuery] = useState("");
   const [catFilter, setCatFilter] = useState<TimelineEventCategory | "all">(
@@ -248,16 +242,16 @@ export default function TimelinePage() {
 
   // Filtered & grouped events
   const { todayEvents, upcomingEvents, pastEvents } = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeVN(query.trim());
     const filtered = visibleTimelineEvents.filter((ev) => {
       if (catFilter !== "all" && ev.category !== catFilter) return false;
       if (q) {
         const subName = ev.subjectId
-          ? subjectMap.get(ev.subjectId)?.name.toLowerCase() || ""
+          ? normalizeVN(subjectMap.get(ev.subjectId)?.name || "")
           : "";
         return (
-          ev.title.toLowerCase().includes(q) ||
-          ev.note.toLowerCase().includes(q) ||
+          normalizeVN(ev.title).includes(q) ||
+          normalizeVN(ev.note).includes(q) ||
           subName.includes(q)
         );
       }
@@ -289,7 +283,7 @@ export default function TimelinePage() {
   const renderEventRow = (ev: TimelineEvent, isPast = false) => {
     const sub = ev.subjectId ? subjectMap.get(ev.subjectId) : null;
     const slot = ev.timeSlot || "all_day";
-    const diff = daysUntil(ev.startDate);
+    const diff = daysBetween(today, ev.startDate);
     const rangeText =
       ev.endDate && ev.endDate !== ev.startDate
         ? `${formatDateVN(ev.startDate)} → ${formatDateVN(ev.endDate)}`

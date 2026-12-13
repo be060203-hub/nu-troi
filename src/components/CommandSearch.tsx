@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { formatDateVN, TIMELINE_EVENT_META, topicHref } from "@/lib/utils";
+import { formatDateVN, normalizeVN, TIMELINE_EVENT_META, topicHref } from "@/lib/utils";
 
 export function CommandSearch() {
   const {
@@ -40,7 +40,7 @@ export function CommandSearch() {
   }, [commandOpen]);
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeVN(query.trim());
     if (!q) {
       return {
         topics: myTopics.slice(0, 4),
@@ -56,10 +56,10 @@ export function CommandSearch() {
       .filter((t) => {
         const p = getProgress(activeMember.id, t.id);
         return (
-          t.title.toLowerCase().includes(q) ||
-          (t.lecturerTag || "").toLowerCase().includes(q) ||
-          (t.studyTip || "").toLowerCase().includes(q) ||
-          (p.personalNote || "").toLowerCase().includes(q)
+          normalizeVN(t.title).includes(q) ||
+          normalizeVN(t.lecturerTag || "").includes(q) ||
+          normalizeVN(t.studyTip || "").includes(q) ||
+          normalizeVN(p.personalNote || "").includes(q)
         );
       })
       .slice(0, 6);
@@ -67,14 +67,11 @@ export function CommandSearch() {
     const studyNotes = trackStudyNotes
       .filter((sn) => {
         const topic = myTopics.find((t) => t.id === sn.topicId);
-        const topicMatch = topic?.title.toLowerCase().includes(q);
+        const topicMatch = topic ? normalizeVN(topic.title).includes(q) : false;
         const sectionMatch = sn.sections.some(
           (sec) =>
-            sec.title.toLowerCase().includes(q) ||
-            sec.contentHtml
-              .replace(/<[^>]*>/g, " ")
-              .toLowerCase()
-              .includes(q)
+            normalizeVN(sec.title).includes(q) ||
+            normalizeVN(sec.contentHtml.replace(/<[^>]*>/g, " ")).includes(q)
         );
         return Boolean(topicMatch || sectionMatch);
       })
@@ -83,33 +80,33 @@ export function CommandSearch() {
     const examPapers = visibleExamPapers
       .filter(
         (ep) =>
-          ep.title.toLowerCase().includes(q) ||
-          (ep.notes || "").toLowerCase().includes(q)
+          normalizeVN(ep.title).includes(q) ||
+          normalizeVN(ep.notes || "").includes(q)
       )
       .slice(0, 4);
 
     const timelineEvents = visibleTimelineEvents
       .filter(
         (ev) =>
-          ev.title.toLowerCase().includes(q) ||
-          (ev.note || "").toLowerCase().includes(q)
+          normalizeVN(ev.title).includes(q) ||
+          normalizeVN(ev.note || "").includes(q)
       )
       .slice(0, 4);
 
     const resources = visibleResources
       .filter(
         (r) =>
-          r.title.toLowerCase().includes(q) ||
-          r.sourceLabel.toLowerCase().includes(q)
+          normalizeVN(r.title).includes(q) ||
+          normalizeVN(r.sourceLabel).includes(q)
       )
       .slice(0, 4);
 
     const questions = state.clinicQuestions
       .filter(
         (c) =>
-          c.question.toLowerCase().includes(q) ||
-          c.targetLecturer.toLowerCase().includes(q) ||
-          c.answer.toLowerCase().includes(q)
+          normalizeVN(c.question).includes(q) ||
+          normalizeVN(c.targetLecturer).includes(q) ||
+          normalizeVN(c.answer).includes(q)
       )
       .slice(0, 4);
 
@@ -360,7 +357,7 @@ export function CommandSearch() {
                     type="button"
                     onClick={() => {
                       setCommandOpen(false);
-                      router.push("/clinic-qa");
+                      router.push("/guide?tab=clinic_qa");
                     }}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-slate-100 dark:hover:bg-slate-800"
                   >

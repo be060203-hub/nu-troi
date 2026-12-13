@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -18,35 +18,28 @@ import { useStore } from "@/context/StoreContext";
 import { ExamQuizImportModal } from "@/components/ExamQuizImportModal";
 import { ExamQuizRunner } from "@/components/ExamQuizRunner";
 import {
-  deleteQuizBankItem,
   loadQuizAttempt,
-  loadQuizBank,
-  saveQuizBankItem,
   type QuizBankItem,
-  type QuizQuestion,
 } from "@/types/quiz";
 import type { ExamPaper } from "@/types";
-import { cn, SUBJECT_COLOR_HEX } from "@/lib/utils";
-import { getSupabaseClient } from "@/lib/supabase";
-import {
-  deleteExamQuizRow,
-  fetchExamQuizzesFromCloud,
-  upsertExamQuizRow,
-} from "@/lib/supabaseSync";
+import { cn, normalizeVN, SUBJECT_COLOR_HEX } from "@/lib/utils";
 
 const GENERAL_KEY = "__general_exams__";
 
 function ExamsPageContent() {
   const searchParams = useSearchParams();
   const {
-    activeMember,
     activeTrack,
     mySubjects,
     visibleExamPapers,
+    quizBank,
+    quizSyncing: syncingNow,
+    quizSyncError: syncErrorMsg,
+    syncQuizBankFromCloud: runCloudSync,
+    saveQuizToBank,
+    removeQuizFromBank,
     addExamPaper,
     deleteExamPaper,
-    isSupabaseReady,
-    localPreviewMode,
   } = useStore();
 
   const [search, setSearch] = useState("");
@@ -54,113 +47,14 @@ function ExamsPageContent() {
   const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "in_progress" | "empty">("all");
   const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
 
-  // Quiz bank & modals
-  const [quizBank, setQuizBank] = useState<Record<string, QuizBankItem>>({});
+  // Quiz modals
   const [quizImportOpen, setQuizImportOpen] = useState(false);
   const [quizImportTarget, setQuizImportTarget] = useState<ExamPaper | null>(
     null
   );
   const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
   const [attemptTick, setAttemptTick] = useState(0);
-  const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
-  const [syncingNow, setSyncingNow] = useState(false);
   const openedParamRef = useRef<string | null>(null);
-
-  const syncQuizToCloud = useCallback(
-    async (item: QuizBankItem, delayMs = 0) => {
-      if (!isSupabaseReady || localPreviewMode) return;
-      const client = getSupabaseClient();
-      if (!client) return;
-      if (delayMs > 0) {
-        await new Promise((r) => setTimeout(r, delayMs));
-      }
-      let res = await upsertExamQuizRow(client, {
-        examPaperId: item.examPaperId,
-        track: activeTrack,
-        title: item.title,
-        subjectId: item.subjectId,
-        questions: item.questions,
-        updatedBy: activeMember.id,
-      });
-      // Retry once after 700ms in case parent exam_papers row was still committing
-      if (res.error && res.error.toLowerCase().includes("foreign key")) {
-        await new Promise((r) => setTimeout(r, 700));
-        res = await upsertExamQuizRow(client, {
-          examPaperId: item.examPaperId,
-          track: activeTrack,
-          title: item.title,
-          subjectId: item.subjectId,
-          questions: item.questions,
-          updatedBy: activeMember.id,
-        });
-      }
-      if (res.error) {
-        setSyncErrorMsg(res.error);
-      } else {
-        setSyncErrorMsg(null);
-      }
-    },
-    [isSupabaseReady, localPreviewMode, activeTrack, activeMember.id]
-  );
-
-  const runCloudSync = useCallback(async () => {
-    const local = loadQuizBank();
-    setQuizBank(local);
-
-    if (!isSupabaseReady || localPreviewMode) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-
-    setSyncingNow(true);
-    const { rows, error } = await fetchExamQuizzesFromCloud(client);
-    if (error) {
-      setSyncErrorMsg(error);
-      setSyncingNow(false);
-      return;
-    }
-
-    setSyncErrorMsg(null);
-    const cloudMap = new Map(rows.map((r) => [r.exam_paper_id, r]));
-    let merged = { ...local };
-
-    // 1. Pull cloud quizzes that are missing or newer than local
-    for (const row of rows) {
-      const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
-      const localItem = merged[row.exam_paper_id];
-      const localTime = localItem?.importedAt
-        ? Date.parse(localItem.importedAt)
-        : 0;
-
-      if (!localItem || cloudTime > localTime) {
-        const item: QuizBankItem = {
-          examPaperId: row.exam_paper_id,
-          title: row.title,
-          subjectId: row.subject_id,
-          importedAt: row.updated_at || new Date().toISOString(),
-          questions: Array.isArray(row.questions)
-            ? (row.questions as QuizQuestion[])
-            : [],
-        };
-        merged = saveQuizBankItem(item);
-      }
-    }
-
-    // 2. Auto-backfill local quizzes that belong to visible track papers but aren't on cloud yet
-    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
-    for (const item of Object.values(local)) {
-      if (!visiblePaperIds.has(item.examPaperId)) continue;
-      if (!cloudMap.has(item.examPaperId) && item.questions.length > 0) {
-        await syncQuizToCloud(item);
-      }
-    }
-
-    setQuizBank(merged);
-    setSyncingNow(false);
-  }, [isSupabaseReady, localPreviewMode, visibleExamPapers, syncQuizToCloud]);
-
-  useEffect(() => {
-    void runCloudSync();
-  }, [runCloudSync]);
 
   // Auto-open quiz when navigated via /exams?open=<paperId>
   useEffect(() => {
@@ -195,7 +89,7 @@ function ExamsPageContent() {
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeVN(search.trim());
     return [...visibleExamPapers]
       .sort((a, b) => {
         const aHasQuiz = Boolean(quizBank[a.id]);
@@ -219,7 +113,7 @@ function ExamsPageContent() {
         }
         if (!q) return true;
         return (
-          p.title.toLowerCase().includes(q) ||
+          normalizeVN(p.title).includes(q) ||
           String(p.year || "").includes(q)
         );
       });
@@ -343,11 +237,7 @@ function ExamsPageContent() {
             onClick={() => {
               if (window.confirm(`Xóa đề "${paper.title}"?`)) {
                 deleteExamPaper(paper.id);
-                setQuizBank(deleteQuizBankItem(paper.id));
-                const client = getSupabaseClient();
-                if (client && isSupabaseReady && !localPreviewMode) {
-                  void deleteExamQuizRow(client, paper.id);
-                }
+                removeQuizFromBank(paper.id);
               }
             }}
             title="Xóa đề thi"
@@ -591,9 +481,7 @@ function ExamsPageContent() {
             });
             finalQuiz = { ...quiz, examPaperId: created.id };
           }
-          const nextBank = saveQuizBankItem(finalQuiz);
-          setQuizBank(nextBank);
-          void syncQuizToCloud(finalQuiz, createPaperMeta ? 350 : 0);
+          saveQuizToBank(finalQuiz, createPaperMeta ? 350 : 0);
           setActiveQuiz(finalQuiz);
         }}
       />
@@ -607,9 +495,7 @@ function ExamsPageContent() {
             setAttemptTick((t) => t + 1);
           }}
           onUpdateQuiz={(updatedQuiz) => {
-            const nextBank = saveQuizBankItem(updatedQuiz);
-            setQuizBank(nextBank);
-            void syncQuizToCloud(updatedQuiz);
+            saveQuizToBank(updatedQuiz);
             setActiveQuiz(updatedQuiz);
           }}
         />

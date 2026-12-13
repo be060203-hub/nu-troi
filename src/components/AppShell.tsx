@@ -41,6 +41,18 @@ const SECONDARY_NAV = [
   { href: "/settings", label: "Cài đặt & Thành viên", icon: Settings },
 ];
 
+function isNavActive(href: string, pathname: string): boolean {
+  if (href === "/") return pathname === "/";
+  if (href === "/syllabus") {
+    return (
+      pathname.startsWith("/syllabus") ||
+      pathname.startsWith("/topics") ||
+      pathname.startsWith("/library")
+    );
+  }
+  return pathname.startsWith(href);
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
@@ -206,10 +218,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <nav className="hidden items-center gap-1 lg:flex">
               {PRIMARY_NAV.map((item) => {
                 const Icon = item.icon;
-                const active =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
+                const active = isNavActive(item.href, pathname);
                 return (
                   <Link
                     key={item.href}
@@ -322,7 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <div className="py-1">
                       {SECONDARY_NAV.map((item) => {
                         const Icon = item.icon;
-                        const active = (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
+                        const active = isNavActive(item.href, pathname);
                         return (
                           <Link
                             key={item.href}
@@ -418,10 +427,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : (item.href === "/syllabus" ? pathname.startsWith("/syllabus") || pathname.startsWith("/topics") || pathname.startsWith("/library") : pathname.startsWith(item.href));
+            const active = isNavActive(item.href, pathname);
             return (
               <Link
                 key={item.href}

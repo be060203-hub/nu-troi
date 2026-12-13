@@ -35,8 +35,10 @@ import { PriorityBadge } from "@/components/StatusBadge";
 import type { ProgressStatus, Resource, ResourceTrack, Topic, TopicPriority } from "@/types";
 import {
   cn,
+  normalizeVN,
   PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
+  topicHref,
   TRACK_META,
 } from "@/lib/utils";
 import {
@@ -44,15 +46,6 @@ import {
   downloadTextFile,
   SYLLABUS_TOPICS_TXT_TEMPLATE,
 } from "@/lib/txtTemplatesAndSkills";
-
-function normalizeVN(str: string): string {
-  return str
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase();
-}
 
 const STATUS_CYCLE: ProgressStatus[] = [
   "not_started",
@@ -649,7 +642,7 @@ function UnifiedDocumentsContent() {
 
                                     {/* Direct Link to Bài soạn chung */}
                                     <Link
-                                      href={`/topics/${topic.id}`}
+                                      href={topicHref(topic.id)}
                                       className="truncate text-xs font-semibold text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
                                     >
                                       {topic.title}
@@ -665,7 +658,7 @@ function UnifiedDocumentsContent() {
                                   <div className="flex shrink-0 items-center gap-1.5">
                                     {/* Bài soạn button */}
                                     <Link
-                                      href={`/topics/${topic.id}`}
+                                      href={topicHref(topic.id)}
                                       className={cn(
                                         "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
                                         filledSections > 0

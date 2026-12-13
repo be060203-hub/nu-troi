@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -15,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { loadQuizBank, type QuizBankItem } from "@/types/quiz";
 import {
   daysBetween,
   formatDateVN,
@@ -35,6 +34,7 @@ export default function DashboardPage() {
     mySections,
     myTopics,
     visibleExamPapers,
+    quizBank,
     getProgress,
     markTopicReviewed,
     updateSettings,
@@ -49,11 +49,6 @@ export default function DashboardPage() {
 
   const [editingExamDate, setEditingExamDate] = useState(false);
   const [draftExamDate, setDraftExamDate] = useState(activeExamDate);
-  const [quizBank, setQuizBank] = useState<Record<string, QuizBankItem>>({});
-
-  useEffect(() => {
-    setQuizBank(loadQuizBank());
-  }, []);
 
   const overallStats = useMemo(() => {
     const total = myTopics.length;
