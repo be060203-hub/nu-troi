@@ -62,6 +62,36 @@ function normalizeResourceTrack(raw?: string | null): ResourceTrack {
   return "both";
 }
 
+const CLINIC_ASSIGNEE_PREFIX_RE = /^\[assignee:([^\]]+)\]\s*/;
+
+export function encodeClinicTarget(
+  targetLecturer: string,
+  assignedTo?: string | null
+): string {
+  const clean = (targetLecturer || "")
+    .replace(CLINIC_ASSIGNEE_PREFIX_RE, "")
+    .trim();
+  if (assignedTo && assignedTo.trim()) {
+    return `[assignee:${assignedTo.trim()}] ${clean}`;
+  }
+  return clean;
+}
+
+export function decodeClinicTarget(raw?: string | null): {
+  targetLecturer: string;
+  assignedTo: string | null;
+} {
+  const str = (raw || "").trim();
+  const match = str.match(CLINIC_ASSIGNEE_PREFIX_RE);
+  if (!match) {
+    return { targetLecturer: str, assignedTo: null };
+  }
+  return {
+    assignedTo: match[1].trim() || null,
+    targetLecturer: str.slice(match[0].length).trim(),
+  };
+}
+
 export interface CloudWorkspaceResult {
   members: MemberProfile[];
   subjects: Subject[];
@@ -240,18 +270,22 @@ export async function fetchWorkspaceFromSupabase(
     track: normalizeStudyTrack(r.track),
   }));
 
-  const clinicQuestions: ClinicQuestion[] = (clinicRes.data || []).map((r) => ({
-    id: r.id,
-    topicId: r.topic_id || null,
-    subjectId: r.subject_id || null,
-    question: r.question,
-    targetLecturer: r.target_lecturer,
-    status: (r.status === "resolved" ? "resolved" : "pending") as "pending" | "resolved",
-    answer: r.answer || "",
-    askedBy: r.asked_by || "",
-    createdAt: r.created_at ? String(r.created_at).slice(0, 10) : "",
-    resolvedAt: r.resolved_at ? String(r.resolved_at).slice(0, 10) : null,
-  }));
+  const clinicQuestions: ClinicQuestion[] = (clinicRes.data || []).map((r) => {
+    const parsedTarget = decodeClinicTarget(r.target_lecturer);
+    return {
+      id: r.id,
+      topicId: r.topic_id || null,
+      subjectId: r.subject_id || null,
+      question: r.question,
+      targetLecturer: parsedTarget.targetLecturer,
+      assignedTo: parsedTarget.assignedTo,
+      status: (r.status === "resolved" ? "resolved" : "pending") as "pending" | "resolved",
+      answer: r.answer || "",
+      askedBy: r.asked_by || "",
+      createdAt: r.created_at ? String(r.created_at).slice(0, 10) : "",
+      resolvedAt: r.resolved_at ? String(r.resolved_at).slice(0, 10) : null,
+    };
+  });
 
   const examPapers: ExamPaper[] = (examPapersRes.data || []).map((r) => ({
     id: r.id,
@@ -471,7 +505,7 @@ export async function seedWorkspaceToSupabase(
         topic_id: q.topicId || null,
         subject_id: q.subjectId || null,
         question: q.question,
-        target_lecturer: q.targetLecturer,
+        target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo),
         status: q.status,
         answer: q.answer,
         asked_by: actorId,
@@ -1036,7 +1070,7 @@ export async function insertClinicQuestionRow(
       topic_id: q.topicId || null,
       subject_id: q.subjectId || null,
       question: q.question,
-      target_lecturer: q.targetLecturer,
+      target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo),
       status: q.status,
       answer: q.answer,
       asked_by: safeUuid(q.askedBy, currentUserId),
@@ -1052,18 +1086,30 @@ export async function updateClinicQuestionRow(
   client: SupabaseClient,
   id: string,
   patch: {
-    status: "pending" | "resolved";
+    status?: "pending" | "resolved";
     answer?: string;
     resolvedAt?: string | null;
+    targetLecturer?: string;
+    assignedTo?: string | null;
   }
 ): Promise<void> {
-  const payload: Record<string, unknown> = {
-    status: patch.status,
-    resolved_at: patch.resolvedAt ?? null,
-  };
+  const payload: Record<string, unknown> = {};
+  if (patch.status !== undefined) {
+    payload.status = patch.status;
+  }
+  if (patch.resolvedAt !== undefined) {
+    payload.resolved_at = patch.resolvedAt;
+  }
   if (patch.answer !== undefined) {
     payload.answer = patch.answer;
   }
+  if (patch.targetLecturer !== undefined) {
+    payload.target_lecturer = encodeClinicTarget(
+      patch.targetLecturer,
+      patch.assignedTo
+    );
+  }
+  if (Object.keys(payload).length === 0) return;
   const { error } = await client
     .from("clinic_questions")
     .update(payload)

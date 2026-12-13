@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   Download,
@@ -35,6 +36,8 @@ import { PriorityBadge } from "@/components/StatusBadge";
 import type { ProgressStatus, Resource, ResourceTrack, Topic, TopicPriority } from "@/types";
 import {
   cn,
+  daysBetween,
+  getTodayISO,
   normalizeVN,
   PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
@@ -68,6 +71,8 @@ function UnifiedDocumentsContent() {
     getProgress,
     updateTopicStatus,
     getStudyNote,
+    getStudyNoteDeadline,
+    setStudyNoteDeadline,
     addSection,
     updateSection,
     deleteSection,
@@ -618,6 +623,7 @@ function UnifiedDocumentsContent() {
                               ).length || 0;
                             const totalSections = note?.sections.length || 0;
                             const slides = topicSlidesMap.get(topic.id) || [];
+                            const noteDeadline = getStudyNoteDeadline(topic.id);
 
                             return (
                               <div
@@ -655,7 +661,45 @@ function UnifiedDocumentsContent() {
                                     )}
                                   </div>
 
-                                  <div className="flex shrink-0 items-center gap-1.5">
+                                  <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                                    {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+                                    <div
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
+                                        noteDeadline
+                                          ? daysBetween(getTodayISO(), noteDeadline) < 0
+                                            ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                                            : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                                          : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                                      )}
+                                      title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
+                                    >
+                                      <CalendarClock className="h-3 w-3 shrink-0" />
+                                      <input
+                                        type="date"
+                                        value={noteDeadline || ""}
+                                        onChange={(e) =>
+                                          setStudyNoteDeadline(
+                                            topic.id,
+                                            e.target.value || null
+                                          )
+                                        }
+                                        className="w-[98px] bg-transparent text-[10px] font-semibold focus:outline-none"
+                                      />
+                                      {noteDeadline && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setStudyNoteDeadline(topic.id, null)
+                                          }
+                                          className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                                          title="Xóa deadline"
+                                        >
+                                          <X className="h-2.5 w-2.5" />
+                                        </button>
+                                      )}
+                                    </div>
+
                                     {/* Bài soạn button */}
                                     <Link
                                       href={topicHref(topic.id)}

@@ -267,6 +267,7 @@ export interface StoreContextValue {
   importExamPapers: (rawText: string) => number;
   updateExamPaper: (paper: ExamPaper) => void;
   deleteExamPaper: (id: string) => void;
+  setExamDeadline: (paperId: string, deadlineISO: string | null) => void;
   addTimelineEvent: (input: Omit<TimelineEvent, "id">) => TimelineEvent;
   updateTimelineEvent: (event: TimelineEvent) => void;
   deleteTimelineEvent: (id: string) => void;
@@ -277,7 +278,9 @@ export interface StoreContextValue {
     subjectId: string | null;
     question: string;
     targetLecturer: string;
+    assignedTo?: string | null;
   }) => void;
+  updateClinicQuestionAssignee: (id: string, assignedTo: string | null) => void;
   resolveClinicQuestion: (id: string, answer: string) => void;
   reopenClinicQuestion: (id: string) => void;
   deleteClinicQuestion: (id: string) => void;
@@ -303,6 +306,8 @@ export interface StoreContextValue {
   ) => void;
   replaceStudyNoteSections: (topicId: string, sections: NoteSection[]) => void;
   setStudyNoteAssignee: (topicId: string, assigneeId: string | null) => void;
+  setStudyNoteDeadline: (topicId: string, deadlineISO: string | null) => void;
+  getStudyNoteDeadline: (topicId: string) => string | null;
 
   // Settings & Members
   updateMemberProfile: (member: MemberProfile) => void;
@@ -1349,6 +1354,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (topicId: string) => {
       const targetTopic = stateRef.current.topics.find((t) => t.id === topicId);
       if (!targetTopic) return;
+      const linkedEventIds = stateRef.current.timelineEvents
+        .filter((ev) => ev.id.startsWith(`te_dl_note_${topicId}_`))
+        .map((ev) => ev.id);
 
       setUserState((prev) => ({
         ...prev,
@@ -1357,8 +1365,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         topicResources: prev.topicResources.filter(
           (tr) => tr.topicId !== topicId
         ),
+        timelineEvents:
+          linkedEventIds.length > 0
+            ? prev.timelineEvents.filter(
+                (ev) => !linkedEventIds.includes(ev.id)
+              )
+            : prev.timelineEvents,
       }));
-      void persistToCloud((client) => deleteTopicRow(client, topicId));
+      void persistToCloud(async (client) => {
+        await deleteTopicRow(client, topicId);
+        for (const evId of linkedEventIds) {
+          await deleteTimelineEventRow(client, evId);
+        }
+      });
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -1767,13 +1786,75 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteExamPaper = useCallback(
     (id: string) => {
+      const linkedEventId = `te_dl_exam_${id}`;
+      const hasLinkedEvent = stateRef.current.timelineEvents.some(
+        (ev) => ev.id === linkedEventId
+      );
       setUserState((prev) => ({
         ...prev,
         examPapers: prev.examPapers.filter((p) => p.id !== id),
+        timelineEvents: hasLinkedEvent
+          ? prev.timelineEvents.filter((ev) => ev.id !== linkedEventId)
+          : prev.timelineEvents,
       }));
-      void persistToCloud((client) => deleteExamPaperRow(client, id));
+      void persistToCloud(async (client) => {
+        await deleteExamPaperRow(client, id);
+        if (hasLinkedEvent) {
+          await deleteTimelineEventRow(client, linkedEventId);
+        }
+      });
     },
     [persistToCloud]
+  );
+
+  const setExamDeadline = useCallback(
+    (paperId: string, deadlineISO: string | null) => {
+      const paper = stateRef.current.examPapers.find((p) => p.id === paperId);
+      if (!paper) return;
+      const cleanDate = deadlineISO?.trim() || null;
+      const updatedPaper: ExamPaper = { ...paper, reviewDate: cleanDate };
+      const evId = `te_dl_exam_${paper.id}`;
+      const linkedEvent: TimelineEvent | null = cleanDate
+        ? {
+            id: evId,
+            title: `Deadline đề: ${paper.title}`,
+            category: "exam",
+            startDate: cleanDate,
+            endDate: cleanDate,
+            timeSlot: "all_day",
+            note: `exam:${paper.id}`,
+            subjectId: paper.subjectId || null,
+            track: paper.track || activeTrack,
+            createdBy: activeMemberId,
+          }
+        : null;
+
+      setUserState((prev) => {
+        const nextPapers = prev.examPapers.map((p) =>
+          p.id === paperId ? updatedPaper : p
+        );
+        const filteredEvents = prev.timelineEvents.filter(
+          (ev) => ev.id !== evId
+        );
+        return {
+          ...prev,
+          examPapers: nextPapers,
+          timelineEvents: linkedEvent
+            ? [...filteredEvents, linkedEvent]
+            : filteredEvents,
+        };
+      });
+
+      void persistToCloud(async (client, userId) => {
+        await upsertExamPaperRow(client, updatedPaper, userId);
+        if (linkedEvent) {
+          await upsertTimelineEventRow(client, linkedEvent, userId);
+        } else {
+          await deleteTimelineEventRow(client, evId);
+        }
+      });
+    },
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const addTimelineEvent = useCallback(
@@ -1828,13 +1909,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       subjectId: string | null;
       question: string;
       targetLecturer: string;
+      assignedTo?: string | null;
     }) => {
       const newQ: ClinicQuestion = {
         id: `cq_${Date.now()}`,
         topicId: input.topicId,
         subjectId: input.subjectId,
         question: input.question.trim(),
-        targetLecturer: input.targetLecturer.trim(),
+        targetLecturer: input.targetLecturer.trim() || "Giảng viên lâm sàng",
+        assignedTo: input.assignedTo || null,
         status: "pending",
         answer: "",
         askedBy: activeMemberId,
@@ -1850,6 +1933,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
     },
     [activeMemberId, persistToCloud]
+  );
+
+  const updateClinicQuestionAssignee = useCallback(
+    (id: string, assignedTo: string | null) => {
+      const target = stateRef.current.clinicQuestions.find((q) => q.id === id);
+      if (!target) return;
+      const cleanAssignee = assignedTo?.trim() || null;
+      setUserState((prev) => ({
+        ...prev,
+        clinicQuestions: prev.clinicQuestions.map((q) =>
+          q.id === id ? { ...q, assignedTo: cleanAssignee } : q
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateClinicQuestionRow(client, id, {
+          targetLecturer: target.targetLecturer,
+          assignedTo: cleanAssignee,
+        })
+      );
+    },
+    [persistToCloud]
   );
 
   const resolveClinicQuestion = useCallback(
@@ -2137,6 +2241,62 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  const getStudyNoteDeadline = useCallback(
+    (topicId: string): string | null => {
+      const evId = `te_dl_note_${topicId}_${activeTrack}`;
+      return (
+        visibleTimelineEvents.find((ev) => ev.id === evId)?.startDate || null
+      );
+    },
+    [visibleTimelineEvents, activeTrack]
+  );
+
+  const setStudyNoteDeadline = useCallback(
+    (topicId: string, deadlineISO: string | null) => {
+      const cleanDate = deadlineISO?.trim() || null;
+      const evId = `te_dl_note_${topicId}_${activeTrack}`;
+      const topic = stateRef.current.topics.find((t) => t.id === topicId);
+      const section = topic
+        ? stateRef.current.sections.find((s) => s.id === topic.sectionId)
+        : undefined;
+      const linkedEvent: TimelineEvent | null = cleanDate
+        ? {
+            id: evId,
+            title: `Deadline bài soạn: ${topic?.title || topicId}`,
+            category: "study",
+            startDate: cleanDate,
+            endDate: cleanDate,
+            timeSlot: "all_day",
+            note: `topic:${topicId}`,
+            subjectId: section?.subjectId || null,
+            track: activeTrack,
+            createdBy: activeMemberId,
+          }
+        : null;
+
+      setUserState((prev) => {
+        const filteredEvents = prev.timelineEvents.filter(
+          (ev) => ev.id !== evId
+        );
+        return {
+          ...prev,
+          timelineEvents: linkedEvent
+            ? [...filteredEvents, linkedEvent]
+            : filteredEvents,
+        };
+      });
+
+      void persistToCloud(async (client, userId) => {
+        if (linkedEvent) {
+          await upsertTimelineEventRow(client, linkedEvent, userId);
+        } else {
+          await deleteTimelineEventRow(client, evId);
+        }
+      });
+    },
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const removeMember = useCallback(
@@ -2536,10 +2696,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     importExamPapers,
     updateExamPaper,
     deleteExamPaper,
+    setExamDeadline,
     addTimelineEvent,
     updateTimelineEvent,
     deleteTimelineEvent,
     addClinicQuestion,
+    updateClinicQuestionAssignee,
     resolveClinicQuestion,
     reopenClinicQuestion,
     deleteClinicQuestion,
@@ -2552,6 +2714,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     reorderStudyNoteSection,
     replaceStudyNoteSections,
     setStudyNoteAssignee,
+    setStudyNoteDeadline,
+    getStudyNoteDeadline,
     updateMemberProfile,
     removeMember,
     createMemberAccount,

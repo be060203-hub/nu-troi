@@ -214,7 +214,12 @@ export function TimelineChart({
 
       if (filters.meetings) {
         for (const ep of visibleExamPapers) {
-          if (ep.reviewDate === dateISO) {
+          if (
+            ep.reviewDate === dateISO &&
+            !visibleTimelineEvents.some(
+              (ev) => ev.id === `te_dl_exam_${ep.id}`
+            )
+          ) {
             const slot: TimelineTimeSlot = ep.reviewTime
               ? ep.reviewTime < "12:00"
                 ? "morning"

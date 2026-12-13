@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import {
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronRight,
@@ -175,9 +176,12 @@ export function StudyNoteWorkspace({
     reorderStudyNoteSection,
     replaceStudyNoteSections,
     setStudyNoteAssignee,
+    getStudyNoteDeadline,
+    setStudyNoteDeadline,
   } = useStore();
 
   const studyNote = getStudyNote(topicId, activeTrack);
+  const noteDeadline = getStudyNoteDeadline(topicId);
   const sections = studyNote?.sections || [];
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -596,6 +600,38 @@ export function StudyNoteWorkspace({
                   className="inline-block h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: assignee.avatarColor }}
                 />
+              )}
+            </div>
+
+            {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+            <div
+              className={cn(
+                "flex items-center gap-1.5 rounded-xl border px-2.5 py-1",
+                noteDeadline
+                  ? "border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-200"
+                  : "border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
+              )}
+              title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
+            >
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+              <span className="text-[11px] font-medium">Deadline:</span>
+              <input
+                type="date"
+                value={noteDeadline || ""}
+                onChange={(e) =>
+                  setStudyNoteDeadline(topicId, e.target.value || null)
+                }
+                className="bg-transparent text-xs font-semibold outline-none"
+              />
+              {noteDeadline && (
+                <button
+                  type="button"
+                  onClick={() => setStudyNoteDeadline(topicId, null)}
+                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  title="Xóa deadline"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               )}
             </div>
           </div>

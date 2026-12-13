@@ -170,6 +170,7 @@ export interface ClinicQuestion {
   subjectId: string | null;
   question: string;
   targetLecturer: string;
+  assignedTo?: string | null;
   status: "pending" | "resolved";
   answer: string;
   askedBy: string;

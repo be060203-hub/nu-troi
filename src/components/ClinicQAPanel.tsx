@@ -8,58 +8,81 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { cn, formatDateVN, topicHref } from "@/lib/utils";
 
 export function ClinicQAPanel({
   hideHeader = false,
+  defaultFilter = "all",
+  collapsibleAdd = false,
 }: {
   hideHeader?: boolean;
+  defaultFilter?: "all" | "pending" | "resolved" | "mine";
+  collapsibleAdd?: boolean;
 }) {
   const {
     state,
+    activeMember,
+    trackMembers,
+    mySubjects,
     addClinicQuestion,
+    updateClinicQuestionAssignee,
     resolveClinicQuestion,
     reopenClinicQuestion,
     deleteClinicQuestion,
   } = useStore();
 
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "pending" | "resolved"
-  >("all");
+    "all" | "pending" | "resolved" | "mine"
+  >(defaultFilter);
+  const [showAddForm, setShowAddForm] = useState(!collapsibleAdd);
   const [question, setQuestion] = useState("");
   const [targetLecturer, setTargetLecturer] = useState("");
+  const [assignedTo, setAssignedTo] = useState<string>(activeMember?.id || "");
   const [topicId, setTopicId] = useState<string>("");
-  const [subjectId, setSubjectId] = useState<string>("sub_ngoai");
+  const [subjectId, setSubjectId] = useState<string>(
+    mySubjects[0]?.id || "sub_ngoai"
+  );
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+
+  const memberOptions = trackMembers.length > 0 ? trackMembers : state.members;
 
   const counts = useMemo(() => {
     const pending = state.clinicQuestions.filter(
       (q) => q.status === "pending"
     ).length;
     const resolved = state.clinicQuestions.length - pending;
-    return { all: state.clinicQuestions.length, pending, resolved };
-  }, [state.clinicQuestions]);
+    const mine = state.clinicQuestions.filter(
+      (q) => q.status === "pending" && q.assignedTo === activeMember?.id
+    ).length;
+    return { all: state.clinicQuestions.length, pending, resolved, mine };
+  }, [state.clinicQuestions, activeMember?.id]);
 
   const filtered = useMemo(() => {
-    return state.clinicQuestions.filter((q) =>
-      statusFilter === "all" ? true : q.status === statusFilter
-    );
-  }, [state.clinicQuestions, statusFilter]);
+    return state.clinicQuestions.filter((q) => {
+      if (statusFilter === "mine") {
+        return q.status === "pending" && q.assignedTo === activeMember?.id;
+      }
+      return statusFilter === "all" ? true : q.status === statusFilter;
+    });
+  }, [state.clinicQuestions, statusFilter, activeMember?.id]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!question.trim() || !targetLecturer.trim()) return;
+    if (!question.trim()) return;
     addClinicQuestion({
       topicId: topicId || null,
       subjectId: subjectId || null,
       question,
-      targetLecturer,
+      targetLecturer: targetLecturer.trim() || "Giảng viên lâm sàng",
+      assignedTo: assignedTo || null,
     });
     setQuestion("");
     setTargetLecturer("");
     setTopicId("");
+    if (collapsibleAdd) setShowAddForm(false);
   };
 
   return (
@@ -78,110 +101,145 @@ export function ClinicQAPanel({
         </div>
       )}
 
-      {/* Add Question Form */}
-      <form
-        onSubmit={handleAdd}
-        className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 space-y-2.5 text-xs"
-      >
-        <p className="font-bold text-slate-800 dark:text-slate-100">
-          + Ghi nhận câu hỏi cần hỏi thầy/cô
-        </p>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <input
-            required
-            value={targetLecturer}
-            onChange={(e) => setTargetLecturer(e.target.value)}
-            placeholder="Hỏi ai / Ở đâu? (VD: Thầy Khoa · BV 115)"
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-          />
-          <select
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-          >
-            {state.subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={topicId}
-            onChange={(e) => setTopicId(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-          >
-            <option value="">-- Gắn bài học (tùy chọn) --</option>
-            {state.topics.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <textarea
-            required
-            rows={2}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Nội dung câu hỏi / tình huống lâm sàng còn băn khoăn..."
-            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
-          />
-          <button
-            type="submit"
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
-          >
-            <Plus className="h-4 w-4" />
-            Lưu câu hỏi
-          </button>
-        </div>
-      </form>
-
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ["all", "Tất cả", counts.all],
-            ["pending", "Chờ hỏi Thầy/Cô", counts.pending],
-            ["resolved", "Đã chốt đáp án", counts.resolved],
-          ] as const
-        ).map(([k, label, count]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setStatusFilter(k)}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition",
-              statusFilter === k
-                ? "bg-surgical-700 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-            )}
-          >
-            <span>{label}</span>
-            <span
+      {/* Filter Tabs + Optional Quick Add Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["pending", "Chờ hỏi", counts.pending],
+              ["mine", "Phân công cho tôi", counts.mine],
+              ["resolved", "Đã chốt", counts.resolved],
+              ["all", "Tất cả", counts.all],
+            ] as const
+          ).map(([k, label, count]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setStatusFilter(k)}
               className={cn(
-                "rounded-full px-1.5 py-0.5 font-mono text-[10px]",
+                "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
                 statusFilter === k
-                  ? "bg-white/20 text-white"
-                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                  ? "bg-surgical-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
               )}
             >
-              {count}
-            </span>
+              <span>{label}</span>
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 font-mono text-[10px]",
+                  statusFilter === k
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                )}
+              >
+                {count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {collapsibleAdd && (
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surgical-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {showAddForm ? "Đóng form" : "Thêm câu hỏi"}
           </button>
-        ))}
+        )}
       </div>
+
+      {/* Add Question Form */}
+      {showAddForm && (
+        <form
+          onSubmit={handleAdd}
+          className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 space-y-2.5 text-xs"
+        >
+          <p className="font-bold text-slate-800 dark:text-slate-100">
+            + Ghi nhận câu hỏi cần hỏi thầy/cô
+          </p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <input
+              value={targetLecturer}
+              onChange={(e) => setTargetLecturer(e.target.value)}
+              placeholder="Hỏi ai / Ở đâu? (VD: Thầy Khoa · BV 115)"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <select
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+              title="Phân công người sẽ hỏi"
+            >
+              <option value="">-- Người sẽ hỏi (chưa chọn) --</option>
+              {memberOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  Phân công: {m.shortName}
+                </option>
+              ))}
+            </select>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+            >
+              {state.subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={topicId}
+              onChange={(e) => setTopicId(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">-- Gắn bài học (tùy chọn) --</option>
+              {state.topics.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <textarea
+              required
+              rows={2}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Nội dung câu hỏi / tình huống lâm sàng còn băn khoăn..."
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <button
+              type="submit"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-surgical-700 px-4 py-2 font-semibold text-white hover:bg-surgical-800"
+            >
+              <Plus className="h-4 w-4" />
+              Lưu câu hỏi
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Question List */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-          Chưa có câu hỏi nào trong mục này.
+          {statusFilter === "pending"
+            ? "Không có câu hỏi nào đang chờ hỏi thầy/cô."
+            : statusFilter === "mine"
+              ? "Chưa có câu hỏi nào được phân công cho bạn."
+              : "Chưa có câu hỏi nào trong mục này."}
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((q) => {
             const asker = state.members.find((m) => m.id === q.askedBy);
+            const assignee = q.assignedTo
+              ? state.members.find((m) => m.id === q.assignedTo)
+              : null;
             const topic = state.topics.find((t) => t.id === q.topicId);
             const subject = state.subjects.find((s) => s.id === q.subjectId);
 
@@ -219,14 +277,45 @@ export function ClinicQAPanel({
                       </Link>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-slate-400">
-                    <span>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Assignee Selector */}
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 dark:border-slate-700 dark:bg-slate-800">
+                      {assignee ? (
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: assignee.avatarColor }}
+                        />
+                      ) : (
+                        <UserCheck className="h-3 w-3 text-slate-400 shrink-0" />
+                      )}
+                      <select
+                        value={q.assignedTo || ""}
+                        onChange={(e) =>
+                          updateClinicQuestionAssignee(
+                            q.id,
+                            e.target.value || null
+                          )
+                        }
+                        title="Phân công người sẽ hỏi"
+                        className="bg-transparent text-[11px] font-semibold text-slate-700 focus:outline-none dark:text-slate-200"
+                      >
+                        <option value="">Chưa phân công</option>
+                        {memberOptions.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.shortName} hỏi
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <span className="text-[11px] text-slate-400">
                       {asker?.shortName} · {formatDateVN(q.createdAt)}
                     </span>
                     <button
                       type="button"
                       onClick={() => deleteClinicQuestion(q.id)}
-                      className="rounded p-1 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                       title="Xóa câu hỏi"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -234,7 +323,7 @@ export function ClinicQAPanel({
                   </div>
                 </div>
 
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
+                <p className="whitespace-pre-line text-sm font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
                   {q.question}
                 </p>
 
@@ -244,7 +333,7 @@ export function ClinicQAPanel({
                       <p className="font-bold text-emerald-800 dark:text-emerald-300">
                         Đáp án đã chốt ({formatDateVN(q.resolvedAt)}):
                       </p>
-                      <p className="mt-1 text-emerald-950 dark:text-emerald-100 leading-relaxed">
+                      <p className="mt-1 whitespace-pre-line text-emerald-950 dark:text-emerald-100 leading-relaxed">
                         {q.answer}
                       </p>
                     </div>
@@ -275,6 +364,7 @@ export function ClinicQAPanel({
                         const ans = answerDrafts[q.id] || "";
                         if (!ans.trim()) return;
                         resolveClinicQuestion(q.id, ans);
+                        setAnswerDrafts((prev) => ({ ...prev, [q.id]: "" }));
                       }}
                       className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-semibold text-white hover:bg-emerald-700"
                     >

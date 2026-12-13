@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   FileCheck2,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { ExamQuizImportModal } from "@/components/ExamQuizImportModal";
@@ -22,7 +24,13 @@ import {
   type QuizBankItem,
 } from "@/types/quiz";
 import type { ExamPaper } from "@/types";
-import { cn, normalizeVN, SUBJECT_COLOR_HEX } from "@/lib/utils";
+import {
+  cn,
+  daysBetween,
+  getTodayISO,
+  normalizeVN,
+  SUBJECT_COLOR_HEX,
+} from "@/lib/utils";
 
 const GENERAL_KEY = "__general_exams__";
 
@@ -40,6 +48,7 @@ function ExamsPageContent() {
     removeQuizFromBank,
     addExamPaper,
     deleteExamPaper,
+    setExamDeadline,
   } = useStore();
 
   const [search, setSearch] = useState("");
@@ -194,7 +203,38 @@ function ExamsPageContent() {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+          {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+          <div
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium",
+              paper.reviewDate
+                ? daysBetween(getTodayISO(), paper.reviewDate) < 0
+                  ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                  : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+            )}
+            title="Chọn deadline hoàn thành đề (tự động đồng bộ sang Lịch)"
+          >
+            <CalendarClock className="h-3 w-3 shrink-0" />
+            <input
+              type="date"
+              value={paper.reviewDate || ""}
+              onChange={(e) => setExamDeadline(paper.id, e.target.value || null)}
+              className="w-[108px] bg-transparent text-[11px] font-semibold focus:outline-none"
+            />
+            {paper.reviewDate && (
+              <button
+                type="button"
+                onClick={() => setExamDeadline(paper.id, null)}
+                className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                title="Xóa deadline"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
           {quiz ? (
             <>
               <button
