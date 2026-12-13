@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Calendar as CalendarIcon,
@@ -28,6 +28,13 @@ import {
   TIME_SLOT_META,
   TRACK_META,
 } from "@/lib/utils";
+import { loadViewState, saveViewState } from "@/lib/viewState";
+
+interface TimelineChartViewState {
+  viewMode: "month" | "week";
+  cursorDateISO: string;
+  filters: Record<LayerFilterKey, boolean>;
+}
 
 interface TimelineChartProps {
   onAddForDate: (dateISO: string, timeSlot: TimelineTimeSlot) => void;
@@ -146,6 +153,9 @@ export function TimelineChart({
       ? state.settings.examDateNoi || state.settings.examDate
       : state.settings.examDate;
 
+  const chartStateKey = `timeline-chart:${activeTrack}`;
+  const chartHydratedKeyRef = useRef<string | null>(null);
+
   const [viewMode, setViewMode] = useState<"month" | "week">("month");
   const [cursorDate, setCursorDate] = useState<Date>(todayDate);
   const [dayModalISO, setDayModalISO] = useState<string | null>(null);
@@ -157,6 +167,25 @@ export function TimelineChart({
     meetings: true,
     milestone: true,
   });
+
+  useEffect(() => {
+    const saved = loadViewState<TimelineChartViewState>(chartStateKey);
+    chartHydratedKeyRef.current = chartStateKey;
+    if (saved) {
+      if (saved.viewMode) setViewMode(saved.viewMode);
+      if (saved.cursorDateISO) setCursorDate(parseISO(saved.cursorDateISO));
+      if (saved.filters) setFilters(saved.filters);
+    }
+  }, [chartStateKey]);
+
+  useEffect(() => {
+    if (chartHydratedKeyRef.current !== chartStateKey) return;
+    saveViewState<TimelineChartViewState>(chartStateKey, {
+      viewMode,
+      cursorDateISO: toISO(cursorDate),
+      filters,
+    });
+  }, [chartStateKey, viewMode, cursorDate, filters]);
 
   const toggleFilter = (key: LayerFilterKey) =>
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));

@@ -54,6 +54,18 @@ import {
   downloadTextFile,
   STUDY_NOTE_MD_TEMPLATE,
 } from "@/lib/txtTemplatesAndSkills";
+import {
+  loadViewState,
+  saveViewState,
+  useScrollRestoration,
+} from "@/lib/viewState";
+
+interface StudyNoteViewState {
+  expandedIds: Record<string, boolean>;
+  outlineOpen: boolean;
+  focusMode: boolean;
+  searchQuery: string;
+}
 
 const NotionSectionEditor = dynamic(
   () =>
@@ -184,8 +196,13 @@ export function StudyNoteWorkspace({
   const noteDeadline = getStudyNoteDeadline(topicId);
   const sections = studyNote?.sections || [];
 
+  const noteStateKey = `topic:${topicId}:${activeTrack}`;
+  const noteHydratedKeyRef = useRef<string | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
+    const saved = loadViewState<StudyNoteViewState>(noteStateKey);
+    if (saved?.expandedIds) return saved.expandedIds;
     const init: Record<string, boolean> = {};
     for (const s of sections) {
       if (s.contentHtml && s.contentHtml.trim()) init[s.id] = true;
@@ -217,6 +234,38 @@ export function StudyNoteWorkspace({
   const [outlineOpen, setOutlineOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const saved = loadViewState<StudyNoteViewState>(noteStateKey);
+    noteHydratedKeyRef.current = noteStateKey;
+    if (saved) {
+      if (saved.expandedIds) setExpandedIds(saved.expandedIds);
+      if (typeof saved.outlineOpen === "boolean") setOutlineOpen(saved.outlineOpen);
+      if (typeof saved.focusMode === "boolean") setFocusMode(saved.focusMode);
+      if (typeof saved.searchQuery === "string") setSearchQuery(saved.searchQuery);
+    } else {
+      const init: Record<string, boolean> = {};
+      for (const s of sections) {
+        if (s.contentHtml && s.contentHtml.trim()) init[s.id] = true;
+      }
+      setExpandedIds(init);
+      setOutlineOpen(true);
+      setFocusMode(false);
+      setSearchQuery("");
+    }
+  }, [noteStateKey]);
+
+  useEffect(() => {
+    if (noteHydratedKeyRef.current !== noteStateKey) return;
+    saveViewState<StudyNoteViewState>(noteStateKey, {
+      expandedIds,
+      outlineOpen,
+      focusMode,
+      searchQuery,
+    });
+  }, [noteStateKey, expandedIds, outlineOpen, focusMode, searchQuery]);
+
+  useScrollRestoration(noteStateKey, sections.length > 0);
 
   // Import modal
   const [importOpen, setImportOpen] = useState(false);

@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ExternalLink,
@@ -19,6 +20,7 @@ import { StatusSelect } from "@/components/StatusBadge";
 import { StudyNoteWorkspace } from "@/components/StudyNoteWorkspace";
 
 function TopicDetailContent({ id }: { id: string }) {
+  const router = useRouter();
   const {
     state,
     activeMember,
@@ -94,8 +96,15 @@ function TopicDetailContent({ id }: { id: string }) {
       {/* Ultra-Clean Top Header Bar */}
       <div className="glass-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href={subject ? `/syllabus?subject=${subject.id}` : "/syllabus"}
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined" && window.history.length > 1) {
+                router.back();
+              } else {
+                router.push(subject ? `/syllabus?subject=${subject.id}` : "/syllabus");
+              }
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-surgical-600 dark:text-slate-400 dark:hover:text-sky-300"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -110,7 +119,7 @@ function TopicDetailContent({ id }: { id: string }) {
             <span>
               {subject?.name} / {section?.name}
             </span>
-          </Link>
+          </button>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {/* Status Dropdown Selector */}

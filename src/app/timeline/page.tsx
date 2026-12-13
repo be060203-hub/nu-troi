@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarClock,
@@ -39,6 +39,18 @@ import {
   TIMELINE_EVENT_META,
   TRACK_META,
 } from "@/lib/utils";
+import {
+  loadViewState,
+  saveViewState,
+  useScrollRestoration,
+} from "@/lib/viewState";
+
+interface TimelineViewState {
+  query: string;
+  catFilter: TimelineEventCategory | "all";
+  showPast: boolean;
+  showPhases: boolean;
+}
 
 const CATEGORIES: TimelineEventCategory[] = [
   "exam",
@@ -85,6 +97,9 @@ export default function TimelinePage() {
       : state.settings.examDate;
   const remainingDays = daysBetween(today, trackExamDate);
 
+  const timelineStateKey = `timeline:${activeTrack}`;
+  const timelineHydratedKeyRef = useRef<string | null>(null);
+
   const [query, setQuery] = useState("");
   const [catFilter, setCatFilter] = useState<TimelineEventCategory | "all">(
     "all"
@@ -92,6 +107,29 @@ export default function TimelinePage() {
   const [showPast, setShowPast] = useState(false);
   const [showPhases, setShowPhases] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = loadViewState<TimelineViewState>(timelineStateKey);
+    timelineHydratedKeyRef.current = timelineStateKey;
+    if (saved) {
+      if (typeof saved.query === "string") setQuery(saved.query);
+      if (saved.catFilter) setCatFilter(saved.catFilter);
+      if (typeof saved.showPast === "boolean") setShowPast(saved.showPast);
+      if (typeof saved.showPhases === "boolean") setShowPhases(saved.showPhases);
+    }
+  }, [timelineStateKey]);
+
+  useEffect(() => {
+    if (timelineHydratedKeyRef.current !== timelineStateKey) return;
+    saveViewState<TimelineViewState>(timelineStateKey, {
+      query,
+      catFilter,
+      showPast,
+      showPhases,
+    });
+  }, [timelineStateKey, query, catFilter, showPast, showPhases]);
+
+  useScrollRestoration(timelineStateKey, true);
 
   // Event modal state
   const [eventModalOpen, setEventModalOpen] = useState(false);

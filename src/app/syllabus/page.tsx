@@ -31,6 +31,7 @@ import {
   Sparkles,
   Trash2,
   Unlink,
+  UserCheck,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -64,6 +65,19 @@ import {
   shiftItemInOrder,
   type ListSortMode,
 } from "@/lib/sortOrder";
+import {
+  loadViewState,
+  saveViewState,
+  useScrollRestoration,
+} from "@/lib/viewState";
+
+interface SyllabusViewState {
+  selectedSubjectId: string;
+  query: string;
+  topicFilter: "all" | "notes" | "slides";
+  sortMode: ListSortMode;
+  collapsedSections: Record<string, boolean>;
+}
 
 function UnifiedDocumentsContent() {
   const searchParams = useSearchParams();
@@ -71,6 +85,7 @@ function UnifiedDocumentsContent() {
     state,
     activeMember,
     activeTrack,
+    trackMembers,
     mySubjects,
     mySections,
     myTopics,
@@ -78,6 +93,7 @@ function UnifiedDocumentsContent() {
     getProgress,
     updateTopicStatus,
     getStudyNote,
+    setStudyNoteAssignee,
     getStudyNoteDeadline,
     setStudyNoteDeadline,
     addSection,
@@ -94,8 +110,13 @@ function UnifiedDocumentsContent() {
     setPreviewResource,
   } = useStore();
 
-  const initialSub = searchParams.get("subject") || mySubjects[0]?.id || "";
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initialSub);
+  const syllabusStateKey = `syllabus:${activeTrack}`;
+  const paramSub = searchParams.get("subject");
+  const hydratedKeyRef = useRef<string | null>(null);
+
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
+    () => paramSub || mySubjects[0]?.id || ""
+  );
   const [query, setQuery] = useState("");
   const [topicFilter, setTopicFilter] = useState<"all" | "notes" | "slides">("all");
   const [sortMode, setSortMode] = useState<ListSortMode>("topic_group");
@@ -104,9 +125,35 @@ function UnifiedDocumentsContent() {
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
+  // Restore saved view state on mount or track change
+  useEffect(() => {
+    const saved = loadViewState<SyllabusViewState>(syllabusStateKey);
+    hydratedKeyRef.current = syllabusStateKey;
+    if (saved) {
+      if (!paramSub && saved.selectedSubjectId && mySubjects.some((s) => s.id === saved.selectedSubjectId)) {
+        setSelectedSubjectId(saved.selectedSubjectId);
+      }
+      if (typeof saved.query === "string") setQuery(saved.query);
+      if (saved.topicFilter) setTopicFilter(saved.topicFilter);
+      if (saved.sortMode) setSortMode(saved.sortMode);
+      if (saved.collapsedSections) setCollapsedSections(saved.collapsedSections);
+    }
+  }, [syllabusStateKey]);
+
+  // Persist view state changes
+  useEffect(() => {
+    if (hydratedKeyRef.current !== syllabusStateKey) return;
+    saveViewState<SyllabusViewState>(syllabusStateKey, {
+      selectedSubjectId,
+      query,
+      topicFilter,
+      sortMode,
+      collapsedSections,
+    });
+  }, [syllabusStateKey, selectedSubjectId, query, topicFilter, sortMode, collapsedSections]);
+
   // Sync selectedSubjectId when query param or track changes
   useEffect(() => {
-    const paramSub = searchParams.get("subject");
     if (paramSub && mySubjects.some((s) => s.id === paramSub)) {
       setSelectedSubjectId(paramSub);
       return;
@@ -114,11 +161,21 @@ function UnifiedDocumentsContent() {
     if (!mySubjects.some((s) => s.id === selectedSubjectId)) {
       setSelectedSubjectId(mySubjects[0]?.id || "");
     }
-  }, [searchParams, mySubjects, selectedSubjectId]);
+  }, [paramSub, mySubjects, selectedSubjectId]);
 
   const activeSubject = useMemo(
     () => mySubjects.find((s) => s.id === selectedSubjectId) || mySubjects[0] || null,
     [mySubjects, selectedSubjectId]
+  );
+
+  useScrollRestoration(
+    `syllabus:${activeTrack}:${activeSubject?.id || ""}`,
+    myTopics.length > 0
+  );
+
+  const memberMap = useMemo(
+    () => new Map(state.members.map((m) => [m.id, m])),
+    [state.members]
   );
 
   const customOrderScopeKey = activeSubject
@@ -279,7 +336,7 @@ function UnifiedDocumentsContent() {
   const [editingSecId, setEditingSecId] = useState<string | null>(null);
   const [secNameInput, setSecNameInput] = useState("");
 
-  // 5. Batch Weekly Deadline Modal (assign deadline to multiple topics at once)
+  // 5. Batch Weekly Deadline Modal (assign deadline + author to multiple topics at once)
   const [deadlineModalOpen, setDeadlineModalOpen] = useState(false);
   const [deadlineBatchDate, setDeadlineBatchDate] = useState(() =>
     addDaysISO(getTodayISO(), 7)
@@ -287,22 +344,28 @@ function UnifiedDocumentsContent() {
   const [deadlineSelectedIds, setDeadlineSelectedIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [deadlineAssigneeMap, setDeadlineAssigneeMap] = useState<
+    Record<string, string>
+  >({});
+  const [bulkAssigneeId, setBulkAssigneeId] = useState<string>("");
   const [deadlineModalQuery, setDeadlineModalQuery] = useState("");
 
   const openBatchDeadlineModal = (presetDate?: string) => {
     const targetDate = presetDate || addDaysISO(getTodayISO(), 7);
     setDeadlineBatchDate(targetDate);
     setDeadlineModalQuery("");
-    // Pre-select topics that already belong to this exact presetDate
+    setBulkAssigneeId("");
     const preselected = new Set<string>();
-    if (presetDate) {
-      const secIds = new Set(subjectSections.map((s) => s.id));
-      for (const t of myTopics) {
-        if (secIds.has(t.sectionId) && getStudyNoteDeadline(t.id) === presetDate) {
-          preselected.add(t.id);
-        }
+    const initialAssignees: Record<string, string> = {};
+    const secIds = new Set(subjectSections.map((s) => s.id));
+    for (const t of myTopics) {
+      if (!secIds.has(t.sectionId)) continue;
+      initialAssignees[t.id] = getStudyNote(t.id, activeTrack)?.assigneeId || "";
+      if (presetDate && getStudyNoteDeadline(t.id) === presetDate) {
+        preselected.add(t.id);
       }
     }
+    setDeadlineAssigneeMap(initialAssignees);
     setDeadlineSelectedIds(preselected);
     setDeadlineModalOpen(true);
   };
@@ -312,6 +375,12 @@ function UnifiedDocumentsContent() {
     if (!deadlineBatchDate || deadlineSelectedIds.size === 0) return;
     deadlineSelectedIds.forEach((tid) => {
       setStudyNoteDeadline(tid, deadlineBatchDate);
+    });
+    Object.entries(deadlineAssigneeMap).forEach(([tid, nextAssigneeId]) => {
+      const currentAssigneeId = getStudyNote(tid, activeTrack)?.assigneeId || "";
+      if (nextAssigneeId !== currentAssigneeId) {
+        setStudyNoteAssignee(tid, nextAssigneeId || null);
+      }
     });
     setDeadlineModalOpen(false);
     setSortMode("deadline");
@@ -466,6 +535,8 @@ function UnifiedDocumentsContent() {
     const totalSections = note?.sections.length || 0;
     const slides = topicSlidesMap.get(topic.id) || [];
     const noteDeadline = getStudyNoteDeadline(topic.id);
+    const noteAssigneeId = note?.assigneeId || "";
+    const noteAssignee = noteAssigneeId ? memberMap.get(noteAssigneeId) : undefined;
     const isCustom = sortMode === "custom";
     const isDragOver = isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
 
@@ -576,6 +647,44 @@ function UnifiedDocumentsContent() {
           </div>
 
           <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+            {/* Assignee Selector (Phân công người soạn ngay tại dòng bài) */}
+            <div
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              title="Phân công người soạn bài này"
+            >
+              {noteAssignee ? (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: noteAssignee.avatarColor }}
+                />
+              ) : (
+                <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
+              )}
+              <select
+                value={noteAssigneeId}
+                onChange={(e) =>
+                  setStudyNoteAssignee(topic.id, e.target.value || null)
+                }
+                className="max-w-[92px] bg-transparent text-[10px] font-semibold text-slate-700 outline-none dark:text-slate-200"
+              >
+                <option
+                  value=""
+                  className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  Chưa phân công
+                </option>
+                {trackMembers.map((m) => (
+                  <option
+                    key={m.id}
+                    value={m.id}
+                    className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    {m.shortName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Completion Deadline Picker (Auto-synced to Calendar) */}
             <div
               className={cn(
@@ -1514,7 +1623,7 @@ function UnifiedDocumentsContent() {
       {/* MODAL 5: Batch Weekly Deadline Modal */}
       {deadlineModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
                 <CalendarClock className="h-4 w-4 text-amber-500" />
@@ -1529,7 +1638,7 @@ function UnifiedDocumentsContent() {
               </button>
             </div>
             <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
-              Chọn ngày deadline và tick các bài cần hoàn thành — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
+              Chọn ngày deadline, tick các bài cần hoàn thành và phân công người soạn từng bài — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
             </p>
             <form onSubmit={handleSaveBatchDeadline} className="flex min-h-0 flex-1 flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -1571,7 +1680,33 @@ function UnifiedDocumentsContent() {
                     className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={bulkAssigneeId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBulkAssigneeId(val);
+                      if (deadlineSelectedIds.size > 0) {
+                        setDeadlineAssigneeMap((prev) => {
+                          const next = { ...prev };
+                          deadlineSelectedIds.forEach((tid) => {
+                            next[tid] = val;
+                          });
+                          return next;
+                        });
+                      }
+                    }}
+                    disabled={deadlineSelectedIds.size === 0}
+                    title="Phân công nhanh 1 người soạn cho tất cả các bài đã tick"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 outline-none disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <option value="">Phân công nhanh ({deadlineSelectedIds.size} bài)...</option>
+                    {trackMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        Giao cho: {m.shortName}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     onClick={() => {
@@ -1618,26 +1753,32 @@ function UnifiedDocumentsContent() {
                       {secTopics.map((t) => {
                         const checked = deadlineSelectedIds.has(t.id);
                         const existingDl = getStudyNoteDeadline(t.id);
+                        const rowAssigneeId = deadlineAssigneeMap[t.id] ?? "";
+                        const rowAssignee = rowAssigneeId
+                          ? memberMap.get(rowAssigneeId)
+                          : undefined;
                         return (
-                          <button
+                          <div
                             key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setDeadlineSelectedIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(t.id)) next.delete(t.id);
-                                else next.add(t.id);
-                                return next;
-                              });
-                            }}
                             className={cn(
-                              "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition",
+                              "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition",
                               checked
                                 ? "border-amber-500/60 bg-amber-50 text-amber-950 dark:border-amber-500/50 dark:bg-amber-950/40 dark:text-amber-100"
                                 : "border-slate-200/70 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800"
                             )}
                           >
-                            <span className="flex min-w-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeadlineSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(t.id)) next.delete(t.id);
+                                  else next.add(t.id);
+                                  return next;
+                                });
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            >
                               <span
                                 className={cn(
                                   "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
@@ -1651,13 +1792,52 @@ function UnifiedDocumentsContent() {
                               <span className="truncate font-medium">
                                 {t.title}
                               </span>
-                            </span>
-                            {existingDl && (
-                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                                {formatDateVN(existingDl)}
-                              </span>
-                            )}
-                          </button>
+                              {existingDl && (
+                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                  {formatDateVN(existingDl)}
+                                </span>
+                              )}
+                            </button>
+
+                            <div className="flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white/80 px-1.5 py-0.5 dark:border-slate-700 dark:bg-slate-800/80">
+                              {rowAssignee ? (
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: rowAssignee.avatarColor }}
+                                />
+                              ) : (
+                                <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
+                              )}
+                              <select
+                                value={rowAssigneeId}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setDeadlineAssigneeMap((prev) => ({
+                                    ...prev,
+                                    [t.id]: val,
+                                  }));
+                                }}
+                                title="Chọn người soạn bài này"
+                                className="max-w-[100px] bg-transparent text-[11px] font-semibold text-slate-700 outline-none dark:text-slate-200"
+                              >
+                                <option
+                                  value=""
+                                  className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                                >
+                                  Chưa phân công
+                                </option>
+                                {trackMembers.map((m) => (
+                                  <option
+                                    key={m.id}
+                                    value={m.id}
+                                    className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                                  >
+                                    {m.shortName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>

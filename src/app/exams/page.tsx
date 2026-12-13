@@ -51,6 +51,26 @@ import {
   shiftItemInOrder,
   type ListSortMode,
 } from "@/lib/sortOrder";
+import {
+  loadViewState,
+  saveViewState,
+  useScrollRestoration,
+} from "@/lib/viewState";
+
+interface ExamsViewState {
+  examTab: "subject" | "topic";
+  search: string;
+  selectedSubjectFilter: string;
+  statusFilter: "all" | "ready" | "in_progress" | "empty";
+  subjectSortMode: ListSortMode;
+  openSubjects: Record<string, boolean>;
+  topicTabSubjectId: string;
+  topicSearch: string;
+  topicExamFilter: "all" | "has_exam" | "empty";
+  topicSortMode: ListSortMode;
+  collapsedSections: Record<string, boolean>;
+  expandedTopics: Record<string, boolean>;
+}
 
 const GENERAL_KEY = "__general_exams__";
 
@@ -79,6 +99,9 @@ function ExamsPageContent() {
     updateTopicStatus,
   } = useStore();
 
+  const examsStateKey = `exams:${activeTrack}`;
+  const examsHydratedKeyRef = useRef<string | null>(null);
+
   // Top-level 2 sections: "subject" (Đề thi theo môn) vs "topic" (Đề thi theo bài)
   const [examTab, setExamTab] = useState<"subject" | "topic">("subject");
 
@@ -103,6 +126,61 @@ function ExamsPageContent() {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
   const [checkedTopicIds, setCheckedTopicIds] = useState<string[]>([]);
+
+  // Restore saved view state on mount or track switch
+  useEffect(() => {
+    const saved = loadViewState<ExamsViewState>(examsStateKey);
+    examsHydratedKeyRef.current = examsStateKey;
+    if (saved) {
+      if (saved.examTab) setExamTab(saved.examTab);
+      if (typeof saved.search === "string") setSearch(saved.search);
+      if (saved.selectedSubjectFilter) setSelectedSubjectFilter(saved.selectedSubjectFilter);
+      if (saved.statusFilter) setStatusFilter(saved.statusFilter);
+      if (saved.subjectSortMode) setSubjectSortMode(saved.subjectSortMode);
+      if (saved.openSubjects) setOpenSubjects(saved.openSubjects);
+      if (saved.topicTabSubjectId) setTopicTabSubjectId(saved.topicTabSubjectId);
+      if (typeof saved.topicSearch === "string") setTopicSearch(saved.topicSearch);
+      if (saved.topicExamFilter) setTopicExamFilter(saved.topicExamFilter);
+      if (saved.topicSortMode) setTopicSortMode(saved.topicSortMode);
+      if (saved.collapsedSections) setCollapsedSections(saved.collapsedSections);
+      if (saved.expandedTopics) setExpandedTopics(saved.expandedTopics);
+    }
+  }, [examsStateKey]);
+
+  // Persist view state changes
+  useEffect(() => {
+    if (examsHydratedKeyRef.current !== examsStateKey) return;
+    saveViewState<ExamsViewState>(examsStateKey, {
+      examTab,
+      search,
+      selectedSubjectFilter,
+      statusFilter,
+      subjectSortMode,
+      openSubjects,
+      topicTabSubjectId,
+      topicSearch,
+      topicExamFilter,
+      topicSortMode,
+      collapsedSections,
+      expandedTopics,
+    });
+  }, [
+    examsStateKey,
+    examTab,
+    search,
+    selectedSubjectFilter,
+    statusFilter,
+    subjectSortMode,
+    openSubjects,
+    topicTabSubjectId,
+    topicSearch,
+    topicExamFilter,
+    topicSortMode,
+    collapsedSections,
+    expandedTopics,
+  ]);
+
+  useScrollRestoration(`exams:${activeTrack}:${examTab}`, visibleExamPapers.length >= 0);
 
   // Modals & Active Quiz Runner
   const [quizImportOpen, setQuizImportOpen] = useState(false);
