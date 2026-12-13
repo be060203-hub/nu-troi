@@ -11,22 +11,12 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import type { ProgressStatus, TopicPriority } from "@/types";
 import {
   cn,
-  PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
 } from "@/lib/utils";
-import { PriorityBadge } from "@/components/StatusBadge";
+import { StatusSelect } from "@/components/StatusBadge";
 import { StudyNoteWorkspace } from "@/components/StudyNoteWorkspace";
-
-const STATUS_CYCLE: ProgressStatus[] = [
-  "not_started",
-  "in_progress",
-  "round_1",
-  "round_2",
-  "mastered",
-];
 
 function TopicDetailContent({ id }: { id: string }) {
   const {
@@ -56,9 +46,6 @@ function TopicDetailContent({ id }: { id: string }) {
 
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(topic?.title || "");
-  const [editPriority, setEditPriority] = useState<TopicPriority>(
-    topic?.priority || "medium"
-  );
   const [editTip, setEditTip] = useState(topic?.studyTip || "");
 
   useEffect(() => {
@@ -90,21 +77,13 @@ function TopicDetailContent({ id }: { id: string }) {
     );
   }
 
-  const stMeta = PROGRESS_STATUS_META[myProg.status];
   const hasPersonalNote = Boolean((myProg.personalNote || "").trim());
-
-  const cycleStatus = () => {
-    const idx = STATUS_CYCLE.indexOf(myProg.status);
-    const next = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
-    updateTopicStatus(topic.id, next);
-  };
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTitle.trim()) return;
     updateTopic(topic.id, {
       title: editTitle.trim(),
-      priority: editPriority,
       studyTip: editTip.trim() || undefined,
     });
     setEditing(false);
@@ -134,19 +113,11 @@ function TopicDetailContent({ id }: { id: string }) {
           </Link>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Quick status cycle */}
-            <button
-              type="button"
-              onClick={cycleStatus}
-              title="Bấm để đổi trạng thái học"
-              className={cn(
-                "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
-                stMeta.bgClass,
-                stMeta.textClass
-              )}
-            >
-              {stMeta.label}
-            </button>
+            {/* Status Dropdown Selector */}
+            <StatusSelect
+              value={myProg.status}
+              onChange={(next) => updateTopicStatus(topic.id, next)}
+            />
 
             {/* Compact Personal Note button */}
             <button
@@ -171,7 +142,6 @@ function TopicDetailContent({ id }: { id: string }) {
               type="button"
               onClick={() => {
                 setEditTitle(topic.title);
-                setEditPriority(topic.priority);
                 setEditTip(topic.studyTip || "");
                 setEditing((v) => !v);
               }}
@@ -187,7 +157,6 @@ function TopicDetailContent({ id }: { id: string }) {
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">
             {topic.title}
           </h1>
-          <PriorityBadge priority={topic.priority} />
         </div>
 
         {/* Attached Slides Strip (if any) */}
@@ -230,17 +199,8 @@ function TopicDetailContent({ id }: { id: string }) {
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
               placeholder="Tên bài học..."
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:col-span-2"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:col-span-3"
             />
-            <select
-              value={editPriority}
-              onChange={(e) => setEditPriority(e.target.value as TopicPriority)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            >
-              <option value="high">High-yield</option>
-              <option value="medium">Đề cương</option>
-              <option value="low">Ngoài ĐC</option>
-            </select>
             <input
               value={editTip}
               onChange={(e) => setEditTip(e.target.value)}

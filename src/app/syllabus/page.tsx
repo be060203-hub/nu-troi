@@ -37,14 +37,13 @@ import { useStore } from "@/context/StoreContext";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isPrivateMaterialUrl, uploadPrivateMaterialFile } from "@/lib/supabaseSync";
 import { SearchableSelect } from "@/components/SearchableSelect";
-import { PriorityBadge } from "@/components/StatusBadge";
-import type { ProgressStatus, Resource, ResourceTrack, Topic, TopicPriority } from "@/types";
+import { StatusSelect } from "@/components/StatusBadge";
+import type { Resource, ResourceTrack, Topic } from "@/types";
 import {
   cn,
   daysBetween,
   getTodayISO,
   normalizeVN,
-  PROGRESS_STATUS_META,
   SUBJECT_COLOR_HEX,
   topicHref,
   TRACK_META,
@@ -63,14 +62,6 @@ import {
   shiftItemInOrder,
   type ListSortMode,
 } from "@/lib/sortOrder";
-
-const STATUS_CYCLE: ProgressStatus[] = [
-  "not_started",
-  "in_progress",
-  "round_1",
-  "round_2",
-  "mastered",
-];
 
 function UnifiedDocumentsContent() {
   const searchParams = useSearchParams();
@@ -257,7 +248,6 @@ function UnifiedDocumentsContent() {
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
   const [tSectionId, setTSectionId] = useState("");
   const [tTitle, setTTitle] = useState("");
-  const [tPriority, setTPriority] = useState<TopicPriority>("medium");
 
   // 2. Add/Edit Book or Slide Modal (streamlined)
   const [resModalOpen, setResModalOpen] = useState(false);
@@ -287,7 +277,6 @@ function UnifiedDocumentsContent() {
     setEditingTopic(null);
     setTSectionId(secId || subjectSections[0]?.id || "");
     setTTitle("");
-    setTPriority("medium");
     setTopicModalOpen(true);
   };
 
@@ -295,7 +284,6 @@ function UnifiedDocumentsContent() {
     setEditingTopic(t);
     setTSectionId(t.sectionId);
     setTTitle(t.title);
-    setTPriority(t.priority);
     setTopicModalOpen(true);
   };
 
@@ -306,13 +294,12 @@ function UnifiedDocumentsContent() {
       updateTopic(editingTopic.id, {
         title: tTitle.trim(),
         sectionId: tSectionId,
-        priority: tPriority,
       });
     } else {
       addTopic({
         sectionId: tSectionId,
         title: tTitle.trim(),
-        priority: tPriority,
+        priority: "medium",
       });
     }
     setTopicModalOpen(false);
@@ -422,18 +409,11 @@ function UnifiedDocumentsContent() {
     setSecModalOpen(false);
   };
 
-  const cycleStatus = (topicId: string, current: ProgressStatus) => {
-    const idx = STATUS_CYCLE.indexOf(current);
-    const next = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
-    updateTopicStatus(topicId, next);
-  };
-
   const renderTopicRow = (
     topic: Topic,
     opts?: { sectionBadge?: string; customIndex?: number; customTotal?: number }
   ) => {
     const prog = getProgress(activeMember.id, topic.id);
-    const stMeta = PROGRESS_STATUS_META[prog.status];
     const note = getStudyNote(topic.id, activeTrack);
     const filledSections =
       note?.sections.filter(
@@ -529,19 +509,12 @@ function UnifiedDocumentsContent() {
               </div>
             )}
 
-            {/* Quick Status Cycle Button */}
-            <button
-              type="button"
-              onClick={() => cycleStatus(topic.id, prog.status)}
-              title="Bấm để đổi nhanh trạng thái học"
-              className={cn(
-                "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
-                stMeta.bgClass,
-                stMeta.textClass
-              )}
-            >
-              {stMeta.shortLabel}
-            </button>
+            {/* Status Dropdown Selector */}
+            <StatusSelect
+              value={prog.status}
+              onChange={(next) => updateTopicStatus(topic.id, next)}
+              compact
+            />
 
             {/* Direct Link to Bài soạn chung */}
             <Link
@@ -554,12 +527,6 @@ function UnifiedDocumentsContent() {
             {opts?.sectionBadge && (
               <span className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 md:inline-block">
                 {opts.sectionBadge}
-              </span>
-            )}
-
-            {topic.priority === "high" && (
-              <span className="hidden shrink-0 sm:inline-flex">
-                <PriorityBadge priority="high" />
               </span>
             )}
           </div>
@@ -1134,34 +1101,6 @@ function UnifiedDocumentsContent() {
                   placeholder="VD: 11. Tắc ruột cơ học"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Mức độ trọng tâm
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { v: "high", l: "High-yield" },
-                      { v: "medium", l: "Đề cương" },
-                      { v: "low", l: "Ngoài ĐC" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.v}
-                      type="button"
-                      onClick={() => setTPriority(opt.v)}
-                      className={cn(
-                        "rounded-lg border py-1.5 text-xs font-semibold transition",
-                        tPriority === opt.v
-                          ? "border-sky-500 bg-sky-600 text-white"
-                          : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                      )}
-                    >
-                      {opt.l}
-                    </button>
-                  ))}
-                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

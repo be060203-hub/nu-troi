@@ -23,7 +23,6 @@ import {
   Pencil,
   Redo2,
   RotateCcw,
-  Save,
   Square,
   StickyNote,
   Trash2,
@@ -34,6 +33,14 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  applyGlobalFontToDocument,
+  applyMedicalAutoReplace,
+  DIAGRAM_FONTS,
+  ensureVietnameseFontsInHtml,
+  MEDICAL_SYMBOLS,
+  normalizeFontNameToId,
+} from "@/lib/medicalSymbols";
 import {
   applyElementTransform,
   attachPowerPointCanvas,
@@ -119,7 +126,10 @@ export function HtmlDiagramBlock({
   onUpdate,
   onDelete,
 }: HtmlDiagramBlockProps) {
-  const rawHtml = useMemo(() => decodeHtmlBase64(encodedHtml), [encodedHtml]);
+  const rawHtml = useMemo(
+    () => ensureVietnameseFontsInHtml(decodeHtmlBase64(encodedHtml)),
+    [encodedHtml]
+  );
 
   const [visualEditMode, setVisualEditMode] = useState(false);
   const [editFullscreen, setEditFullscreen] = useState(false);
@@ -128,6 +138,9 @@ export function HtmlDiagramBlock({
   const [fullscreen, setFullscreen] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [symbolMenuOpen, setSymbolMenuOpen] = useState(false);
+  const [diagramFontId, setDiagramFontId] = useState<string>("be-vietnam-pro");
 
   // Selected element state inside visual editor
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -140,6 +153,7 @@ export function HtmlDiagramBlock({
   const [elemBgColor, setElemBgColor] = useState("#ffffff");
   const [elemBorderColor, setElemBorderColor] = useState("#94a3b8");
   const [elemFontSize, setElemFontSize] = useState<number>(14);
+  const [elemFontId, setElemFontId] = useState<string>("be-vietnam-pro");
   const [elemBold, setElemBold] = useState(false);
   const [elemItalic, setElemItalic] = useState(false);
   const [elemUnderline, setElemUnderline] = useState(false);
@@ -149,20 +163,26 @@ export function HtmlDiagramBlock({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
   const selectedElRef = useRef<Element | null>(null);
   const canvasCtrlRef = useRef<PowerPointCanvasController | null>(null);
   const undoStackRef = useRef<string[]>([]);
   const redoStackRef = useRef<string[]>([]);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedHtmlRef = useRef<string>("");
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
 
   const handleLoadHtmlFile = async (file: File) => {
     if (!file) return;
     const text = await file.text();
     if (!text.trim()) return;
+    const fixedHtml = ensureVietnameseFontsInHtml(text);
     const cleanTitle = file.name.replace(/\.(html?|htm)$/i, "");
     const nextTitle =
       !title || title === "Sơ đồ HTML" ? cleanTitle : title;
     onUpdate({
-      encodedHtml: encodeHtmlBase64(text),
+      encodedHtml: encodeHtmlBase64(fixedHtml),
       title: nextTitle,
     });
     setVisualEditMode(false);
@@ -204,6 +224,50 @@ export function HtmlDiagramBlock({
     });
     return `<!DOCTYPE html>\n${clone.outerHTML}`;
   }, []);
+
+  const flushAutoSave = useCallback(() => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const clean = serializeCleanIframeHtml();
+    if (!clean || clean === lastSavedHtmlRef.current) return;
+    lastSavedHtmlRef.current = clean;
+    onUpdateRef.current({ encodedHtml: encodeHtmlBase64(clean) });
+    setAutoSaveStatus("saved");
+  }, [serializeCleanIframeHtml]);
+
+  const scheduleAutoSave = useCallback(() => {
+    setAutoSaveStatus("saving");
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      const clean = serializeCleanIframeHtml();
+      if (!clean) return;
+      if (clean !== lastSavedHtmlRef.current) {
+        lastSavedHtmlRef.current = clean;
+        onUpdateRef.current({ encodedHtml: encodeHtmlBase64(clean) });
+      }
+      setAutoSaveStatus("saved");
+    }, 600);
+  }, [serializeCleanIframeHtml]);
+
+  // Flush any pending auto-save on unmount
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+        const clean = serializeCleanIframeHtml();
+        if (clean && clean !== lastSavedHtmlRef.current) {
+          lastSavedHtmlRef.current = clean;
+          onUpdateRef.current({ encodedHtml: encodeHtmlBase64(clean) });
+        }
+      }
+    };
+  }, [serializeCleanIframeHtml]);
 
   const pushUndoSnapshot = useCallback(() => {
     const snap = serializeCleanIframeHtml();
@@ -262,6 +326,7 @@ export function HtmlDiagramBlock({
 
     const fs = cs ? parseFloat(cs.fontSize) : 14;
     setElemFontSize(Number.isFinite(fs) ? Math.round(fs) : 14);
+    setElemFontId(normalizeFontNameToId(cs?.fontFamily || ""));
     const fw = cs?.fontWeight || "400";
     setElemBold(fw === "bold" || Number(fw) >= 600);
     setElemItalic(cs?.fontStyle === "italic");
@@ -284,6 +349,9 @@ export function HtmlDiagramBlock({
     setSelectedTag(null);
     setEditSessionHtml(prev);
     setEditSessionVersion((v) => v + 1);
+    lastSavedHtmlRef.current = prev;
+    onUpdateRef.current({ encodedHtml: encodeHtmlBase64(prev) });
+    setAutoSaveStatus("saved");
   }, [serializeCleanIframeHtml]);
 
   const handleRedo = useCallback(() => {
@@ -300,6 +368,9 @@ export function HtmlDiagramBlock({
     setSelectedTag(null);
     setEditSessionHtml(next);
     setEditSessionVersion((v) => v + 1);
+    lastSavedHtmlRef.current = next;
+    onUpdateRef.current({ encodedHtml: encodeHtmlBase64(next) });
+    setAutoSaveStatus("saved");
   }, [serializeCleanIframeHtml]);
 
   const duplicateSelected = useCallback(() => {
@@ -315,7 +386,8 @@ export function HtmlDiagramBlock({
     applyElementTransform(clone, { tx: cur.tx + 24, ty: cur.ty + 24 });
     el.parentElement.insertBefore(clone, el.nextSibling);
     canvasCtrlRef.current?.selectElement(clone);
-  }, [pushUndoSnapshot]);
+    scheduleAutoSave();
+  }, [pushUndoSnapshot, scheduleAutoSave]);
 
   const deleteSelected = useCallback(() => {
     const el = selectedElRef.current;
@@ -323,7 +395,8 @@ export function HtmlDiagramBlock({
     pushUndoSnapshot();
     el.remove();
     canvasCtrlRef.current?.selectElement(null);
-  }, [pushUndoSnapshot]);
+    scheduleAutoSave();
+  }, [pushUndoSnapshot, scheduleAutoSave]);
 
   const attachVisualEditorToIframe = useCallback(() => {
     if (!visualEditMode) return undefined;
@@ -335,6 +408,7 @@ export function HtmlDiagramBlock({
     const ctrl = attachPowerPointCanvas(doc, {
       onSelect: (el) => syncInspectorFromElement(el),
       onBeforeMutate: () => pushUndoSnapshot(),
+      onAfterMutate: () => scheduleAutoSave(),
       onTextInput: (el) => setElemText(getEditableText(el)),
       onRequestUndo: () => handleUndo(),
       onRequestRedo: () => handleRedo(),
@@ -353,6 +427,7 @@ export function HtmlDiagramBlock({
     visualEditMode,
     syncInspectorFromElement,
     pushUndoSnapshot,
+    scheduleAutoSave,
     handleUndo,
     handleRedo,
     duplicateSelected,
@@ -391,42 +466,31 @@ export function HtmlDiagramBlock({
     setUndoCount(0);
     setRedoCount(0);
     setSelectedTag(null);
+    setSymbolMenuOpen(false);
+    setAutoSaveStatus("idle");
     selectedElRef.current = null;
+    lastSavedHtmlRef.current = rawHtml;
     setEditSessionHtml(rawHtml);
     setEditSessionVersion((v) => v + 1);
     setVisualEditMode(true);
   };
 
-  const cancelVisualEdit = () => {
+  const finishVisualEdit = () => {
+    flushAutoSave();
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2200);
     canvasCtrlRef.current?.cleanup();
     canvasCtrlRef.current = null;
     setVisualEditMode(false);
     setEditFullscreen(false);
+    setSymbolMenuOpen(false);
     setSelectedTag(null);
     selectedElRef.current = null;
     undoStackRef.current = [];
     redoStackRef.current = [];
     setUndoCount(0);
     setRedoCount(0);
-  };
-
-  const saveVisualEdit = () => {
-    const clean = serializeCleanIframeHtml();
-    if (clean) {
-      onUpdate({ encodedHtml: encodeHtmlBase64(clean) });
-      setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 2200);
-    }
-    canvasCtrlRef.current?.cleanup();
-    canvasCtrlRef.current = null;
-    setVisualEditMode(false);
-    setEditFullscreen(false);
-    setSelectedTag(null);
-    selectedElRef.current = null;
-    undoStackRef.current = [];
-    redoStackRef.current = [];
-    setUndoCount(0);
-    setRedoCount(0);
+    setAutoSaveStatus("idle");
   };
 
   const handleInsertShape = (kind: DiagramShapeKind) => {
@@ -435,6 +499,7 @@ export function HtmlDiagramBlock({
     pushUndoSnapshot();
     const created = insertDiagramElement(doc, kind);
     canvasCtrlRef.current?.selectElement(created);
+    scheduleAutoSave();
   };
 
   const handleSelectParent = () => {
@@ -448,9 +513,74 @@ export function HtmlDiagramBlock({
   const applyTextChange = (val: string) => {
     const el = selectedElRef.current;
     if (!el) return;
-    setElemText(val);
-    setEditableText(el, val);
+    const nextVal = applyMedicalAutoReplace(val);
+    setElemText(nextVal);
+    setEditableText(el, nextVal);
     canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
+  };
+
+  const insertSymbol = (symbol: string) => {
+    // 1. If user is editing inline inside the iframe, insert at caret there
+    if (canvasCtrlRef.current?.insertSymbolIntoActive(symbol)) {
+      setSymbolMenuOpen(false);
+      return;
+    }
+    const el = selectedElRef.current;
+    if (!el) return;
+    pushUndoSnapshot();
+    const input = textInputRef.current;
+    if (input && typeof input.selectionStart === "number") {
+      const start = input.selectionStart;
+      const end = input.selectionEnd ?? start;
+      const nextVal = elemText.slice(0, start) + symbol + elemText.slice(end);
+      setElemText(nextVal);
+      setEditableText(el, nextVal);
+      requestAnimationFrame(() => {
+        input.focus();
+        const pos = start + symbol.length;
+        input.setSelectionRange(pos, pos);
+      });
+    } else {
+      const nextVal = `${elemText}${symbol}`;
+      setElemText(nextVal);
+      setEditableText(el, nextVal);
+    }
+    canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
+    setSymbolMenuOpen(false);
+  };
+
+  const applyFontFamily = (fontId: string) => {
+    const el = selectedElRef.current;
+    const font = DIAGRAM_FONTS.find((f) => f.id === fontId);
+    if (!el || !font) return;
+    pushUndoSnapshot();
+    setElemFontId(fontId);
+    if (isSvgElement(el)) {
+      el.setAttribute("font-family", font.stack.replace(/'/g, ""));
+      (el as SVGElement).style.fontFamily = font.stack;
+      el.querySelectorAll("text, tspan").forEach((child) => {
+        child.setAttribute("font-family", font.stack.replace(/'/g, ""));
+        (child as SVGElement).style.fontFamily = font.stack;
+      });
+    } else {
+      (el as HTMLElement).style.fontFamily = font.stack;
+    }
+    canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
+  };
+
+  const applyDiagramFont = (fontId: string) => {
+    const doc = iframeRef.current?.contentDocument;
+    const font = DIAGRAM_FONTS.find((f) => f.id === fontId);
+    if (!doc || !font) return;
+    pushUndoSnapshot();
+    setDiagramFontId(fontId);
+    setElemFontId(fontId);
+    applyGlobalFontToDocument(doc, font.stack);
+    canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
   };
 
   const applyTextColor = (color: string) => {
@@ -464,6 +594,7 @@ export function HtmlDiagramBlock({
     } else {
       (el as HTMLElement).style.color = color;
     }
+    scheduleAutoSave();
   };
 
   const applyBgColor = (color: string) => {
@@ -477,6 +608,7 @@ export function HtmlDiagramBlock({
     } else {
       (el as HTMLElement).style.backgroundColor = color;
     }
+    scheduleAutoSave();
   };
 
   const applyBorderColor = (color: string) => {
@@ -495,6 +627,7 @@ export function HtmlDiagramBlock({
         htmlEl.style.borderColor = color;
       }
     }
+    scheduleAutoSave();
   };
 
   const stepFontSize = (delta: number) => {
@@ -505,6 +638,7 @@ export function HtmlDiagramBlock({
     setElemFontSize(next);
     (el as HTMLElement | SVGElement).style.fontSize = `${next}px`;
     canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
   };
 
   const toggleBold = () => {
@@ -514,6 +648,7 @@ export function HtmlDiagramBlock({
     const next = !elemBold;
     setElemBold(next);
     (el as HTMLElement | SVGElement).style.fontWeight = next ? "700" : "400";
+    scheduleAutoSave();
   };
 
   const toggleItalic = () => {
@@ -523,6 +658,7 @@ export function HtmlDiagramBlock({
     const next = !elemItalic;
     setElemItalic(next);
     (el as HTMLElement | SVGElement).style.fontStyle = next ? "italic" : "normal";
+    scheduleAutoSave();
   };
 
   const toggleUnderline = () => {
@@ -532,6 +668,7 @@ export function HtmlDiagramBlock({
     const next = !elemUnderline;
     setElemUnderline(next);
     (el as HTMLElement | SVGElement).style.textDecoration = next ? "underline" : "none";
+    scheduleAutoSave();
   };
 
   const applyAlign = (align: "left" | "center" | "right") => {
@@ -540,6 +677,7 @@ export function HtmlDiagramBlock({
     pushUndoSnapshot();
     setElemAlign(align);
     (el as HTMLElement).style.textAlign = align;
+    scheduleAutoSave();
   };
 
   const adjustLayer = (dir: "front" | "back") => {
@@ -565,6 +703,7 @@ export function HtmlDiagramBlock({
         dir === "front" ? Math.min(999, safeZ + 5) : Math.max(0, safeZ - 5)
       );
     }
+    scheduleAutoSave();
   };
 
   const handleResetTransform = () => {
@@ -573,6 +712,7 @@ export function HtmlDiagramBlock({
     pushUndoSnapshot();
     resetElementTransform(el);
     canvasCtrlRef.current?.updateOverlay();
+    scheduleAutoSave();
   };
 
   return (
@@ -582,7 +722,8 @@ export function HtmlDiagramBlock({
         visualEditMode && editFullscreen
           ? "fixed inset-0 z-[120] flex flex-col bg-slate-950/95 p-2 sm:p-3"
           : cn(
-              "my-3 overflow-hidden rounded-2xl border bg-white shadow-sm transition dark:bg-slate-900",
+              "my-3 rounded-2xl border bg-white shadow-sm transition dark:bg-slate-900",
+              visualEditMode ? "overflow-visible" : "overflow-hidden",
               selected
                 ? "border-surgical-500 ring-2 ring-surgical-500/20"
                 : "border-slate-200 dark:border-slate-700"
@@ -622,7 +763,17 @@ export function HtmlDiagramBlock({
               placeholder="Tên sơ đồ HTML..."
               className="min-w-0 flex-1 bg-transparent text-xs font-bold text-slate-800 outline-none placeholder:text-slate-400 focus:underline dark:text-slate-100"
             />
-            {savedToast && (
+            {visualEditMode && autoSaveStatus === "saving" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+                Đang tự lưu...
+              </span>
+            )}
+            {visualEditMode && autoSaveStatus === "saved" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                <Check className="h-3 w-3" /> Đã tự động lưu
+              </span>
+            )}
+            {!visualEditMode && savedToast && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
                 <Check className="h-3 w-3" /> Đã lưu sơ đồ
               </span>
@@ -680,18 +831,11 @@ export function HtmlDiagramBlock({
                 </button>
                 <button
                   type="button"
-                  onClick={saveVisualEdit}
+                  onClick={finishVisualEdit}
                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700"
                 >
-                  <Save className="h-3 w-3" />
-                  Lưu sơ đồ
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelVisualEdit}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  Hủy
+                  <Check className="h-3 w-3" />
+                  Xong
                 </button>
               </>
             )}
@@ -800,10 +944,28 @@ export function HtmlDiagramBlock({
                   <ArrowRight className="h-3 w-3 text-indigo-500" />
                   Mũi tên
                 </button>
+
+                <span className="mx-0.5 h-4 w-px bg-slate-300/70 dark:bg-slate-700" />
+
+                <label className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Font cả sơ đồ:
+                  <select
+                    value={diagramFontId}
+                    onChange={(e) => applyDiagramFont(e.target.value)}
+                    title="Đổi font chuẩn tiếng Việt cho toàn bộ sơ đồ (sửa mọi font bị lỗi)"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold normal-case text-slate-700 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    {DIAGRAM_FONTS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               <span className="hidden text-[10px] font-medium text-slate-500 dark:text-slate-400 xl:inline">
-                Kéo để di chuyển · 8 chấm để đổi cỡ · ↻ để xoay · Mũi tên bàn phím để dịch từng px · Click đúp để sửa chữ
+                Tự động lưu · Gõ &gt;=, -&gt;, \alpha tự đổi ký tự · Click đúp để sửa chữ
               </span>
             </div>
 
@@ -834,16 +996,71 @@ export function HtmlDiagramBlock({
                     </button>
                   )}
 
-                  {/* Text editor */}
+                  {/* Text editor + 24 Medical Symbols */}
                   {!selectedIsArrow && (
-                    <input
-                      type="text"
-                      value={elemText}
-                      onFocus={() => pushUndoSnapshot()}
-                      onChange={(e) => applyTextChange(e.target.value)}
-                      placeholder="Sửa nội dung chữ..."
-                      className="min-w-[140px] flex-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
+                    <div className="relative flex min-w-[160px] flex-1 items-center gap-1">
+                      <input
+                        ref={textInputRef}
+                        type="text"
+                        value={elemText}
+                        onFocus={() => pushUndoSnapshot()}
+                        onChange={(e) => applyTextChange(e.target.value)}
+                        placeholder="Sửa nội dung chữ (gõ >=, ->, \alpha)..."
+                        className="min-w-[130px] flex-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSymbolMenuOpen((v) => !v)}
+                        title="Chèn 24 ký tự y khoa & toán học (≥ ≤ ≠ → ↔ ↑ ↓ °C α β γ Δ μ ...)"
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-bold transition",
+                          symbolMenuOpen
+                            ? "border-sky-500 bg-sky-600 text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        )}
+                      >
+                        ≥→
+                      </button>
+                      {symbolMenuOpen && (
+                        <div className="absolute right-0 top-full z-[140] mt-1.5 w-[276px] rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              24 Ký tự y khoa &amp; Toán
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSymbolMenuOpen(false)}
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {MEDICAL_SYMBOLS.map((item) => (
+                              <button
+                                key={item.symbol}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => insertSymbol(item.symbol)}
+                                title={
+                                  item.shortcut
+                                    ? `${item.label} (gõ nhanh: ${item.shortcut})`
+                                    : item.label
+                                }
+                                className="flex flex-col items-center justify-center rounded-lg border border-slate-200/80 bg-slate-50 px-1 py-1.5 transition hover:border-sky-400 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-sky-500 dark:hover:bg-sky-950/60"
+                              >
+                                <span className="text-sm font-bold leading-none text-slate-900 dark:text-white">
+                                  {item.symbol}
+                                </span>
+                                <span className="mt-0.5 font-mono text-[9px] text-slate-400">
+                                  {item.shortcut || "—"}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {/* Text / Arrow color */}
@@ -920,9 +1137,22 @@ export function HtmlDiagramBlock({
                     </div>
                   )}
 
-                  {/* Font size, Bold, Italic, Underline, Align */}
+                  {/* Font family, Font size, Bold, Italic, Underline, Align */}
                   {!selectedIsArrow && (
                     <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1 py-0.5 dark:border-slate-700 dark:bg-slate-800">
+                      <select
+                        value={elemFontId}
+                        onChange={(e) => applyFontFamily(e.target.value)}
+                        title="Chọn font chữ cho phần tử đang chọn"
+                        className="max-w-[125px] rounded bg-transparent px-1 py-0.5 text-[11px] font-semibold text-slate-700 outline-none dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        {DIAGRAM_FONTS.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.label.split(" (")[0]}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="mx-0.5 h-3.5 w-px bg-slate-200 dark:bg-slate-700" />
                       <button
                         type="button"
                         onClick={() => stepFontSize(-2)}

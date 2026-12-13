@@ -1,3 +1,5 @@
+import { applyMedicalAutoReplace } from "@/lib/medicalSymbols";
+
 export type DiagramShapeKind = "textbox" | "box" | "callout" | "arrow" | "circle";
 
 export interface ElementTransformState {
@@ -202,7 +204,7 @@ export function insertDiagramElement(
   el.style.top = `${Math.max(24, Math.round(scrollY + vh / 2 - 30 + jitter))}px`;
   el.style.zIndex = "20";
   el.style.boxSizing = "border-box";
-  el.style.fontFamily = "system-ui, -apple-system, sans-serif";
+  el.style.fontFamily = "'Be Vietnam Pro', 'Noto Sans', system-ui, sans-serif";
 
   if (kind === "textbox") {
     el.style.minWidth = "150px";
@@ -275,6 +277,7 @@ export function insertDiagramElement(
 export interface PowerPointCanvasCallbacks {
   onSelect: (el: Element | null) => void;
   onBeforeMutate: () => void;
+  onAfterMutate?: () => void;
   onTextInput: (el: Element) => void;
   onRequestUndo: () => void;
   onRequestRedo: () => void;
@@ -285,6 +288,7 @@ export interface PowerPointCanvasCallbacks {
 export interface PowerPointCanvasController {
   selectElement: (el: Element | null) => void;
   updateOverlay: () => void;
+  insertSymbolIntoActive: (symbol: string) => boolean;
   cleanup: () => void;
 }
 
@@ -652,8 +656,10 @@ export function attachPowerPointCanvas(
     svgInlineInput = null;
     const targetTextEl = (input as unknown as { __ntTarget?: Element }).__ntTarget;
     if (commit && targetTextEl) {
-      setEditableText(targetTextEl, input.value);
+      const nextVal = applyMedicalAutoReplace(input.value);
+      setEditableText(targetTextEl, nextVal);
       callbacks.onTextInput(targetTextEl);
+      callbacks.onAfterMutate?.();
       updateOverlay();
     }
     input.remove();
@@ -672,6 +678,7 @@ export function attachPowerPointCanvas(
     input.style.minWidth = `${Math.max(120, Math.round(r.width + 24))}px`;
     input.style.height = `${Math.max(26, Math.round(r.height + 8))}px`;
     input.style.padding = "2px 8px";
+    input.style.fontFamily = "'Be Vietnam Pro', 'Noto Sans', system-ui, sans-serif";
     input.style.fontSize = "13px";
     input.style.fontWeight = "600";
     input.style.color = "#0f172a";
@@ -683,6 +690,17 @@ export function attachPowerPointCanvas(
     input.style.pointerEvents = "auto";
     input.style.zIndex = "2147483645";
     (input as unknown as { __ntTarget?: Element }).__ntTarget = textEl;
+
+    input.addEventListener("input", () => {
+      const replaced = applyMedicalAutoReplace(input.value);
+      if (replaced !== input.value) {
+        const pos = input.selectionStart ?? replaced.length;
+        const delta = input.value.length - replaced.length;
+        input.value = replaced;
+        const nextPos = Math.max(0, pos - delta);
+        input.setSelectionRange(nextPos, nextPos);
+      }
+    });
 
     input.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
@@ -1014,10 +1032,14 @@ export function attachPowerPointCanvas(
 
   const handlePointerUp = () => {
     if (!activeInteraction) return;
+    const didMutate = activeInteraction.moved;
     activeInteraction = null;
     doc.body.style.userSelect = prevBodyUserSelect;
     hideGuidesAndHud();
     updateOverlay();
+    if (didMutate) {
+      callbacks.onAfterMutate?.();
+    }
   };
 
   const handleDblClick = (e: MouseEvent) => {
@@ -1055,7 +1077,31 @@ export function attachPowerPointCanvas(
 
   const handleInput = () => {
     if (selectedEl) {
+      if (selectedEl.getAttribute("data-nt-editable") === "true" && win) {
+        const sel = win.getSelection();
+        const anchor = sel?.anchorNode;
+        if (anchor && anchor.nodeType === Node.TEXT_NODE && anchor.textContent) {
+          const orig = anchor.textContent;
+          const replaced = applyMedicalAutoReplace(orig);
+          if (replaced !== orig) {
+            const offset = sel?.anchorOffset ?? replaced.length;
+            const delta = orig.length - replaced.length;
+            anchor.textContent = replaced;
+            try {
+              const range = doc.createRange();
+              const nextOffset = Math.max(0, Math.min(replaced.length, offset - delta));
+              range.setStart(anchor, nextOffset);
+              range.collapse(true);
+              sel?.removeAllRanges();
+              sel?.addRange(range);
+            } catch {
+              // ignore caret restore error
+            }
+          }
+        }
+      }
       callbacks.onTextInput(selectedEl);
+      callbacks.onAfterMutate?.();
       updateOverlay();
     }
   };
@@ -1114,7 +1160,36 @@ export function attachPowerPointCanvas(
       const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
       applyElementTransform(selectedEl, { tx: cur.tx + dx, ty: cur.ty + dy });
       updateOverlay();
+      callbacks.onAfterMutate?.();
     }
+  };
+
+  const insertSymbolIntoActive = (symbol: string): boolean => {
+    if (svgInlineInput) {
+      const start = svgInlineInput.selectionStart ?? svgInlineInput.value.length;
+      const end = svgInlineInput.selectionEnd ?? svgInlineInput.value.length;
+      svgInlineInput.value =
+        svgInlineInput.value.slice(0, start) +
+        symbol +
+        svgInlineInput.value.slice(end);
+      const nextPos = start + symbol.length;
+      svgInlineInput.focus();
+      svgInlineInput.setSelectionRange(nextPos, nextPos);
+      return true;
+    }
+    if (selectedEl && selectedEl.getAttribute("data-nt-editable") === "true") {
+      (selectedEl as HTMLElement).focus();
+      try {
+        doc.execCommand("insertText", false, symbol);
+      } catch {
+        setEditableText(selectedEl, `${getEditableText(selectedEl)}${symbol}`);
+      }
+      callbacks.onTextInput(selectedEl);
+      callbacks.onAfterMutate?.();
+      updateOverlay();
+      return true;
+    }
+    return false;
   };
 
   const handleScrollOrResize = () => updateOverlay();
@@ -1137,6 +1212,7 @@ export function attachPowerPointCanvas(
   return {
     selectElement,
     updateOverlay,
+    insertSymbolIntoActive,
     cleanup: () => {
       closeSvgInlineEditor(false);
       doc.removeEventListener("dragstart", handleDragStart, true);

@@ -28,7 +28,6 @@ import {
   type SubjectStrategy,
 } from "@/data/studyGuide";
 import { ClinicQAPanel } from "@/components/ClinicQAPanel";
-import { PriorityBadge } from "@/components/StatusBadge";
 import {
   AI_SKILL_DE_THI_FILENAME,
   AI_SKILL_DE_THI_MD,
@@ -657,8 +656,7 @@ function StrategyCard({
                         >
                           {item.title}
                         </Link>
-                        <PriorityBadge priority={item.priority} />
-                      </div>
+                            </div>
                       <p className="text-[11px] font-medium text-slate-500">
                         {item.lecturerOrHospital}
                       </p>
