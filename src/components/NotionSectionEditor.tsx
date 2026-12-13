@@ -13,15 +13,18 @@ import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Table from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
-import TableHeader from "@tiptap/extension-table-header";
-import TableCell from "@tiptap/extension-table-cell";
 import Placeholder from "@tiptap/extension-placeholder";
 import katex from "katex";
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   Bold,
+  Bookmark,
   CheckSquare,
   ChevronDown,
   Code,
@@ -66,9 +69,13 @@ import {
   CalloutExtension,
   ColumnGroupExtension,
   ColumnItemExtension,
+  CustomTableCell,
+  CustomTableHeader,
+  EmbedBlockExtension,
   MathBlockExtension,
   MathInlineExtension,
   NotionImageExtension,
+  TextAlignExtension,
   ToggleBlockExtension,
   ToggleContentExtension,
   ToggleSummaryExtension,
@@ -106,6 +113,15 @@ const QUICK_MATH_SNIPPETS = [
   { label: "eGFR", tex: "\\text{mL/phút/1,73 m}^2" },
 ];
 
+const TABLE_CELL_BG_COLORS = [
+  { label: "Mặc định", value: "" },
+  { label: "Xám nhạt", value: "#f1f5f9" },
+  { label: "Xanh dương nhạt", value: "#eff6ff" },
+  { label: "Xanh lá nhạt", value: "#f0fdf4" },
+  { label: "Vàng nhạt", value: "#fefce8" },
+  { label: "Hồng nhạt", value: "#fff1f2" },
+];
+
 interface NotionSectionEditorProps {
   initialHtml: string;
   onChange: (html: string) => void;
@@ -125,6 +141,7 @@ export function NotionSectionEditor({
   const [imageMenuOpen, setImageMenuOpen] = useState(false);
   const [mathMenuOpen, setMathMenuOpen] = useState(false);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [cellBgMenuOpen, setCellBgMenuOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState("");
   const [mathMode, setMathMode] = useState<"inline" | "block">("inline");
   const [mathLatexInput, setMathLatexInput] = useState("");
@@ -209,6 +226,7 @@ export function NotionSectionEditor({
     setImageMenuOpen(false);
     setMathMenuOpen(false);
     setLinkMenuOpen(false);
+    setCellBgMenuOpen(false);
     setBlockMenuOpen(false);
   }, []);
 
@@ -406,10 +424,11 @@ export function NotionSectionEditor({
       TaskList,
       TaskItem.configure({ nested: true }),
       NotionImageExtension.configure({ inline: false, allowBase64: true }),
-      Table.configure({ resizable: false }),
+      Table.configure({ resizable: true }),
       TableRow,
-      TableHeader,
-      TableCell,
+      CustomTableHeader,
+      CustomTableCell,
+      TextAlignExtension,
       Placeholder.configure({ placeholder }),
       CalloutExtension,
       ColumnItemExtension,
@@ -419,6 +438,7 @@ export function NotionSectionEditor({
       ToggleBlockExtension,
       MathInlineExtension,
       MathBlockExtension,
+      EmbedBlockExtension,
     ],
     content: initialHtml || "",
     onUpdate: ({ editor: ed }) => {
@@ -690,6 +710,7 @@ export function NotionSectionEditor({
         setImageMenuOpen(false);
         setMathMenuOpen(false);
         setLinkMenuOpen(false);
+        setCellBgMenuOpen(false);
       }
       if (
         editorContainerRef.current &&
@@ -927,6 +948,25 @@ export function NotionSectionEditor({
     )
       .toggleTaskList()
       .run();
+  };
+
+  const setTextAlignSafe = (align: "left" | "center" | "right" | "justify") => {
+    (
+      editor.chain().focus() as unknown as {
+        setTextAlign: (a: "left" | "center" | "right" | "justify") => {
+          run: () => boolean;
+        };
+      }
+    )
+      .setTextAlign(align)
+      .run();
+  };
+
+  const isTextAlignActive = (align: "left" | "center" | "right" | "justify") => {
+    const pAlign = editor.getAttributes("paragraph").textAlign;
+    const hAlign = editor.getAttributes("heading").textAlign;
+    const cur = pAlign || hAlign || "left";
+    return cur === align;
   };
 
   const applyLink = (url: string) => {
@@ -1402,6 +1442,46 @@ export function NotionSectionEditor({
 
         <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
+        {/* Text Alignment */}
+        <Tooltip label="Căn trái">
+          <button
+            type="button"
+            onClick={() => setTextAlignSafe("left")}
+            className={btnClass(isTextAlignActive("left"))}
+          >
+            <AlignLeft className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Căn giữa">
+          <button
+            type="button"
+            onClick={() => setTextAlignSafe("center")}
+            className={btnClass(isTextAlignActive("center"))}
+          >
+            <AlignCenter className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Căn phải">
+          <button
+            type="button"
+            onClick={() => setTextAlignSafe("right")}
+            className={btnClass(isTextAlignActive("right"))}
+          >
+            <AlignRight className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Căn đều">
+          <button
+            type="button"
+            onClick={() => setTextAlignSafe("justify")}
+            className={btnClass(isTextAlignActive("justify"))}
+          >
+            <AlignJustify className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+
+        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
         <Tooltip label="Danh sách gạch đầu dòng">
           <button
             type="button"
@@ -1555,14 +1635,32 @@ export function NotionSectionEditor({
           </button>
         </Tooltip>
         {editor.isActive("table") && (
-          <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+            <Tooltip label="Thêm dòng bên trên">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().addRowBefore().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                +Dòng trên
+              </button>
+            </Tooltip>
             <Tooltip label="Thêm dòng bên dưới">
               <button
                 type="button"
                 onClick={() => editor.chain().focus().addRowAfter().run()}
                 className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
               >
-                +Dòng
+                +Dòng dưới
+              </button>
+            </Tooltip>
+            <Tooltip label="Thêm cột bên trái">
+              <button
+                type="button"
+                onClick={() => editor.chain().focus().addColumnBefore().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                +Cột trái
               </button>
             </Tooltip>
             <Tooltip label="Thêm cột bên phải">
@@ -1571,9 +1669,67 @@ export function NotionSectionEditor({
                 onClick={() => editor.chain().focus().addColumnAfter().run()}
                 className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
               >
-                +Cột
+                +Cột phải
               </button>
             </Tooltip>
+            <Tooltip label="Gộp các ô đang chọn">
+              <button
+                type="button"
+                disabled={!editor.can().mergeCells()}
+                onClick={() => editor.chain().focus().mergeCells().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Gộp ô
+              </button>
+            </Tooltip>
+            <Tooltip label="Tách ô đã gộp">
+              <button
+                type="button"
+                disabled={!editor.can().splitCell()}
+                onClick={() => editor.chain().focus().splitCell().run()}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Tách ô
+              </button>
+            </Tooltip>
+            <div className="relative">
+              <Tooltip label="Màu nền ô bảng">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !cellBgMenuOpen;
+                    closeAllMenus();
+                    setCellBgMenuOpen(next);
+                  }}
+                  className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  Màu ô
+                </button>
+              </Tooltip>
+              {cellBgMenuOpen && (
+                <div className="absolute left-0 top-full z-40 mt-1 flex w-44 flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  {TABLE_CELL_BG_COLORS.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      title={c.label}
+                      onClick={() => {
+                        editor
+                          .chain()
+                          .focus()
+                          .setCellAttribute("backgroundColor", c.value || null)
+                          .run();
+                        setCellBgMenuOpen(false);
+                      }}
+                      className="flex h-5 w-5 items-center justify-center rounded-md border border-slate-300 text-[9px] font-bold text-slate-500 transition hover:scale-110 dark:border-slate-600"
+                      style={{ backgroundColor: c.value || "transparent" }}
+                    >
+                      {!c.value && <X className="h-3 w-3" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <Tooltip label="Xóa dòng hiện tại">
               <button
                 type="button"
@@ -1671,6 +1827,25 @@ export function NotionSectionEditor({
             className={btnClass(false)}
           >
             <Columns3 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+
+        <Tooltip label="Chèn Bookmark / Nhúng PDF, Drive, YouTube">
+          <button
+            type="button"
+            onClick={() =>
+              editor
+                .chain()
+                .focus()
+                .insertContent({
+                  type: "embedBlock",
+                  attrs: { kind: "bookmark", url: "" },
+                })
+                .run()
+            }
+            className={btnClass(editor.isActive("embedBlock"))}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
 
@@ -2201,6 +2376,36 @@ export function NotionSectionEditor({
               className={btnClass(editor.isActive("code"))}
             >
               <Code className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+
+          <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+          <Tooltip label="Căn trái">
+            <button
+              type="button"
+              onClick={() => setTextAlignSafe("left")}
+              className={btnClass(isTextAlignActive("left"))}
+            >
+              <AlignLeft className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Căn giữa">
+            <button
+              type="button"
+              onClick={() => setTextAlignSafe("center")}
+              className={btnClass(isTextAlignActive("center"))}
+            >
+              <AlignCenter className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Căn phải">
+            <button
+              type="button"
+              onClick={() => setTextAlignSafe("right")}
+              className={btnClass(isTextAlignActive("right"))}
+            >
+              <AlignRight className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
 

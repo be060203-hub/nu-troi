@@ -3,7 +3,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import { normalizeNoteHtml } from "@/lib/noteImporter";
-import { resolveNoteImageUpload } from "@/components/editorExtensions";
+import {
+  detectEmbedInfo,
+  resolveNoteImageUpload,
+  type EmbedKind,
+} from "@/components/editorExtensions";
 
 interface RichNoteRendererProps {
   html: string;
@@ -144,6 +148,79 @@ function RichNoteRendererInner({
     // 3. Ensure task list checkboxes are read-only in Read mode
     doc.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
       checkbox.setAttribute("disabled", "true");
+    });
+
+    // 3b. Render Callout emoji badge in Read mode
+    doc.querySelectorAll("div[data-callout]").forEach((callout) => {
+      const emoji = callout.getAttribute("data-callout-emoji");
+      if (emoji && !callout.querySelector(":scope > .notion-callout-emoji")) {
+        const badge = doc.createElement("span");
+        badge.className = "notion-callout-emoji";
+        badge.textContent = emoji;
+        callout.prepend(badge);
+      }
+    });
+
+    // 3c. Render Embed / Bookmark blocks in Read mode
+    doc.querySelectorAll("div[data-embed-block]").forEach((el) => {
+      const url = (el.getAttribute("data-embed-url") || "").trim();
+      if (!url) {
+        el.remove();
+        return;
+      }
+      const kindAttr = (el.getAttribute("data-embed-kind") || "bookmark") as EmbedKind;
+      const title = el.getAttribute("data-embed-title") || "";
+      const desc = el.getAttribute("data-embed-desc") || "";
+      const info = detectEmbedInfo(url, kindAttr);
+      const isIframe =
+        info.kind === "youtube" || info.kind === "drive" || info.kind === "pdf";
+
+      const card = doc.createElement("div");
+      card.className = "notion-embed-card";
+
+      const header = doc.createElement("div");
+      header.className = "notion-embed-header";
+      const titleWrap = doc.createElement("div");
+      titleWrap.className = "notion-embed-title-wrap";
+      const titleEl = doc.createElement("div");
+      titleEl.className = "notion-embed-title";
+      titleEl.textContent = title || info.domain;
+      titleWrap.appendChild(titleEl);
+      if (desc) {
+        const descEl = doc.createElement("div");
+        descEl.className = "notion-embed-desc";
+        descEl.textContent = desc;
+        titleWrap.appendChild(descEl);
+      }
+      header.appendChild(titleWrap);
+
+      const link = doc.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "notion-embed-open";
+      link.textContent = "Mở liên kết ↗";
+      header.appendChild(link);
+      card.appendChild(header);
+
+      if (isIframe) {
+        const iframe = doc.createElement("iframe");
+        iframe.src = info.embedUrl;
+        iframe.title = title || "Embedded content";
+        iframe.className = "notion-embed-iframe";
+        iframe.setAttribute("allowfullscreen", "true");
+        card.appendChild(iframe);
+      } else {
+        const footer = doc.createElement("a");
+        footer.href = url;
+        footer.target = "_blank";
+        footer.rel = "noopener noreferrer";
+        footer.className = "notion-embed-url";
+        footer.textContent = url;
+        card.appendChild(footer);
+      }
+
+      el.replaceWith(card);
     });
 
     // 4. Highlight search query hits in Read mode

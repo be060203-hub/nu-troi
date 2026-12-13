@@ -5,21 +5,25 @@ import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import {
   AlertTriangle,
+  Bookmark,
   BookOpenCheck,
   CheckSquare,
   ChevronRightSquare,
   Code2,
   Columns2,
   Columns3,
+  FileVideo,
   Heading1,
   Heading2,
   Heading3,
+  Highlighter,
   Image as ImageIcon,
   Info,
   Lightbulb,
   List,
   ListOrdered,
   Minus,
+  Palette,
   Pilcrow,
   Pill,
   Quote,
@@ -40,6 +44,7 @@ export type SlashCommandCategory =
   | "Cơ bản"
   | "Y khoa & Công thức"
   | "Bố cục & Media"
+  | "Màu chữ & Nền"
   | "Mẫu bài giảng";
 
 export interface SlashCommandItem {
@@ -56,6 +61,7 @@ const CATEGORY_ORDER: SlashCommandCategory[] = [
   "Cơ bản",
   "Y khoa & Công thức",
   "Bố cục & Media",
+  "Màu chữ & Nền",
   "Mẫu bài giảng",
 ];
 
@@ -171,6 +177,62 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
             {
               type: "toggleSummary",
               content: [{ type: "text", text: "Tiêu đề mục thu gọn..." }],
+            },
+            {
+              type: "toggleContent",
+              content: [{ type: "paragraph" }],
+            },
+          ],
+        })
+        .run();
+    },
+  },
+  {
+    id: "toggle_h2",
+    title: "Tiêu đề H2 thu gọn (Toggle H2)",
+    description: "Đề mục lớn H2 có thể gập/mở như Notion",
+    category: "Cơ bản",
+    keywords: ["toggle h2", "heading toggle", "tieu de thu gon", "h2"],
+    icon: Heading2,
+    run: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "toggleBlock",
+          attrs: { open: true, headingLevel: 2 },
+          content: [
+            {
+              type: "toggleSummary",
+              content: [{ type: "text", text: "Tiêu đề H2 thu gọn..." }],
+            },
+            {
+              type: "toggleContent",
+              content: [{ type: "paragraph" }],
+            },
+          ],
+        })
+        .run();
+    },
+  },
+  {
+    id: "toggle_h3",
+    title: "Tiêu đề H3 thu gọn (Toggle H3)",
+    description: "Đề mục vừa H3 có thể gập/mở như Notion",
+    category: "Cơ bản",
+    keywords: ["toggle h3", "heading toggle", "tieu de thu gon", "h3"],
+    icon: Heading3,
+    run: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "toggleBlock",
+          attrs: { open: true, headingLevel: 3 },
+          content: [
+            {
+              type: "toggleSummary",
+              content: [{ type: "text", text: "Tiêu đề H3 thu gọn..." }],
             },
             {
               type: "toggleContent",
@@ -405,6 +467,132 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: ImageIcon,
     run: (_editor, helpers) => {
       helpers.openImagePicker();
+    },
+  },
+  {
+    id: "bookmark",
+    title: "Web Bookmark",
+    description: "Gắn thẻ link bài báo PubMed / Guideline / tài liệu",
+    category: "Bố cục & Media",
+    keywords: ["bookmark", "link", "web", "pubmed", "url", "the link"],
+    icon: Bookmark,
+    run: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "embedBlock",
+          attrs: { kind: "bookmark", url: "", title: "", description: "" },
+        })
+        .run();
+    },
+  },
+  {
+    id: "embed_media",
+    title: "Nhúng PDF / Drive / YouTube",
+    description: "Xem trực tiếp slide PDF, Google Drive hoặc video bài giảng",
+    category: "Bố cục & Media",
+    keywords: ["embed", "pdf", "drive", "youtube", "video", "slide", "nhung"],
+    icon: FileVideo,
+    run: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "embedBlock",
+          attrs: { kind: "drive", url: "", title: "", description: "" },
+        })
+        .run();
+    },
+  },
+
+  // ── Màu chữ & Nền ───────────────────────────────────────────────────────
+  {
+    id: "color_red",
+    title: "Chữ màu Đỏ lâm sàng",
+    description: "Đổi màu chữ dòng/đoạn hiện tại sang đỏ",
+    category: "Màu chữ & Nền",
+    keywords: ["do", "red", "mau do", "color"],
+    icon: Palette,
+    run: (editor) => {
+      editor.chain().focus().setColor("#DC2626").run();
+    },
+  },
+  {
+    id: "color_blue",
+    title: "Chữ màu Xanh dương",
+    description: "Đổi màu chữ dòng/đoạn hiện tại sang xanh dương",
+    category: "Màu chữ & Nền",
+    keywords: ["xanh", "blue", "mau xanh", "color"],
+    icon: Palette,
+    run: (editor) => {
+      editor.chain().focus().setColor("#2563EB").run();
+    },
+  },
+  {
+    id: "color_green",
+    title: "Chữ màu Xanh lá",
+    description: "Đổi màu chữ dòng/đoạn hiện tại sang xanh lá",
+    category: "Màu chữ & Nền",
+    keywords: ["xanh la", "green", "color"],
+    icon: Palette,
+    run: (editor) => {
+      editor.chain().focus().setColor("#16A34A").run();
+    },
+  },
+  {
+    id: "color_purple",
+    title: "Chữ màu Tím",
+    description: "Đổi màu chữ dòng/đoạn hiện tại sang tím",
+    category: "Màu chữ & Nền",
+    keywords: ["tim", "purple", "mau tim", "color"],
+    icon: Palette,
+    run: (editor) => {
+      editor.chain().focus().setColor("#7C3AED").run();
+    },
+  },
+  {
+    id: "bg_yellow",
+    title: "Tô nền Vàng (Highlight)",
+    description: "Tô nền vàng cho chữ hoặc dòng đang chọn",
+    category: "Màu chữ & Nền",
+    keywords: ["nen vang", "vang", "yellow", "highlight", "to sang"],
+    icon: Highlighter,
+    run: (editor) => {
+      editor.chain().focus().toggleHighlight({ color: "#FEF08A" }).run();
+    },
+  },
+  {
+    id: "bg_blue",
+    title: "Tô nền Xanh dương (Highlight)",
+    description: "Tô nền xanh dương cho chữ hoặc dòng đang chọn",
+    category: "Màu chữ & Nền",
+    keywords: ["nen xanh", "highlight blue", "to sang"],
+    icon: Highlighter,
+    run: (editor) => {
+      editor.chain().focus().toggleHighlight({ color: "#BFDBFE" }).run();
+    },
+  },
+  {
+    id: "bg_pink",
+    title: "Tô nền Hồng (Highlight)",
+    description: "Tô nền hồng cho chữ hoặc dòng đang chọn",
+    category: "Màu chữ & Nền",
+    keywords: ["nen hong", "hong", "pink", "highlight"],
+    icon: Highlighter,
+    run: (editor) => {
+      editor.chain().focus().toggleHighlight({ color: "#FBCFE8" }).run();
+    },
+  },
+  {
+    id: "color_reset",
+    title: "Xóa màu chữ & nền",
+    description: "Khôi phục màu chữ mặc định và bỏ tô sáng",
+    category: "Màu chữ & Nền",
+    keywords: ["bo mau", "xoa mau", "reset color", "mac dinh"],
+    icon: Palette,
+    run: (editor) => {
+      editor.chain().focus().unsetColor().unsetHighlight().run();
     },
   },
 

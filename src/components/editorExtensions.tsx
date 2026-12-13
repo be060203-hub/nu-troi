@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
+  Extension,
   InputRule,
   Node,
   NodeViewContent,
@@ -12,19 +13,30 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import Image from "@tiptap/extension-image";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
 import katex from "katex";
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  AlertTriangle,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronRight,
   Crop,
+  ExternalLink,
+  FileText,
   ImageOff,
+  Info,
+  Lightbulb,
+  Link2,
   RefreshCw,
+  ShieldAlert,
   Trash2,
   Upload,
+  Video,
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -59,8 +71,214 @@ export async function resolveNoteImageUpload(file: File): Promise<string> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Text Align Extension & Table Cell Background                               */
+/* -------------------------------------------------------------------------- */
+
+export const TextAlignExtension = Extension.create({
+  name: "textAlign",
+
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["heading", "paragraph"],
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (element) => element.style.textAlign || null,
+            renderHTML: (attributes) => {
+              if (!attributes.textAlign || attributes.textAlign === "left") {
+                return {};
+              }
+              return { style: `text-align: ${attributes.textAlign}` };
+            },
+          },
+        },
+      },
+    ];
+  },
+
+  addCommands() {
+    return {
+      setTextAlign:
+        (alignment: "left" | "center" | "right" | "justify") =>
+        ({ commands }: { commands: { updateAttributes: (type: string, attrs: Record<string, unknown>) => boolean } }) => {
+          const val = alignment === "left" ? null : alignment;
+          const h = commands.updateAttributes("heading", { textAlign: val });
+          const p = commands.updateAttributes("paragraph", { textAlign: val });
+          return h || p;
+        },
+    } as Record<string, unknown>;
+  },
+});
+
+export const CustomTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      backgroundColor: {
+        default: null,
+        parseHTML: (el) =>
+          el.getAttribute("data-bg") || el.style?.backgroundColor || null,
+        renderHTML: (attrs) =>
+          attrs.backgroundColor
+            ? {
+                "data-bg": attrs.backgroundColor,
+                style: `background-color: ${attrs.backgroundColor}`,
+              }
+            : {},
+      },
+    };
+  },
+});
+
+export const CustomTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      backgroundColor: {
+        default: null,
+        parseHTML: (el) =>
+          el.getAttribute("data-bg") || el.style?.backgroundColor || null,
+        renderHTML: (attrs) =>
+          attrs.backgroundColor
+            ? {
+                "data-bg": attrs.backgroundColor,
+                style: `background-color: ${attrs.backgroundColor}`,
+              }
+            : {},
+      },
+    };
+  },
+});
+
+/* -------------------------------------------------------------------------- */
 /* Callout & Columns                                                          */
 /* -------------------------------------------------------------------------- */
+
+const CALLOUT_TYPES: Array<{
+  type: "info" | "tip" | "warning" | "danger";
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconClass: string;
+}> = [
+  { type: "info", label: "Ghi chú (Info)", icon: Info, iconClass: "text-sky-600 dark:text-sky-400" },
+  { type: "tip", label: "Mẹo nhớ (Tip)", icon: Lightbulb, iconClass: "text-emerald-600 dark:text-emerald-400" },
+  { type: "warning", label: "Lưu ý (Warning)", icon: AlertTriangle, iconClass: "text-amber-600 dark:text-amber-400" },
+  { type: "danger", label: "Bẫy đề (Danger)", icon: ShieldAlert, iconClass: "text-rose-600 dark:text-rose-400" },
+];
+
+const CALLOUT_EMOJIS = ["", "💡", "📌", "⚠️", "🚨", "🩺", "💊", "📖", "✅", "❌"];
+
+function CalloutNodeView({
+  node,
+  updateAttributes,
+  deleteNode,
+}: NodeViewProps) {
+  const kind = (String(node.attrs.type || "info") as
+    | "info"
+    | "tip"
+    | "warning"
+    | "danger");
+  const emoji = String(node.attrs.emoji || "");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const meta =
+    CALLOUT_TYPES.find((c) => c.type === kind) || CALLOUT_TYPES[0];
+  const Icon = meta.icon;
+
+  return (
+    <NodeViewWrapper
+      data-callout={kind}
+      data-callout-emoji={emoji || undefined}
+      className="relative flex items-start gap-2.5"
+    >
+      <div className="relative shrink-0 pt-0.5" contentEditable={false}>
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          title="Bấm để đổi loại hoặc biểu tượng Callout"
+          className="flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-black/5 dark:hover:bg-white/10"
+        >
+          {emoji ? (
+            <span className="text-base leading-none">{emoji}</span>
+          ) : (
+            <Icon className={cn("h-4 w-4", meta.iconClass)} />
+          )}
+        </button>
+
+        {menuOpen && (
+          <div className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-2 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <p className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Loại hộp Callout
+            </p>
+            <div className="space-y-0.5">
+              {CALLOUT_TYPES.map((opt) => {
+                const OptIcon = opt.icon;
+                return (
+                  <button
+                    key={opt.type}
+                    type="button"
+                    onClick={() => {
+                      updateAttributes({ type: opt.type });
+                      setMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[11px] font-medium transition",
+                      kind === opt.type
+                        ? "bg-surgical-50 text-surgical-700 dark:bg-surgical-950/60 dark:text-sky-300"
+                        : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                    )}
+                  >
+                    <OptIcon className={cn("h-3.5 w-3.5", opt.iconClass)} />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="my-1.5 border-t border-slate-100 dark:border-slate-800" />
+            <p className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Biểu tượng
+            </p>
+            <div className="flex flex-wrap gap-1 px-1">
+              {CALLOUT_EMOJIS.map((em) => (
+                <button
+                  key={em || "default"}
+                  type="button"
+                  onClick={() => {
+                    updateAttributes({ emoji: em || null });
+                    setMenuOpen(false);
+                  }}
+                  className={cn(
+                    "flex h-6 w-6 items-center justify-center rounded-md border text-xs transition hover:scale-105",
+                    emoji === em
+                      ? "border-surgical-500 bg-surgical-50 dark:bg-surgical-950/50"
+                      : "border-slate-200 dark:border-slate-700"
+                  )}
+                  title={em ? `Chọn ${em}` : "Biểu tượng mặc định"}
+                >
+                  {em || <Icon className={cn("h-3 w-3", meta.iconClass)} />}
+                </button>
+              ))}
+            </div>
+            <div className="my-1.5 border-t border-slate-100 dark:border-slate-800" />
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                deleteNode();
+              }}
+              className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3 w-3" /> Xóa Callout
+            </button>
+          </div>
+        )}
+      </div>
+
+      <NodeViewContent className="min-w-0 flex-1 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0" />
+    </NodeViewWrapper>
+  );
+}
 
 export const CalloutExtension = Node.create({
   name: "callout",
@@ -75,6 +293,12 @@ export const CalloutExtension = Node.create({
         parseHTML: (el) => el.getAttribute("data-callout") || "info",
         renderHTML: (attrs) => ({ "data-callout": attrs.type }),
       },
+      emoji: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-callout-emoji") || null,
+        renderHTML: (attrs) =>
+          attrs.emoji ? { "data-callout-emoji": attrs.emoji } : {},
+      },
     };
   },
 
@@ -84,6 +308,10 @@ export const CalloutExtension = Node.create({
 
   renderHTML({ HTMLAttributes }) {
     return ["div", mergeAttributes(HTMLAttributes), 0];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(CalloutNodeView);
   },
 });
 
@@ -188,11 +416,19 @@ export const ToggleContentExtension = Node.create({
 
 function ToggleBlockNodeView({ node, updateAttributes }: NodeViewProps) {
   const isOpen = Boolean(node.attrs.open);
+  const headingLevel = node.attrs.headingLevel
+    ? Number(node.attrs.headingLevel)
+    : null;
 
   return (
     <NodeViewWrapper
-      className="notion-toggle-editor group/toggle relative my-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-2 dark:border-slate-700/80 dark:bg-slate-900/50"
+      className={cn(
+        "notion-toggle-editor group/toggle relative my-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-2 dark:border-slate-700/80 dark:bg-slate-900/50",
+        headingLevel === 2 && "notion-toggle-h2",
+        headingLevel === 3 && "notion-toggle-h3"
+      )}
       data-open={isOpen ? "true" : "false"}
+      data-heading-level={headingLevel ? String(headingLevel) : undefined}
     >
       <div className="flex items-start gap-1.5">
         <button
@@ -227,6 +463,17 @@ export const ToggleBlockExtension = Node.create({
         parseHTML: (el) => el.getAttribute("open") !== "false",
         renderHTML: (attrs) =>
           attrs.open ? { open: "true" } : { open: "false" },
+      },
+      headingLevel: {
+        default: null,
+        parseHTML: (el) => {
+          const v = el.getAttribute("data-heading-level");
+          return v === "2" || v === "3" ? Number(v) : null;
+        },
+        renderHTML: (attrs) =>
+          attrs.headingLevel
+            ? { "data-heading-level": String(attrs.headingLevel) }
+            : {},
       },
     };
   },
@@ -952,5 +1199,337 @@ export const NotionImageExtension = Image.extend({
 
   addNodeView() {
     return ReactNodeViewRenderer(NotionImageNodeView);
+  },
+});
+
+/* -------------------------------------------------------------------------- */
+/* Web Bookmark & Embed Block (PDF / Google Drive / YouTube)                  */
+/* -------------------------------------------------------------------------- */
+
+export type EmbedKind = "bookmark" | "pdf" | "drive" | "youtube";
+
+export function detectEmbedInfo(
+  rawUrl: string,
+  preferredKind?: EmbedKind
+): { kind: EmbedKind; embedUrl: string; domain: string } {
+  const trimmed = rawUrl.trim();
+  const normalized = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+
+  let domain = normalized;
+  try {
+    domain = new URL(normalized).hostname.replace(/^www\./, "");
+  } catch {
+    // keep raw
+  }
+
+  // YouTube
+  const ytMatch = normalized.match(
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{6,})/i
+  );
+  if (ytMatch && preferredKind !== "bookmark") {
+    return {
+      kind: "youtube",
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
+      domain,
+    };
+  }
+
+  // Google Drive file
+  const driveMatch = normalized.match(
+    /drive\.google\.com\/file\/d\/([^/?#]+)/i
+  );
+  if (driveMatch && preferredKind !== "bookmark") {
+    return {
+      kind: "drive",
+      embedUrl: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
+      domain,
+    };
+  }
+
+  // PDF URL
+  if (/\.pdf(?:[?#]|$)/i.test(normalized) && preferredKind !== "bookmark") {
+    return { kind: "pdf", embedUrl: normalized, domain };
+  }
+
+  return {
+    kind: preferredKind === "bookmark" ? "bookmark" : preferredKind || "bookmark",
+    embedUrl: normalized,
+    domain,
+  };
+}
+
+function EmbedBlockNodeView({
+  node,
+  updateAttributes,
+  deleteNode,
+}: NodeViewProps) {
+  const url = String(node.attrs.url || "");
+  const kind = (String(node.attrs.kind || "bookmark") as EmbedKind);
+  const title = String(node.attrs.title || "");
+  const description = String(node.attrs.description || "");
+
+  const [editing, setEditing] = useState(!url);
+  const [urlDraft, setUrlDraft] = useState(url);
+  const [titleDraft, setTitleDraft] = useState(title);
+  const [descDraft, setDescDraft] = useState(description);
+  const [modeDraft, setModeDraft] = useState<"auto" | "bookmark">(
+    kind === "bookmark" && url ? "bookmark" : "auto"
+  );
+
+  useEffect(() => {
+    if (!url) setEditing(true);
+  }, [url]);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = urlDraft.trim();
+    if (!raw) return;
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const detected = detectEmbedInfo(
+      normalized,
+      modeDraft === "bookmark" ? "bookmark" : undefined
+    );
+    updateAttributes({
+      url: normalized,
+      kind: detected.kind,
+      title: titleDraft.trim() || detected.domain,
+      description: descDraft.trim(),
+    });
+    setEditing(false);
+  };
+
+  if (editing || !url) {
+    return (
+      <NodeViewWrapper className="my-2.5">
+        <form
+          contentEditable={false}
+          onSubmit={handleSave}
+          className="rounded-xl border border-slate-200 bg-slate-50/90 p-3 text-xs shadow-sm dark:border-slate-700 dark:bg-slate-900/90"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
+              <Bookmark className="h-3.5 w-3.5 text-surgical-600" />
+              {kind === "bookmark"
+                ? "Chèn Web Bookmark"
+                : "Nhúng PDF / Google Drive / YouTube"}
+            </span>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] dark:border-slate-700 dark:bg-slate-950">
+              <button
+                type="button"
+                onClick={() => setModeDraft("auto")}
+                className={cn(
+                  "rounded-md px-2 py-0.5 font-semibold",
+                  modeDraft === "auto"
+                    ? "bg-surgical-600 text-white"
+                    : "text-slate-500"
+                )}
+              >
+                Nhúng trực tiếp
+              </button>
+              <button
+                type="button"
+                onClick={() => setModeDraft("bookmark")}
+                className={cn(
+                  "rounded-md px-2 py-0.5 font-semibold",
+                  modeDraft === "bookmark"
+                    ? "bg-surgical-600 text-white"
+                    : "text-slate-500"
+                )}
+              >
+                Thẻ Bookmark
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+              placeholder="Dán link web, PubMed, Google Drive, PDF hoặc YouTube..."
+              autoFocus
+              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+            />
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <input
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                placeholder="Tiêu đề hiển thị (tùy chọn)..."
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <input
+                type="text"
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                placeholder="Ghi chú ngắn (tùy chọn)..."
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+          <div className="mt-2 flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => deleteNode()}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3 w-3" /> Xóa
+            </button>
+            {url && (
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              >
+                Hủy
+              </button>
+            )}
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-surgical-700"
+            >
+              <Check className="h-3 w-3" /> Áp dụng
+            </button>
+          </div>
+        </form>
+      </NodeViewWrapper>
+    );
+  }
+
+  const info = detectEmbedInfo(url, kind);
+  const isIframe =
+    info.kind === "youtube" || info.kind === "drive" || info.kind === "pdf";
+
+  return (
+    <NodeViewWrapper className="my-2.5">
+      <div
+        contentEditable={false}
+        className="group/embed overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex min-w-0 items-center gap-2">
+            {info.kind === "youtube" ? (
+              <Video className="h-4 w-4 shrink-0 text-rose-500" />
+            ) : info.kind === "drive" || info.kind === "pdf" ? (
+              <FileText className="h-4 w-4 shrink-0 text-surgical-600" />
+            ) : (
+              <Link2 className="h-4 w-4 shrink-0 text-surgical-600" />
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                {title || info.domain}
+              </p>
+              {description && (
+                <p className="truncate text-[11px] text-slate-500">
+                  {description}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              Mở <ExternalLink className="h-3 w-3" />
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setUrlDraft(url);
+                setTitleDraft(title);
+                setDescDraft(description);
+                setEditing(true);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              Sửa
+            </button>
+            <button
+              type="button"
+              onClick={() => deleteNode()}
+              className="rounded-lg p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              title="Xóa khối"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {isIframe ? (
+          <iframe
+            src={info.embedUrl}
+            title={title || "Embedded content"}
+            className="h-[340px] w-full border-0 bg-slate-100 dark:bg-slate-950"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        ) : (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50"
+          >
+            <span className="truncate font-mono">{url}</span>
+            <span className="shrink-0 font-semibold text-surgical-600 dark:text-sky-400">
+              {info.domain}
+            </span>
+          </a>
+        )}
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+export const EmbedBlockExtension = Node.create({
+  name: "embedBlock",
+  group: "block",
+  atom: true,
+
+  addAttributes() {
+    return {
+      kind: {
+        default: "bookmark",
+        parseHTML: (el) => el.getAttribute("data-embed-kind") || "bookmark",
+        renderHTML: (attrs) => ({ "data-embed-kind": attrs.kind || "bookmark" }),
+      },
+      url: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-embed-url") || "",
+        renderHTML: (attrs) => ({ "data-embed-url": attrs.url || "" }),
+      },
+      title: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-embed-title") || "",
+        renderHTML: (attrs) =>
+          attrs.title ? { "data-embed-title": attrs.title } : {},
+      },
+      description: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-embed-desc") || "",
+        renderHTML: (attrs) =>
+          attrs.description ? { "data-embed-desc": attrs.description } : {},
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: "div[data-embed-block]" }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, { "data-embed-block": "true" }),
+      HTMLAttributes["data-embed-title"] || HTMLAttributes["data-embed-url"] || "",
+    ];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(EmbedBlockNodeView);
   },
 });

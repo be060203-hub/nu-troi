@@ -1161,18 +1161,28 @@ export function sanitizePastedHtml(rawHtml: string): string {
     const htmlEl = el as HTMLElement;
     const inlineColor = htmlEl.style?.color || "";
     const inlineBg = htmlEl.style?.backgroundColor || "";
+    const inlineTextAlign = htmlEl.style?.textAlign || "";
     const colorAttr = el.getAttribute("color");
     const calloutAttr = el.getAttribute("data-callout");
+    const calloutEmojiAttr = el.getAttribute("data-callout-emoji");
     const columnsAttr = el.getAttribute("data-columns");
     const colItemAttr = el.getAttribute("data-column-item");
     const toggleAttr = el.getAttribute("data-toggle");
+    const headingLevelAttr = el.getAttribute("data-heading-level");
     const toggleContentAttr = el.getAttribute("data-toggle-content");
     const openAttr = el.getAttribute("open");
     const mathInlineAttr = el.getAttribute("data-math-inline");
     const mathBlockAttr = el.getAttribute("data-math-block");
     const latexAttr = el.getAttribute("data-latex");
+    const embedBlockAttr = el.getAttribute("data-embed-block");
+    const embedKindAttr = el.getAttribute("data-embed-kind");
+    const embedUrlAttr = el.getAttribute("data-embed-url");
+    const embedTitleAttr = el.getAttribute("data-embed-title");
+    const embedDescAttr = el.getAttribute("data-embed-desc");
     const colspan = el.getAttribute("colspan");
     const rowspan = el.getAttribute("rowspan");
+    const colwidth = el.getAttribute("colwidth");
+    const cellBgAttr = el.getAttribute("data-bg");
     const href = el.getAttribute("href");
     const rawSrc =
       el.getAttribute("src") ||
@@ -1257,8 +1267,24 @@ export function sanitizePastedHtml(rawHtml: string): string {
     if ((tag === "TD" || tag === "TH") && rowspan) {
       el.setAttribute("rowspan", rowspan);
     }
+    if ((tag === "TD" || tag === "TH") && colwidth) {
+      el.setAttribute("colwidth", colwidth);
+    }
+    if ((tag === "TD" || tag === "TH") && cellBgAttr) {
+      el.setAttribute("data-bg", cellBgAttr);
+    }
     if (tag === "DIV" && calloutAttr) {
       el.setAttribute("data-callout", calloutAttr);
+      if (calloutEmojiAttr) {
+        el.setAttribute("data-callout-emoji", calloutEmojiAttr);
+      }
+    }
+    if (tag === "DIV" && embedBlockAttr) {
+      el.setAttribute("data-embed-block", "true");
+      if (embedKindAttr) el.setAttribute("data-embed-kind", embedKindAttr);
+      if (embedUrlAttr) el.setAttribute("data-embed-url", embedUrlAttr);
+      if (embedTitleAttr) el.setAttribute("data-embed-title", embedTitleAttr);
+      if (embedDescAttr) el.setAttribute("data-embed-desc", embedDescAttr);
     }
     if (tag === "DIV" && columnsAttr) {
       el.setAttribute("data-columns", columnsAttr);
@@ -1269,6 +1295,9 @@ export function sanitizePastedHtml(rawHtml: string): string {
     if (tag === "DETAILS" && (toggleAttr || el.querySelector("summary"))) {
       el.setAttribute("data-toggle", "true");
       if (openAttr !== null) el.setAttribute("open", openAttr || "true");
+      if (headingLevelAttr === "2" || headingLevelAttr === "3") {
+        el.setAttribute("data-heading-level", headingLevelAttr);
+      }
     }
     if (tag === "DIV" && toggleContentAttr) {
       el.setAttribute("data-toggle-content", "true");
@@ -1282,10 +1311,22 @@ export function sanitizePastedHtml(rawHtml: string): string {
       if (latexAttr) el.setAttribute("data-latex", latexAttr);
     }
 
-    // Preserve text color, highlight, & image width
+    // Preserve text color, highlight, text-align, cell background, & image width
     const keptStyles: string[] = [];
     if (tag === "IMG" && dataWidth && !dataWidth.includes("auto")) {
       keptStyles.push(`width: ${dataWidth.trim()}`);
+    }
+    if (
+      (tag === "P" || tag === "H1" || tag === "H2" || tag === "H3" || tag === "H4") &&
+      (inlineTextAlign === "left" ||
+        inlineTextAlign === "center" ||
+        inlineTextAlign === "right" ||
+        inlineTextAlign === "justify")
+    ) {
+      keptStyles.push(`text-align: ${inlineTextAlign}`);
+    }
+    if ((tag === "TD" || tag === "TH") && cellBgAttr) {
+      keptStyles.push(`background-color: ${cellBgAttr}`);
     }
     const mappedTextColor =
       colorAttr && NOTION_TEXT_COLOR_MAP[colorAttr.toLowerCase()]
