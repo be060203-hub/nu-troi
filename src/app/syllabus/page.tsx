@@ -4,6 +4,9 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowDownAZ,
+  ArrowUp,
   BookOpen,
   CalendarClock,
   ChevronDown,
@@ -16,6 +19,8 @@ import {
   FileUp,
   FolderOpen,
   FolderPlus,
+  GripVertical,
+  Layers,
   Loader2,
   Lock,
   Upload,
@@ -49,6 +54,15 @@ import {
   downloadTextFile,
   SYLLABUS_TOPICS_TXT_TEMPLATE,
 } from "@/lib/txtTemplatesAndSkills";
+import {
+  applyCustomOrder,
+  compareVietnameseTitle,
+  loadCustomOrder,
+  moveItemInOrder,
+  saveCustomOrder,
+  shiftItemInOrder,
+  type ListSortMode,
+} from "@/lib/sortOrder";
 
 const STATUS_CYCLE: ProgressStatus[] = [
   "not_started",
@@ -91,6 +105,10 @@ function UnifiedDocumentsContent() {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initialSub);
   const [query, setQuery] = useState("");
   const [topicFilter, setTopicFilter] = useState<"all" | "notes" | "slides">("all");
+  const [sortMode, setSortMode] = useState<ListSortMode>("topic_group");
+  const [customOrderIds, setCustomOrderIds] = useState<string[]>([]);
+  const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
+  const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   // Sync selectedSubjectId when query param or track changes
@@ -109,6 +127,18 @@ function UnifiedDocumentsContent() {
     () => mySubjects.find((s) => s.id === selectedSubjectId) || mySubjects[0] || null,
     [mySubjects, selectedSubjectId]
   );
+
+  const customOrderScopeKey = activeSubject
+    ? `topics:${activeTrack}:${activeSubject.id}`
+    : "";
+
+  useEffect(() => {
+    if (!customOrderScopeKey) {
+      setCustomOrderIds([]);
+      return;
+    }
+    setCustomOrderIds(loadCustomOrder(customOrderScopeKey));
+  }, [customOrderScopeKey]);
 
   // Map resourceId -> Resource
   const resourceMap = useMemo(
@@ -176,6 +206,33 @@ function UnifiedDocumentsContent() {
       return { sec, topics };
     });
   }, [subjectSections, myTopics, getStudyNote, activeTrack, topicSlidesMap, topicFilter, normQ]);
+
+  const flatSortedTopics = useMemo(() => {
+    const flat = filteredSectionsWithTopics.flatMap(({ sec, topics }) =>
+      topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
+    );
+    if (sortMode === "alpha") {
+      return [...flat].sort((a, b) =>
+        compareVietnameseTitle(a.topic.title, b.topic.title)
+      );
+    }
+    if (sortMode === "custom") {
+      return applyCustomOrder(flat, customOrderIds);
+    }
+    return flat;
+  }, [filteredSectionsWithTopics, sortMode, customOrderIds]);
+
+  const allSubjectTopicIdsInOrder = useMemo(() => {
+    const secIds = new Set(subjectSections.map((s) => s.id));
+    const base = myTopics.filter((t) => secIds.has(t.sectionId));
+    return applyCustomOrder(base, customOrderIds).map((t) => t.id);
+  }, [subjectSections, myTopics, customOrderIds]);
+
+  const persistCustomTopicOrder = (nextIds: string[]) => {
+    if (!customOrderScopeKey) return;
+    setCustomOrderIds(nextIds);
+    saveCustomOrder(customOrderScopeKey, nextIds);
+  };
 
   // Column 2 data: Books & textbooks for active subject
   const subjectBooks = useMemo(() => {
@@ -371,6 +428,268 @@ function UnifiedDocumentsContent() {
     updateTopicStatus(topicId, next);
   };
 
+  const renderTopicRow = (
+    topic: Topic,
+    opts?: { sectionBadge?: string; customIndex?: number; customTotal?: number }
+  ) => {
+    const prog = getProgress(activeMember.id, topic.id);
+    const stMeta = PROGRESS_STATUS_META[prog.status];
+    const note = getStudyNote(topic.id, activeTrack);
+    const filledSections =
+      note?.sections.filter(
+        (s) => s.contentHtml && s.contentHtml.trim().length > 15
+      ).length || 0;
+    const totalSections = note?.sections.length || 0;
+    const slides = topicSlidesMap.get(topic.id) || [];
+    const noteDeadline = getStudyNoteDeadline(topic.id);
+    const isCustom = sortMode === "custom";
+    const isDragOver = isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
+
+    return (
+      <div
+        key={topic.id}
+        draggable={isCustom}
+        onDragStart={(e) => {
+          if (!isCustom) return;
+          setDraggedTopicId(topic.id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", topic.id);
+        }}
+        onDragOver={(e) => {
+          if (!isCustom || !draggedTopicId || draggedTopicId === topic.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (dragOverTopicId !== topic.id) setDragOverTopicId(topic.id);
+        }}
+        onDragLeave={() => {
+          if (dragOverTopicId === topic.id) setDragOverTopicId(null);
+        }}
+        onDrop={(e) => {
+          if (!isCustom || !draggedTopicId) return;
+          e.preventDefault();
+          const next = moveItemInOrder(
+            allSubjectTopicIdsInOrder,
+            draggedTopicId,
+            topic.id
+          );
+          persistCustomTopicOrder(next);
+          setDraggedTopicId(null);
+          setDragOverTopicId(null);
+        }}
+        onDragEnd={() => {
+          setDraggedTopicId(null);
+          setDragOverTopicId(null);
+        }}
+        className={cn(
+          "group/row flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40",
+          isCustom && draggedTopicId === topic.id && "opacity-45",
+          isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {isCustom && (
+              <div className="flex shrink-0 items-center gap-0.5">
+                <span
+                  title="Kéo thả để đổi vị trí"
+                  className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                >
+                  <GripVertical className="h-3.5 w-3.5" />
+                </span>
+                <button
+                  type="button"
+                  disabled={opts?.customIndex === 0}
+                  onClick={() =>
+                    persistCustomTopicOrder(
+                      shiftItemInOrder(allSubjectTopicIdsInOrder, topic.id, -1)
+                    )
+                  }
+                  title="Đưa lên"
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                >
+                  <ArrowUp className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    opts?.customIndex !== undefined &&
+                    opts?.customTotal !== undefined &&
+                    opts.customIndex >= opts.customTotal - 1
+                  }
+                  onClick={() =>
+                    persistCustomTopicOrder(
+                      shiftItemInOrder(allSubjectTopicIdsInOrder, topic.id, 1)
+                    )
+                  }
+                  title="Đưa xuống"
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                >
+                  <ArrowDown className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            {/* Quick Status Cycle Button */}
+            <button
+              type="button"
+              onClick={() => cycleStatus(topic.id, prog.status)}
+              title="Bấm để đổi nhanh trạng thái học"
+              className={cn(
+                "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                stMeta.bgClass,
+                stMeta.textClass
+              )}
+            >
+              {stMeta.shortLabel}
+            </button>
+
+            {/* Direct Link to Bài soạn chung */}
+            <Link
+              href={topicHref(topic.id)}
+              className="truncate text-xs font-semibold text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
+            >
+              {topic.title}
+            </Link>
+
+            {opts?.sectionBadge && (
+              <span className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 md:inline-block">
+                {opts.sectionBadge}
+              </span>
+            )}
+
+            {topic.priority === "high" && (
+              <span className="hidden shrink-0 sm:inline-flex">
+                <PriorityBadge priority="high" />
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+            {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+            <div
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
+                noteDeadline
+                  ? daysBetween(getTodayISO(), noteDeadline) < 0
+                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+              )}
+              title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
+            >
+              <CalendarClock className="h-3 w-3 shrink-0" />
+              <input
+                type="date"
+                value={noteDeadline || ""}
+                onChange={(e) =>
+                  setStudyNoteDeadline(topic.id, e.target.value || null)
+                }
+                className="w-[98px] bg-transparent text-[10px] font-semibold focus:outline-none"
+              />
+              {noteDeadline && (
+                <button
+                  type="button"
+                  onClick={() => setStudyNoteDeadline(topic.id, null)}
+                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  title="Xóa deadline"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Bài soạn button */}
+            <Link
+              href={topicHref(topic.id)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                filledSections > 0
+                  ? "border-sky-400/50 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              )}
+            >
+              <FileText className="h-3 w-3" />
+              {filledSections > 0
+                ? `Bài soạn (${filledSections}/${totalSections})`
+                : "Bài soạn"}
+            </Link>
+
+            {/* Quick + Slide button */}
+            <button
+              type="button"
+              onClick={() => openAddResource("slide", topic.id)}
+              title="Gắn thêm slide cho bài này"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              <Presentation className="h-3 w-3" />
+              {slides.length > 0 ? `+ (${slides.length})` : "+ Slide"}
+            </button>
+
+            <div className="flex items-center gap-0.5 transition sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100">
+              <button
+                type="button"
+                onClick={() => openEditTopic(topic)}
+                title="Sửa tên bài"
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <Edit3 className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteTopic(topic.id)}
+                title="Xóa bài (Ctrl+Z để hoàn tác)"
+                className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Attached Slides chips right under the row */}
+        {slides.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pl-14">
+            {slides.map((sl) => (
+              <span
+                key={sl.id}
+                className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
+              >
+                <Presentation className="h-3 w-3 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setPreviewResource(sl)}
+                  className="max-w-[200px] truncate hover:underline"
+                  title={`Xem: ${sl.title}`}
+                >
+                  {sl.title}
+                </button>
+                {!isPrivateMaterialUrl(sl.driveUrl) && (
+                  <a
+                    href={sl.driveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Mở link gốc"
+                    className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                  >
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => unlinkResourceFromTopic(topic.id, sl.id)}
+                  title="Gỡ slide"
+                  className="text-slate-400 hover:text-rose-500"
+                >
+                  <Unlink className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const subjectTopicOptions = useMemo(() => {
     const secIds = new Set(subjectSections.map((s) => s.id));
     return myTopics
@@ -524,22 +843,75 @@ function UnifiedDocumentsContent() {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingSecId(null);
-                setSecNameInput("");
-                setSecModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              + Chương
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px] dark:bg-slate-800"
+                title="Chọn kiểu sắp xếp danh sách bài học"
+              >
+                {(
+                  [
+                    { id: "topic_group", label: "Theo chủ đề", icon: Layers },
+                    { id: "alpha", label: "A → Z", icon: ArrowDownAZ },
+                    { id: "custom", label: "Tùy ý", icon: GripVertical },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSortMode(opt.id)}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition",
+                        sortMode === opt.id
+                          ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                      )}
+                    >
+                      <Icon className="h-3 w-3" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSecId(null);
+                  setSecNameInput("");
+                  setSecModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+                + Chương
+              </button>
+            </div>
           </div>
 
+          {sortMode === "custom" && (
+            <div className="border-b border-sky-200/70 bg-sky-50/70 px-4 py-1.5 text-[11px] text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
+              Kéo thả tay nắm hoặc bấm mũi tên ↑ ↓ để sắp xếp bài học theo thứ tự bạn muốn (tự lưu và đồng bộ với Đề thi theo bài).
+            </div>
+          )}
+
           <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
-            {filteredSectionsWithTopics.length === 0 ? (
+            {sortMode !== "topic_group" ? (
+              flatSortedTopics.length === 0 ? (
+                <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Không có bài học nào khớp bộ lọc.
+                </p>
+              ) : (
+                flatSortedTopics.map((item, idx) =>
+                  renderTopicRow(item.topic, {
+                    sectionBadge: item.sectionName,
+                    customIndex: idx,
+                    customTotal: flatSortedTopics.length,
+                  })
+                )
+              )
+            ) : filteredSectionsWithTopics.length === 0 ? (
               <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 Chưa có chương mục nào cho môn này.
               </p>
@@ -613,186 +985,7 @@ function UnifiedDocumentsContent() {
                             Không có bài nào khớp bộ lọc.
                           </p>
                         ) : (
-                          topics.map((topic) => {
-                            const prog = getProgress(activeMember.id, topic.id);
-                            const stMeta = PROGRESS_STATUS_META[prog.status];
-                            const note = getStudyNote(topic.id, activeTrack);
-                            const filledSections =
-                              note?.sections.filter(
-                                (s) => s.contentHtml && s.contentHtml.trim().length > 15
-                              ).length || 0;
-                            const totalSections = note?.sections.length || 0;
-                            const slides = topicSlidesMap.get(topic.id) || [];
-                            const noteDeadline = getStudyNoteDeadline(topic.id);
-
-                            return (
-                              <div
-                                key={topic.id}
-                                className="group/row flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                                    {/* Quick Status Cycle Button */}
-                                    <button
-                                      type="button"
-                                      onClick={() => cycleStatus(topic.id, prog.status)}
-                                      title="Bấm để đổi nhanh trạng thái học"
-                                      className={cn(
-                                        "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
-                                        stMeta.bgClass,
-                                        stMeta.textClass
-                                      )}
-                                    >
-                                      {stMeta.shortLabel}
-                                    </button>
-
-                                    {/* Direct Link to Bài soạn chung */}
-                                    <Link
-                                      href={topicHref(topic.id)}
-                                      className="truncate text-xs font-semibold text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
-                                    >
-                                      {topic.title}
-                                    </Link>
-
-                                    {topic.priority === "high" && (
-                                      <span className="hidden shrink-0 sm:inline-flex">
-                                        <PriorityBadge priority="high" />
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <div className="flex flex-wrap shrink-0 items-center gap-1.5">
-                                    {/* Completion Deadline Picker (Auto-synced to Calendar) */}
-                                    <div
-                                      className={cn(
-                                        "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
-                                        noteDeadline
-                                          ? daysBetween(getTodayISO(), noteDeadline) < 0
-                                            ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-                                            : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
-                                          : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
-                                      )}
-                                      title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
-                                    >
-                                      <CalendarClock className="h-3 w-3 shrink-0" />
-                                      <input
-                                        type="date"
-                                        value={noteDeadline || ""}
-                                        onChange={(e) =>
-                                          setStudyNoteDeadline(
-                                            topic.id,
-                                            e.target.value || null
-                                          )
-                                        }
-                                        className="w-[98px] bg-transparent text-[10px] font-semibold focus:outline-none"
-                                      />
-                                      {noteDeadline && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setStudyNoteDeadline(topic.id, null)
-                                          }
-                                          className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-                                          title="Xóa deadline"
-                                        >
-                                          <X className="h-2.5 w-2.5" />
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    {/* Bài soạn button */}
-                                    <Link
-                                      href={topicHref(topic.id)}
-                                      className={cn(
-                                        "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
-                                        filledSections > 0
-                                          ? "border-sky-400/50 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
-                                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                                      )}
-                                    >
-                                      <FileText className="h-3 w-3" />
-                                      {filledSections > 0
-                                        ? `Bài soạn (${filledSections}/${totalSections})`
-                                        : "Bài soạn"}
-                                    </Link>
-
-                                    {/* Quick + Slide button */}
-                                    <button
-                                      type="button"
-                                      onClick={() => openAddResource("slide", topic.id)}
-                                      title="Gắn thêm slide cho bài này"
-                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
-                                    >
-                                      <Presentation className="h-3 w-3" />
-                                      {slides.length > 0 ? `+ (${slides.length})` : "+ Slide"}
-                                    </button>
-
-                                    <div className="flex items-center gap-0.5 transition sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100">
-                                      <button
-                                        type="button"
-                                        onClick={() => openEditTopic(topic)}
-                                        title="Sửa tên bài"
-                                        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                                      >
-                                        <Edit3 className="h-3 w-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => deleteTopic(topic.id)}
-                                        title="Xóa bài (Ctrl+Z để hoàn tác)"
-                                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Attached Slides chips right under the row */}
-                                {slides.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5 pl-14">
-                                    {slides.map((sl) => (
-                                      <span
-                                        key={sl.id}
-                                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
-                                      >
-                                        <Presentation className="h-3 w-3 shrink-0" />
-                                        <button
-                                          type="button"
-                                          onClick={() => setPreviewResource(sl)}
-                                          className="max-w-[200px] truncate hover:underline"
-                                          title={`Xem: ${sl.title}`}
-                                        >
-                                          {sl.title}
-                                        </button>
-                                        {!isPrivateMaterialUrl(sl.driveUrl) && (
-                                          <a
-                                            href={sl.driveUrl}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            title="Mở link gốc"
-                                            className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
-                                          >
-                                            <ExternalLink className="h-2.5 w-2.5" />
-                                          </a>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            unlinkResourceFromTopic(topic.id, sl.id)
-                                          }
-                                          title="Gỡ slide"
-                                          className="text-slate-400 hover:text-rose-500"
-                                        >
-                                          <Unlink className="h-2.5 w-2.5" />
-                                        </button>
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })
+                          topics.map((topic) => renderTopicRow(topic))
                         )}
                       </div>
                     )}

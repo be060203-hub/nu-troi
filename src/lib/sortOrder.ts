@@ -1,0 +1,101 @@
+export type ListSortMode = "topic_group" | "alpha" | "custom";
+
+const CUSTOM_ORDER_STORAGE_KEY = "nu-troi-custom-order-v1";
+
+/**
+ * Strip leading numeric prefixes like "1. ", "12) ", "Bài 3: " so Vietnamese
+ * alphabetical sorting orders by the actual lesson/exam title.
+ */
+export function stripLeadingNumber(title: string): string {
+  const cleaned = (title || "")
+    .trim()
+    .replace(/^(?:bài\s*)?\d+[\.\)\-:\s]+/i, "")
+    .trim();
+  return cleaned || (title || "").trim();
+}
+
+export function compareVietnameseTitle(a: string, b: string): number {
+  const cmp = stripLeadingNumber(a).localeCompare(stripLeadingNumber(b), "vi", {
+    numeric: true,
+    sensitivity: "base",
+  });
+  if (cmp !== 0) return cmp;
+  return (a || "").localeCompare(b || "", "vi", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function readAllCustomOrders(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_ORDER_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadCustomOrder(scopeKey: string): string[] {
+  const all = readAllCustomOrders();
+  const list = all[scopeKey];
+  return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+}
+
+export function saveCustomOrder(scopeKey: string, ids: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const all = readAllCustomOrders();
+    const next = { ...all, [scopeKey]: ids };
+    window.localStorage.setItem(CUSTOM_ORDER_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function applyCustomOrder<T extends { id: string }>(
+  items: T[],
+  orderedIds: string[]
+): T[] {
+  if (!orderedIds || orderedIds.length === 0) return items;
+  const rank = new Map<string, number>();
+  orderedIds.forEach((id, idx) => rank.set(id, idx));
+  return [...items].sort((a, b) => {
+    const ra = rank.has(a.id) ? (rank.get(a.id) as number) : Number.MAX_SAFE_INTEGER;
+    const rb = rank.has(b.id) ? (rank.get(b.id) as number) : Number.MAX_SAFE_INTEGER;
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+}
+
+export function moveItemInOrder(
+  ids: string[],
+  draggedId: string,
+  targetId: string
+): string[] {
+  if (draggedId === targetId) return ids;
+  const fromIdx = ids.indexOf(draggedId);
+  const toIdx = ids.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1) return ids;
+  const next = [...ids];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+export function shiftItemInOrder(
+  ids: string[],
+  id: string,
+  dir: -1 | 1
+): string[] {
+  const idx = ids.indexOf(id);
+  if (idx === -1) return ids;
+  const nextIdx = idx + dir;
+  if (nextIdx < 0 || nextIdx >= ids.length) return ids;
+  const next = [...ids];
+  const [moved] = next.splice(idx, 1);
+  next.splice(nextIdx, 0, moved);
+  return next;
+}

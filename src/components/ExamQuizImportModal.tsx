@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { ExamPaper, ExamScope, Subject } from "@/types";
+import type { ExamPaper, ExamScope, Section, Subject, Topic } from "@/types";
 import type { QuizBankItem, QuizOptionKey, QuizQuestion } from "@/types/quiz";
 import {
   parseQuizFromText,
@@ -36,13 +36,19 @@ interface ExamQuizImportModalProps {
   onClose: () => void;
   targetPaper?: ExamPaper | null;
   subjects: Subject[];
+  sections?: Section[];
+  topics?: Topic[];
   defaultSubjectId: string | null;
+  defaultExamScope?: ExamScope;
+  defaultTopicId?: string | null;
   onSaveQuiz: (payload: {
     quiz: QuizBankItem;
     createPaperMeta?: {
       title: string;
       subjectId: string | null;
       examScope: ExamScope;
+      topicId: string | null;
+      topicLabel: string;
       year: number | null;
       fileUrl: string;
     };
@@ -80,7 +86,11 @@ export function ExamQuizImportModal({
   onClose,
   targetPaper,
   subjects,
+  sections = [],
+  topics = [],
   defaultSubjectId,
+  defaultExamScope = "full",
+  defaultTopicId = null,
   onSaveQuiz,
 }: ExamQuizImportModalProps) {
   const [mode, setMode] = useState<AddMode>("txt");
@@ -89,6 +99,10 @@ export function ExamQuizImportModal({
   const [titleOverride, setTitleOverride] = useState("");
   const [subjectOverride, setSubjectOverride] = useState<string>(
     defaultSubjectId || "sub_ngoai"
+  );
+  const [scopeOverride, setScopeOverride] = useState<ExamScope>(defaultExamScope);
+  const [topicIdOverride, setTopicIdOverride] = useState<string>(
+    defaultTopicId || ""
   );
   const [manualQuestions, setManualQuestions] = useState<ManualQuestionDraft[]>(
     () => [createEmptyManualQuestion()]
@@ -101,11 +115,36 @@ export function ExamQuizImportModal({
     if (!open) return;
     setErrorMsg(null);
     setRawText("");
-    setTitleOverride(targetPaper?.title || "");
+    const presetTopic = defaultTopicId
+      ? topics.find((t) => t.id === defaultTopicId)
+      : null;
+    setTitleOverride(
+      targetPaper?.title ||
+        (defaultExamScope === "topic" && presetTopic
+          ? `Đề bài: ${presetTopic.title}`
+          : "")
+    );
     setSubjectOverride(targetPaper?.subjectId || defaultSubjectId || "sub_ngoai");
+    setScopeOverride(targetPaper?.examScope || defaultExamScope || "full");
+    setTopicIdOverride(targetPaper?.topicId || defaultTopicId || "");
     setManualQuestions([createEmptyManualQuestion()]);
     setMode("txt");
-  }, [open, targetPaper, defaultSubjectId]);
+  }, [open, targetPaper, defaultSubjectId, defaultExamScope, defaultTopicId, topics]);
+
+  const topicOptions = useMemo(() => {
+    const secMap = new Map(sections.map((s) => [s.id, s]));
+    return topics
+      .filter((t) => {
+        if (!subjectOverride || subjectOverride === "none") return true;
+        const sec = secMap.get(t.sectionId);
+        return !sec || sec.subjectId === subjectOverride;
+      })
+      .map((t) => ({
+        value: t.id,
+        label: t.title,
+        sublabel: secMap.get(t.sectionId)?.name,
+      }));
+  }, [topics, sections, subjectOverride]);
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return null;
@@ -216,6 +255,15 @@ export function ExamQuizImportModal({
 
     const finalSubject =
       subjectOverride === "none" ? null : subjectOverride || null;
+    const selectedTopic =
+      scopeOverride === "topic" && topicIdOverride
+        ? topics.find((t) => t.id === topicIdOverride) || null
+        : null;
+
+    if (!targetPaper && scopeOverride === "topic" && !selectedTopic) {
+      setErrorMsg("Vui lòng chọn bài học trong Đề cương cho đề thi theo bài.");
+      return;
+    }
 
     const examPaperId = targetPaper?.id || `ep_quiz_${Date.now()}`;
     const quiz: QuizBankItem = {
@@ -233,7 +281,9 @@ export function ExamQuizImportModal({
         : {
             title: finalTitle,
             subjectId: finalSubject,
-            examScope: "full",
+            examScope: scopeOverride,
+            topicId: selectedTopic ? selectedTopic.id : null,
+            topicLabel: selectedTopic ? selectedTopic.title : "",
             year: inferredYear,
             fileUrl: "",
           },
@@ -345,6 +395,64 @@ export function ExamQuizImportModal({
               />
             </div>
           </div>
+
+          {/* Scope selector: Đề thi theo môn vs Đề thi theo bài (when creating new) */}
+          {!targetPaper && topics.length > 0 && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40 sm:grid-cols-3 sm:items-end">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Phân loại đề
+                </label>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px] dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => setScopeOverride("full")}
+                    className={cn(
+                      "rounded-md py-1.5 font-semibold transition",
+                      scopeOverride === "full"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-400"
+                    )}
+                  >
+                    Theo môn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScopeOverride("topic")}
+                    className={cn(
+                      "rounded-md py-1.5 font-semibold transition",
+                      scopeOverride === "topic"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-400"
+                    )}
+                  >
+                    Theo bài
+                  </button>
+                </div>
+              </div>
+
+              {scopeOverride === "topic" && (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Gắn vào bài học (đồng bộ Đề cương) *
+                  </label>
+                  <SearchableSelect
+                    value={topicIdOverride}
+                    onChange={(val) => {
+                      setTopicIdOverride(val);
+                      const picked = topics.find((t) => t.id === val);
+                      if (picked && !titleOverride.trim()) {
+                        setTitleOverride(`Đề bài: ${picked.title}`);
+                      }
+                    }}
+                    options={topicOptions}
+                    placeholder="Chọn bài học trong Đề cương..."
+                    searchPlaceholder="Gõ tên bài học..."
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* MODE 1: TXT TEMPLATE */}
           {mode === "txt" && (
