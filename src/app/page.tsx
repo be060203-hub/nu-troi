@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CalendarDays,
   Check,
+  Lock,
   MessageCircleQuestion,
   Pencil,
   X,
@@ -17,6 +18,7 @@ import {
   daysBetween,
   formatDateVN,
   getTodayISO,
+  isPersonalTimelineEvent,
   topicHref,
 } from "@/lib/utils";
 import { ClinicQAPanel } from "@/components/ClinicQAPanel";
@@ -28,6 +30,7 @@ type DeadlineItem = {
   daysRemaining: number;
   kind: "exam" | "note" | "event";
   badgeLabel: string;
+  isPersonal: boolean;
   href: string;
 };
 
@@ -36,8 +39,8 @@ export default function DashboardPage() {
     state,
     activeMember,
     activeTrack,
-    visibleExamPapers,
     visibleTimelineEvents,
+    visibleClinicQuestions,
     quizBank,
     updateSettings,
   } = useStore();
@@ -54,7 +57,6 @@ export default function DashboardPage() {
 
   const upcomingDeadlines = useMemo<DeadlineItem[]>(() => {
     const items: DeadlineItem[] = [];
-    const seenExamIds = new Set<string>();
 
     for (const ev of visibleTimelineEvents) {
       const targetDate = ev.endDate || ev.startDate;
@@ -77,8 +79,9 @@ export default function DashboardPage() {
       let href = "/timeline";
 
       if (ev.id.startsWith("te_dl_exam_")) {
-        const paperId = ev.id.replace("te_dl_exam_", "");
-        seenExamIds.add(paperId);
+        const paperId = ev.note.startsWith("exam:")
+          ? ev.note.replace("exam:", "").trim()
+          : ev.id.replace("te_dl_exam_", "");
         kind = "exam";
         badgeLabel = "Đề thi";
         href = quizBank[paperId] ? `/exams?open=${paperId}` : "/exams";
@@ -96,33 +99,18 @@ export default function DashboardPage() {
         daysRemaining: diff,
         kind,
         badgeLabel,
+        isPersonal: isPersonalTimelineEvent(ev),
         href,
-      });
-    }
-
-    // Include legacy exam papers with reviewDate not yet synced into timeline_events
-    for (const ep of visibleExamPapers) {
-      if (!ep.reviewDate || seenExamIds.has(ep.id)) continue;
-      const diff = daysBetween(today, ep.reviewDate);
-      if (diff < -7) continue;
-      items.push({
-        id: `legacy_exam_${ep.id}`,
-        title: `Deadline đề: ${ep.title}`,
-        dueDate: ep.reviewDate,
-        daysRemaining: diff,
-        kind: "exam",
-        badgeLabel: "Đề thi",
-        href: quizBank[ep.id] ? `/exams?open=${ep.id}` : "/exams",
       });
     }
 
     items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     return items.slice(0, 12);
-  }, [visibleTimelineEvents, visibleExamPapers, quizBank, today]);
+  }, [visibleTimelineEvents, quizBank, today]);
 
   const pendingClinicCount = useMemo(
-    () => state.clinicQuestions.filter((q) => q.status === "pending").length,
-    [state.clinicQuestions]
+    () => visibleClinicQuestions.filter((q) => q.status === "pending").length,
+    [visibleClinicQuestions]
   );
 
   const handleSaveExamDate = () => {
@@ -251,6 +239,15 @@ export default function DashboardPage() {
                       >
                         {item.badgeLabel}
                       </span>
+                      {item.isPersonal && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          title="Deadline cá nhân — chỉ hiện trên tài khoản của bạn"
+                        >
+                          <Lock className="h-2.5 w-2.5" />
+                          Cá nhân
+                        </span>
+                      )}
                       <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {formatDateVN(item.dueDate)}
                       </span>

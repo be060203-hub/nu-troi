@@ -112,6 +112,48 @@ export const TextAlignExtension = Extension.create({
   },
 });
 
+/* -------------------------------------------------------------------------- */
+/* Medical & Math Auto-Replace Symbols Extension (>= -> ≥, -> -> →, etc.)     */
+/* -------------------------------------------------------------------------- */
+
+const MEDICAL_SYMBOL_RULES: Array<[RegExp, string]> = [
+  [/<->$/, "↔"],
+  [/<=>$/, "⇔"],
+  [/->$/, "→"],
+  [/<-$/, "←"],
+  [/=>$/, "⇒"],
+  [/>=$/, "≥"],
+  [/<=$/, "≤"],
+  [/!=$/, "≠"],
+  [/~=$/, "≈"],
+  [/\+-$/, "±"],
+  [/\.\.\.$/, "…"],
+  [/oC $/, "°C "],
+  [/\\up $/, "↑ "],
+  [/\\down $/, "↓ "],
+  [/\\alpha $/, "α "],
+  [/\\beta $/, "β "],
+  [/\\gamma $/, "γ "],
+  [/\\delta $/, "Δ "],
+  [/\\mu $/, "μ "],
+];
+
+export const MedicalSymbolsExtension = Extension.create({
+  name: "medicalSymbols",
+
+  addInputRules() {
+    return MEDICAL_SYMBOL_RULES.map(
+      ([find, replacement]) =>
+        new InputRule({
+          find,
+          handler: ({ state, range }) => {
+            state.tr.insertText(replacement, range.from, range.to);
+          },
+        })
+    );
+  },
+});
+
 export const CustomTableCell = TableCell.extend({
   addAttributes() {
     return {

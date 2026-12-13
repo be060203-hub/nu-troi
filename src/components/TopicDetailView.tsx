@@ -70,12 +70,9 @@ function TopicDetailContent({ id }: { id: string }) {
   const attachedSlides = useMemo(() => {
     return state.topicResources
       .filter((tr) => tr.topicId === id)
-      .map((tr) =>
-        visibleResources.find((r) => r.id === tr.resourceId) ||
-        state.resources.find((r) => r.id === tr.resourceId)
-      )
+      .map((tr) => visibleResources.find((r) => r.id === tr.resourceId))
       .filter((r): r is NonNullable<typeof r> => Boolean(r));
-  }, [state.topicResources, visibleResources, state.resources, id]);
+  }, [state.topicResources, visibleResources, id]);
 
   if (!topic || !myProg) {
     return (

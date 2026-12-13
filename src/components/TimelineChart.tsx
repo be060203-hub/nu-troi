@@ -22,6 +22,7 @@ import {
   cn,
   formatDateVN,
   getTodayISO,
+  isPersonalTimelineEvent,
   isProgressCompleted,
   SUBJECT_COLOR_HEX,
   TIME_SLOT_META,
@@ -200,13 +201,16 @@ export function TimelineChart({
             ev.category === "meeting" ? "meetings" : ev.category;
           if (!filters[filterKey]) continue;
           const slot: TimelineTimeSlot = ev.timeSlot || "all_day";
+          const personal = isPersonalTimelineEvent(ev);
           items.push({
             id: `ev_${ev.id}`,
             title: ev.title,
             slot,
             accentClass:
               EVENT_CHIP_STYLE[ev.category] || EVENT_CHIP_STYLE.school,
-            badgeText: TIME_SLOT_META[slot].shortLabel,
+            badgeText: personal
+              ? `Cá nhân · ${TIME_SLOT_META[slot].shortLabel}`
+              : TIME_SLOT_META[slot].shortLabel,
             onClick: () => onEditEvent(ev),
           });
         }
@@ -216,8 +220,10 @@ export function TimelineChart({
         for (const ep of visibleExamPapers) {
           if (
             ep.reviewDate === dateISO &&
-            !visibleTimelineEvents.some(
-              (ev) => ev.id === `te_dl_exam_${ep.id}`
+            !state.timelineEvents.some(
+              (ev) =>
+                ev.id === `te_dl_exam_${ep.id}` ||
+                ev.id.startsWith(`te_dl_exam_${ep.id}_`)
             )
           ) {
             const slot: TimelineTimeSlot = ep.reviewTime
@@ -259,6 +265,7 @@ export function TimelineChart({
   }, [
     trackExamDate,
     activeTrack,
+    state.timelineEvents,
     visibleTimelineEvents,
     visibleExamPapers,
     visibleSessions,

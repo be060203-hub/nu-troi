@@ -48,6 +48,7 @@ function ExamsPageContent() {
     removeQuizFromBank,
     addExamPaper,
     deleteExamPaper,
+    getExamDeadline,
     setExamDeadline,
   } = useStore();
 
@@ -174,6 +175,7 @@ function ExamsPageContent() {
     const editedCount = quiz
       ? quiz.questions.filter((q) => Boolean(q.editedAt)).length
       : 0;
+    const examDeadline = getExamDeadline(paper.id);
 
     return (
       <div
@@ -204,26 +206,26 @@ function ExamsPageContent() {
         </div>
 
         <div className="flex flex-wrap shrink-0 items-center gap-1.5">
-          {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+          {/* Personal Completion Deadline Picker (Only visible to current member) */}
           <div
             className={cn(
               "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium",
-              paper.reviewDate
-                ? daysBetween(getTodayISO(), paper.reviewDate) < 0
+              examDeadline
+                ? daysBetween(getTodayISO(), examDeadline) < 0
                   ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
                   : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
                 : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
             )}
-            title="Chọn deadline hoàn thành đề (tự động đồng bộ sang Lịch)"
+            title="Chọn deadline cá nhân hoàn thành đề (chỉ hiện trên tài khoản của bạn)"
           >
             <CalendarClock className="h-3 w-3 shrink-0" />
             <input
               type="date"
-              value={paper.reviewDate || ""}
+              value={examDeadline || ""}
               onChange={(e) => setExamDeadline(paper.id, e.target.value || null)}
               className="w-[108px] bg-transparent text-[11px] font-semibold focus:outline-none"
             />
-            {paper.reviewDate && (
+            {examDeadline && (
               <button
                 type="button"
                 onClick={() => setExamDeadline(paper.id, null)}

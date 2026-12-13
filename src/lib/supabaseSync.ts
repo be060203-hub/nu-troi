@@ -62,33 +62,52 @@ function normalizeResourceTrack(raw?: string | null): ResourceTrack {
   return "both";
 }
 
-const CLINIC_ASSIGNEE_PREFIX_RE = /^\[assignee:([^\]]+)\]\s*/;
+const CLINIC_ASSIGNEE_TAG_RE = /\[assignee:([^\]]+)\]\s*/;
+const CLINIC_TRACK_TAG_RE = /\[track:(noi|ngoai)\]\s*/;
 
 export function encodeClinicTarget(
   targetLecturer: string,
-  assignedTo?: string | null
+  assignedTo?: string | null,
+  track?: StudyTrack | null
 ): string {
   const clean = (targetLecturer || "")
-    .replace(CLINIC_ASSIGNEE_PREFIX_RE, "")
+    .replace(CLINIC_ASSIGNEE_TAG_RE, "")
+    .replace(CLINIC_TRACK_TAG_RE, "")
     .trim();
-  if (assignedTo && assignedTo.trim()) {
-    return `[assignee:${assignedTo.trim()}] ${clean}`;
+  const prefixes: string[] = [];
+  if (track === "noi" || track === "ngoai") {
+    prefixes.push(`[track:${track}]`);
   }
-  return clean;
+  if (assignedTo && assignedTo.trim()) {
+    prefixes.push(`[assignee:${assignedTo.trim()}]`);
+  }
+  return prefixes.length > 0 ? `${prefixes.join(" ")} ${clean}`.trim() : clean;
 }
 
 export function decodeClinicTarget(raw?: string | null): {
   targetLecturer: string;
   assignedTo: string | null;
+  track?: StudyTrack;
 } {
-  const str = (raw || "").trim();
-  const match = str.match(CLINIC_ASSIGNEE_PREFIX_RE);
-  if (!match) {
-    return { targetLecturer: str, assignedTo: null };
+  let str = (raw || "").trim();
+  let assignedTo: string | null = null;
+  let track: StudyTrack | undefined = undefined;
+
+  const trackMatch = str.match(CLINIC_TRACK_TAG_RE);
+  if (trackMatch) {
+    track = trackMatch[1] as StudyTrack;
+    str = str.replace(CLINIC_TRACK_TAG_RE, "").trim();
   }
+  const assigneeMatch = str.match(CLINIC_ASSIGNEE_TAG_RE);
+  if (assigneeMatch) {
+    assignedTo = assigneeMatch[1].trim() || null;
+    str = str.replace(CLINIC_ASSIGNEE_TAG_RE, "").trim();
+  }
+
   return {
-    assignedTo: match[1].trim() || null,
-    targetLecturer: str.slice(match[0].length).trim(),
+    targetLecturer: str,
+    assignedTo,
+    track,
   };
 }
 
@@ -279,6 +298,7 @@ export async function fetchWorkspaceFromSupabase(
       question: r.question,
       targetLecturer: parsedTarget.targetLecturer,
       assignedTo: parsedTarget.assignedTo,
+      track: parsedTarget.track,
       status: (r.status === "resolved" ? "resolved" : "pending") as "pending" | "resolved",
       answer: r.answer || "",
       askedBy: r.asked_by || "",
@@ -505,7 +525,7 @@ export async function seedWorkspaceToSupabase(
         topic_id: q.topicId || null,
         subject_id: q.subjectId || null,
         question: q.question,
-        target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo),
+        target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo, q.track),
         status: q.status,
         answer: q.answer,
         asked_by: actorId,
@@ -1070,7 +1090,7 @@ export async function insertClinicQuestionRow(
       topic_id: q.topicId || null,
       subject_id: q.subjectId || null,
       question: q.question,
-      target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo),
+      target_lecturer: encodeClinicTarget(q.targetLecturer, q.assignedTo, q.track),
       status: q.status,
       answer: q.answer,
       asked_by: safeUuid(q.askedBy, currentUserId),
@@ -1091,6 +1111,7 @@ export async function updateClinicQuestionRow(
     resolvedAt?: string | null;
     targetLecturer?: string;
     assignedTo?: string | null;
+    track?: StudyTrack;
   }
 ): Promise<void> {
   const payload: Record<string, unknown> = {};
@@ -1106,7 +1127,8 @@ export async function updateClinicQuestionRow(
   if (patch.targetLecturer !== undefined) {
     payload.target_lecturer = encodeClinicTarget(
       patch.targetLecturer,
-      patch.assignedTo
+      patch.assignedTo,
+      patch.track
     );
   }
   if (Object.keys(payload).length === 0) return;

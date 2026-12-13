@@ -171,6 +171,7 @@ export interface ClinicQuestion {
   question: string;
   targetLecturer: string;
   assignedTo?: string | null;
+  track?: StudyTrack;
   status: "pending" | "resolved";
   answer: string;
   askedBy: string;

@@ -10,9 +10,11 @@ import {
   Edit3,
   Flag,
   Layers,
+  Lock,
   Plus,
   Search,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -27,8 +29,11 @@ import type {
 import {
   cn,
   daysBetween,
+  encodePersonalEventNote,
   formatDateVN,
+  getDisplayEventNote,
   getTodayISO,
+  isPersonalTimelineEvent,
   normalizeVN,
   TIME_SLOT_META,
   TIMELINE_EVENT_META,
@@ -98,6 +103,7 @@ export default function TimelinePage() {
   const [evTimeSlot, setEvTimeSlot] = useState<TimelineTimeSlot>("all_day");
   const [evSubjectId, setEvSubjectId] = useState<string>("");
   const [evNotes, setEvNotes] = useState("");
+  const [evIsPersonal, setEvIsPersonal] = useState(false);
 
   // Phase modal state (compact optional)
   const [phaseModalOpen, setPhaseModalOpen] = useState(false);
@@ -141,6 +147,7 @@ export default function TimelinePage() {
     setEvTimeSlot(slot);
     setEvSubjectId("");
     setEvNotes("");
+    setEvIsPersonal(false);
     setEventModalOpen(true);
   };
 
@@ -152,7 +159,8 @@ export default function TimelinePage() {
     setEvEndDate(ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : "");
     setEvTimeSlot(ev.timeSlot || "all_day");
     setEvSubjectId(ev.subjectId || "");
-    setEvNotes(ev.note || "");
+    setEvNotes(getDisplayEventNote(ev.note));
+    setEvIsPersonal(isPersonalTimelineEvent(ev));
     setEventModalOpen(true);
   };
 
@@ -163,6 +171,15 @@ export default function TimelinePage() {
     const cleanEnd =
       evEndDate && evEndDate >= evStartDate ? evEndDate : evStartDate;
 
+    const isAutoLinkedDeadline =
+      editingEvent &&
+      (editingEvent.id.startsWith("te_dl_exam_") ||
+        editingEvent.id.startsWith("te_dl_note_"));
+
+    const finalNote = isAutoLinkedDeadline
+      ? editingEvent.note
+      : encodePersonalEventNote(evNotes, evIsPersonal);
+
     if (editingEvent) {
       updateTimelineEvent({
         ...editingEvent,
@@ -172,7 +189,7 @@ export default function TimelinePage() {
         endDate: cleanEnd,
         timeSlot: evTimeSlot,
         subjectId: evSubjectId || null,
-        note: evNotes.trim(),
+        note: finalNote,
       });
       flashSaved("Đã tự động cập nhật sự kiện");
     } else {
@@ -183,10 +200,14 @@ export default function TimelinePage() {
         endDate: cleanEnd,
         timeSlot: evTimeSlot,
         subjectId: evSubjectId || null,
-        note: evNotes.trim(),
+        note: finalNote,
         track: activeTrack,
       });
-      flashSaved("Đã thêm & đồng bộ vào Timeline");
+      flashSaved(
+        evIsPersonal
+          ? "Đã thêm deadline cá nhân (chỉ hiện trên tài khoản của bạn)"
+          : "Đã thêm & đồng bộ vào Timeline nhóm"
+      );
     }
     setEventModalOpen(false);
   };
@@ -284,6 +305,8 @@ export default function TimelinePage() {
     const sub = ev.subjectId ? subjectMap.get(ev.subjectId) : null;
     const slot = ev.timeSlot || "all_day";
     const diff = daysBetween(today, ev.startDate);
+    const isPersonal = isPersonalTimelineEvent(ev);
+    const displayNote = getDisplayEventNote(ev.note);
     const rangeText =
       ev.endDate && ev.endDate !== ev.startDate
         ? `${formatDateVN(ev.startDate)} → ${formatDateVN(ev.endDate)}`
@@ -308,6 +331,15 @@ export default function TimelinePage() {
             >
               {TIMELINE_EVENT_META[ev.category]?.label || ev.category}
             </span>
+            {isPersonal && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                title="Chỉ hiện trên tài khoản cá nhân của bạn"
+              >
+                <Lock className="h-2.5 w-2.5" />
+                Cá nhân
+              </span>
+            )}
             {sub && (
               <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 {sub.name}
@@ -320,9 +352,9 @@ export default function TimelinePage() {
           <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
             {ev.title}
           </p>
-          {ev.note && (
+          {displayNote && (
             <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-              {ev.note}
+              {displayNote}
             </p>
           )}
         </div>
@@ -588,6 +620,49 @@ export default function TimelinePage() {
                   placeholder="VD: Ôn Ngoại Tiêu Hóa, Thi thử Sản, Sửa đề 2024..."
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Phạm vi hiển thị
+                </label>
+                {editingEvent &&
+                (editingEvent.id.startsWith("te_dl_exam_") ||
+                  editingEvent.id.startsWith("te_dl_note_")) ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                    <Lock className="h-3.5 w-3.5 text-sky-500" />
+                    Deadline cá nhân — chỉ hiện trên tài khoản của bạn
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEvIsPersonal(false)}
+                      className={cn(
+                        "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition",
+                        !evIsPersonal
+                          ? "border-surgical-600 bg-surgical-600 text-white dark:border-sky-500 dark:bg-sky-600"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      )}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Chung cả nhóm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEvIsPersonal(true)}
+                      className={cn(
+                        "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition",
+                        evIsPersonal
+                          ? "border-surgical-600 bg-surgical-600 text-white dark:border-sky-500 dark:bg-sky-600"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      )}
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      Cá nhân (chỉ mình tôi)
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>

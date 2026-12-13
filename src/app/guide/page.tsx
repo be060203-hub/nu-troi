@@ -60,7 +60,7 @@ const FILTER_PILLS: Array<{ key: GuideFilter; label: string }> = [
 ];
 
 export default function GuidePage() {
-  const { state, activeTrack } = useStore();
+  const { visibleClinicQuestions, activeTrack } = useStore();
   const [activeTab, setActiveTab] = useState<"strategy" | "clinic_qa" | "ai_skills">(
     "strategy"
   );
@@ -79,8 +79,8 @@ export default function GuidePage() {
   >({});
 
   const pendingQACount = useMemo(
-    () => state.clinicQuestions.filter((q) => q.status === "pending").length,
-    [state.clinicQuestions]
+    () => visibleClinicQuestions.filter((q) => q.status === "pending").length,
+    [visibleClinicQuestions]
   );
 
   const toggleSection = (key: string) => {

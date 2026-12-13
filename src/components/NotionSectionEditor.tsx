@@ -77,6 +77,7 @@ import {
   EmbedBlockExtension,
   MathBlockExtension,
   MathInlineExtension,
+  MedicalSymbolsExtension,
   NotionImageExtension,
   TextAlignExtension,
   ToggleBlockExtension,
@@ -115,6 +116,52 @@ const QUICK_MATH_SNIPPETS = [
   { label: "±", tex: "\\pm " },
   { label: "Phân số", tex: "\\frac{a}{b}" },
   { label: "eGFR", tex: "\\text{mL/phút/1,73 m}^2" },
+];
+
+type TextCaseMode = "sentence" | "lower" | "upper" | "title" | "toggle";
+
+const CASE_OPTIONS: Array<{
+  mode: TextCaseMode;
+  lead: string;
+  rest: string;
+  desc: string;
+}> = [
+  { mode: "sentence", lead: "S", rest: "entence case.", desc: "Viết hoa đầu câu" },
+  { mode: "lower", lead: "l", rest: "owercase", desc: "chữ thường hết" },
+  { mode: "upper", lead: "U", rest: "PPERCASE", desc: "VIẾT HOA HẾT" },
+  { mode: "title", lead: "C", rest: "apitalize Each Word", desc: "Viết Hoa Đầu Mỗi Từ" },
+  { mode: "toggle", lead: "t", rest: "OGGLE cASE", desc: "Đảo ngược hoa / thường" },
+];
+
+const QUICK_MEDICAL_SYMBOLS: Array<{
+  symbol: string;
+  shortcut?: string;
+  label: string;
+}> = [
+  { symbol: "≥", shortcut: ">=", label: "Lớn hơn hoặc bằng" },
+  { symbol: "≤", shortcut: "<=", label: "Nhỏ hơn hoặc bằng" },
+  { symbol: "≠", shortcut: "!=", label: "Khác" },
+  { symbol: "≈", shortcut: "~=", label: "Xấp xỉ" },
+  { symbol: "±", shortcut: "+-", label: "Cộng trừ" },
+  { symbol: "→", shortcut: "->", label: "Mũi tên phải" },
+  { symbol: "←", shortcut: "<-", label: "Mũi tên trái" },
+  { symbol: "↔", shortcut: "<->", label: "Mũi tên 2 chiều" },
+  { symbol: "⇒", shortcut: "=>", label: "Suy ra" },
+  { symbol: "⇔", shortcut: "<=>", label: "Tương đương" },
+  { symbol: "↑", shortcut: "\\up", label: "Tăng" },
+  { symbol: "↓", shortcut: "\\down", label: "Giảm" },
+  { symbol: "°C", shortcut: "oC", label: "Độ C" },
+  { symbol: "α", shortcut: "\\alpha", label: "Alpha" },
+  { symbol: "β", shortcut: "\\beta", label: "Beta" },
+  { symbol: "γ", shortcut: "\\gamma", label: "Gamma" },
+  { symbol: "Δ", shortcut: "\\delta", label: "Delta" },
+  { symbol: "μ", shortcut: "\\mu", label: "Micro (μ)" },
+  { symbol: "×", label: "Dấu nhân" },
+  { symbol: "÷", label: "Dấu chia" },
+  { symbol: "∞", label: "Vô cực" },
+  { symbol: "…", shortcut: "...", label: "Ba chấm" },
+  { symbol: "♀", label: "Nữ" },
+  { symbol: "♂", label: "Nam" },
 ];
 
 const TABLE_CELL_BG_COLORS = [
@@ -183,6 +230,8 @@ export function NotionSectionEditor({
   const [calloutMenuOpen, setCalloutMenuOpen] = useState(false);
   const [imageMenuOpen, setImageMenuOpen] = useState(false);
   const [mathMenuOpen, setMathMenuOpen] = useState(false);
+  const [caseMenuOpen, setCaseMenuOpen] = useState(false);
+  const [symbolMenuOpen, setSymbolMenuOpen] = useState(false);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
   const [cellBgMenuOpen, setCellBgMenuOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState("");
@@ -210,6 +259,7 @@ export function NotionSectionEditor({
   const [bubbleOpen, setBubbleOpen] = useState(false);
   const [bubblePos, setBubblePos] = useState({ top: 0, left: 0 });
   const [bubbleTurnOpen, setBubbleTurnOpen] = useState(false);
+  const [bubbleCaseOpen, setBubbleCaseOpen] = useState(false);
   const [bubbleColorOpen, setBubbleColorOpen] = useState(false);
   const [bubbleHighlightOpen, setBubbleHighlightOpen] = useState(false);
   const [bubbleLinkOpen, setBubbleLinkOpen] = useState(false);
@@ -273,6 +323,8 @@ export function NotionSectionEditor({
     setCalloutMenuOpen(false);
     setImageMenuOpen(false);
     setMathMenuOpen(false);
+    setCaseMenuOpen(false);
+    setSymbolMenuOpen(false);
     setLinkMenuOpen(false);
     setCellBgMenuOpen(false);
     setBlockMenuOpen(false);
@@ -396,6 +448,7 @@ export function NotionSectionEditor({
     } else if (bubbleOpenRef.current) {
       setBubbleOpen(false);
       setBubbleTurnOpen(false);
+      setBubbleCaseOpen(false);
       setBubbleColorOpen(false);
       setBubbleHighlightOpen(false);
       setBubbleLinkOpen(false);
@@ -863,6 +916,7 @@ export function NotionSectionEditor({
       CustomTableHeader,
       CustomTableCell,
       TextAlignExtension,
+      MedicalSymbolsExtension,
       Placeholder.configure({ placeholder }),
       CalloutExtension,
       ColumnItemExtension,
@@ -1148,6 +1202,8 @@ export function NotionSectionEditor({
         setCalloutMenuOpen(false);
         setImageMenuOpen(false);
         setMathMenuOpen(false);
+        setCaseMenuOpen(false);
+        setSymbolMenuOpen(false);
         setLinkMenuOpen(false);
         setCellBgMenuOpen(false);
       }
@@ -1637,6 +1693,102 @@ export function NotionSectionEditor({
     return cur === align;
   };
 
+  const applyTextCase = (mode: TextCaseMode) => {
+    const { state, view } = editor;
+    const { selection, doc } = state;
+    const { from, to, empty, $from } = selection;
+
+    let rangeFrom = from;
+    let rangeTo = to;
+    if (empty) {
+      if (!$from.parent.isTextblock) return;
+      rangeFrom = $from.start();
+      rangeTo = $from.end();
+    }
+    if (rangeFrom >= rangeTo) return;
+
+    const segments: Array<{ from: number; to: number; text: string }> = [];
+    doc.nodesBetween(rangeFrom, rangeTo, (node, pos) => {
+      if (!node.isText || !node.text) return;
+      const start = Math.max(pos, rangeFrom);
+      const end = Math.min(pos + node.text.length, rangeTo);
+      if (start < end) {
+        segments.push({
+          from: start,
+          to: end,
+          text: node.text.slice(start - pos, end - pos),
+        });
+      }
+    });
+
+    if (segments.length === 0) return;
+
+    const transformString = (raw: string): string => {
+      if (mode === "lower") return raw.toLocaleLowerCase("vi-VN");
+      if (mode === "upper") return raw.toLocaleUpperCase("vi-VN");
+      if (mode === "sentence") {
+        return raw
+          .toLocaleLowerCase("vi-VN")
+          .replace(
+            /(^|[.!?…\n]\s*["'“‘(\[]*)(\p{L})/gu,
+            (_m, prefix: string, ch: string) =>
+              prefix + ch.toLocaleUpperCase("vi-VN")
+          );
+      }
+      if (mode === "title") {
+        return raw
+          .toLocaleLowerCase("vi-VN")
+          .replace(
+            /(^|[\s/\-(\["'“‘])(\p{L})/gu,
+            (_m, sep: string, ch: string) =>
+              sep + ch.toLocaleUpperCase("vi-VN")
+          );
+      }
+      // toggle case
+      return Array.from(raw)
+        .map((ch) => {
+          const low = ch.toLocaleLowerCase("vi-VN");
+          const up = ch.toLocaleUpperCase("vi-VN");
+          return ch !== low ? low : up;
+        })
+        .join("");
+    };
+
+    const combined = segments.map((s) => s.text).join("");
+    const transformed = transformString(combined);
+    const tr = state.tr;
+
+    if (transformed.length === combined.length) {
+      let offset = 0;
+      const sliced = segments.map((seg) => {
+        const nextText = transformed.slice(offset, offset + seg.text.length);
+        offset += seg.text.length;
+        return { ...seg, nextText };
+      });
+      for (let i = sliced.length - 1; i >= 0; i -= 1) {
+        const s = sliced[i];
+        if (s.nextText !== s.text) {
+          tr.insertText(s.nextText, s.from, s.to);
+        }
+      }
+    } else {
+      for (let i = segments.length - 1; i >= 0; i -= 1) {
+        const s = segments[i];
+        const nextText = transformString(s.text);
+        if (nextText !== s.text) {
+          tr.insertText(nextText, s.from, s.to);
+        }
+      }
+    }
+
+    if (tr.docChanged) {
+      view.dispatch(tr);
+    }
+    editor.chain().focus().run();
+    setCaseMenuOpen(false);
+    setBubbleCaseOpen(false);
+  };
+
   const applyLink = (url: string) => {
     const trimmed = url.trim();
     if (!trimmed) {
@@ -1942,11 +2094,12 @@ export function NotionSectionEditor({
 
   return (
     <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-950/70">
-      {/* Top Toolbar */}
+      {/* Sticky Top Toolbar + Find/Replace Container */}
       <div
         ref={toolbarRef}
-        className="relative z-30 flex flex-wrap items-center gap-1 overflow-visible rounded-t-xl border-b border-slate-200 bg-slate-50/90 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900/90"
+        className="sticky top-[56px] z-30 rounded-t-xl border-b border-slate-200 bg-slate-50/95 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
       >
+      <div className="flex flex-wrap items-center gap-1 overflow-visible px-2.5 py-1.5">
         <Tooltip label="Tiêu đề lớn (H2)">
           <button
             type="button"
@@ -1999,6 +2152,48 @@ export function NotionSectionEditor({
             <UnderlineIcon className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
+
+        {/* Word-style Change Case (Aa ▾) */}
+        <div className="relative">
+          <Tooltip label="Đổi kiểu chữ HOA / thường (như Word)">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !caseMenuOpen;
+                closeAllMenus();
+                setCaseMenuOpen(next);
+              }}
+              className={btnClass(caseMenuOpen)}
+            >
+              <span className="font-semibold leading-none tracking-tight">Aa</span>
+              <ChevronDown className="h-3 w-3 opacity-75" />
+            </button>
+          </Tooltip>
+          {caseMenuOpen && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Đổi chữ HOA / thường
+              </p>
+              {CASE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyTextCase(opt.mode)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <span className="font-medium">
+                    <span className="underline decoration-slate-400 underline-offset-2">
+                      {opt.lead}
+                    </span>
+                    {opt.rest}
+                  </span>
+                  <span className="text-[10px] text-slate-400">{opt.desc}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Link */}
         <div className="relative">
@@ -2318,6 +2513,67 @@ export function NotionSectionEditor({
                 </button>
               </div>
             </form>
+          )}
+        </div>
+
+        {/* Medical & Math Symbols Quick Picker + Auto-replace Cheat Sheet */}
+        <div className="relative">
+          <Tooltip label="Ký tự y khoa & toán học (gõ nhanh: >=, <=, ->, +-, oC)">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !symbolMenuOpen;
+                closeAllMenus();
+                setSymbolMenuOpen(next);
+              }}
+              className={btnClass(symbolMenuOpen)}
+            >
+              <span className="font-mono text-[11px] font-bold leading-none">≥→</span>
+            </button>
+          </Tooltip>
+          {symbolMenuOpen && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Chèn nhanh ký tự y khoa
+                </span>
+                <span className="text-[10px] text-slate-400">Gõ tắt tự đổi</span>
+              </div>
+              <div className="grid grid-cols-6 gap-1">
+                {QUICK_MEDICAL_SYMBOLS.map((s) => (
+                  <Tooltip
+                    key={s.symbol}
+                    label={
+                      s.shortcut
+                        ? `${s.label} (gõ ${s.shortcut})`
+                        : s.label
+                    }
+                    side="bottom"
+                  >
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().insertContent(s.symbol).run();
+                        setSymbolMenuOpen(false);
+                      }}
+                      className="flex h-7 w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 transition hover:border-surgical-400 hover:bg-surgical-50 hover:text-surgical-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:bg-sky-950/60 dark:hover:text-sky-300"
+                    >
+                      {s.symbol}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+              <p className="mt-2 border-t border-slate-100 pt-1.5 text-[10px] leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                Gõ tắt:{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">&gt;=</code> ≥,{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">&lt;=</code> ≤,{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">-&gt;</code> →,{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">+-</code> ±,{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">oC </code> °C,{" "}
+                <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">\up </code> ↑
+              </p>
+            </div>
           )}
         </div>
 
@@ -2677,7 +2933,7 @@ export function NotionSectionEditor({
 
       {/* Find & Replace Bar (Ctrl+F / Ctrl+H) */}
       {findOpen && (
-        <div className="border-b border-slate-200 bg-slate-50/95 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="border-t border-slate-200 bg-slate-50/95 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/95">
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative flex flex-1 min-w-[180px] items-center">
               <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -2808,6 +3064,7 @@ export function NotionSectionEditor({
           )}
         </div>
       )}
+      </div>
 
       {/* Sync / Attachment Helper Notices */}
       {mirroringNotice && (
@@ -3151,6 +3408,7 @@ export function NotionSectionEditor({
                 type="button"
                 onClick={() => {
                   setBubbleTurnOpen((v) => !v);
+                  setBubbleCaseOpen(false);
                   setBubbleColorOpen(false);
                   setBubbleHighlightOpen(false);
                   setBubbleLinkOpen(false);
@@ -3275,6 +3533,46 @@ export function NotionSectionEditor({
             </button>
           </Tooltip>
 
+          {/* Bubble Word-style Change Case */}
+          <div className="relative">
+            <Tooltip label="Đổi chữ HOA / thường">
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleCaseOpen((v) => !v);
+                  setBubbleTurnOpen(false);
+                  setBubbleColorOpen(false);
+                  setBubbleHighlightOpen(false);
+                  setBubbleLinkOpen(false);
+                }}
+                className={btnClass(bubbleCaseOpen)}
+              >
+                <span className="font-semibold leading-none tracking-tight">Aa</span>
+                <ChevronDown className="h-3 w-3 opacity-75" />
+              </button>
+            </Tooltip>
+            {bubbleCaseOpen && (
+              <div className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                {CASE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.mode}
+                    type="button"
+                    onClick={() => applyTextCase(opt.mode)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <span className="font-medium">
+                      <span className="underline decoration-slate-400 underline-offset-2">
+                        {opt.lead}
+                      </span>
+                      {opt.rest}
+                    </span>
+                    <span className="text-[10px] text-slate-400">{opt.desc}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
           <Tooltip label="Căn trái">
@@ -3316,6 +3614,7 @@ export function NotionSectionEditor({
                   );
                   setBubbleLinkOpen((v) => !v);
                   setBubbleTurnOpen(false);
+                  setBubbleCaseOpen(false);
                   setBubbleColorOpen(false);
                   setBubbleHighlightOpen(false);
                 }}
@@ -3359,6 +3658,7 @@ export function NotionSectionEditor({
                 onClick={() => {
                   setBubbleColorOpen((v) => !v);
                   setBubbleTurnOpen(false);
+                  setBubbleCaseOpen(false);
                   setBubbleHighlightOpen(false);
                   setBubbleLinkOpen(false);
                 }}
@@ -3395,6 +3695,7 @@ export function NotionSectionEditor({
                 onClick={() => {
                   setBubbleHighlightOpen((v) => !v);
                   setBubbleTurnOpen(false);
+                  setBubbleCaseOpen(false);
                   setBubbleColorOpen(false);
                   setBubbleLinkOpen(false);
                 }}

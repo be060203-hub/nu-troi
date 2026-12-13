@@ -18,7 +18,6 @@ import { formatDateVN, normalizeVN, TIMELINE_EVENT_META, topicHref } from "@/lib
 
 export function CommandSearch() {
   const {
-    state,
     activeMember,
     mySubjects,
     mySections,
@@ -26,6 +25,7 @@ export function CommandSearch() {
     visibleExamPapers,
     visibleTimelineEvents,
     visibleResources,
+    visibleClinicQuestions,
     trackStudyNotes,
     getProgress,
     commandOpen,
@@ -48,7 +48,7 @@ export function CommandSearch() {
         examPapers: visibleExamPapers.slice(0, 3),
         timelineEvents: visibleTimelineEvents.slice(0, 3),
         resources: visibleResources.slice(0, 3),
-        questions: state.clinicQuestions.slice(0, 2),
+        questions: visibleClinicQuestions.slice(0, 2),
       };
     }
 
@@ -101,7 +101,7 @@ export function CommandSearch() {
       )
       .slice(0, 4);
 
-    const questions = state.clinicQuestions
+    const questions = visibleClinicQuestions
       .filter(
         (c) =>
           normalizeVN(c.question).includes(q) ||
@@ -125,7 +125,7 @@ export function CommandSearch() {
     visibleExamPapers,
     visibleTimelineEvents,
     visibleResources,
-    state.clinicQuestions,
+    visibleClinicQuestions,
     getProgress,
     activeMember.id,
   ]);

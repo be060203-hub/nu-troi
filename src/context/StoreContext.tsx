@@ -50,6 +50,7 @@ import {
   calculateNextReview,
   DEFAULT_MEDICAL_NOTE_SECTIONS,
   getTodayISO,
+  isPersonalTimelineEvent,
   isProgressCompleted,
   normalizeSyllabusPrefs,
   normalizeSyncPrefs,
@@ -154,6 +155,7 @@ export interface StoreContextValue {
   visibleSprints: WeeklySprint[];
   visibleSessions: GroupSession[];
   visibleResources: Resource[];
+  visibleClinicQuestions: ClinicQuestion[];
   trackStudyNotes: StudyNote[];
   quizBank: Record<string, QuizBankItem>;
   quizSyncing: boolean;
@@ -267,6 +269,7 @@ export interface StoreContextValue {
   importExamPapers: (rawText: string) => number;
   updateExamPaper: (paper: ExamPaper) => void;
   deleteExamPaper: (id: string) => void;
+  getExamDeadline: (paperId: string) => string | null;
   setExamDeadline: (paperId: string, deadlineISO: string | null) => void;
   addTimelineEvent: (input: Omit<TimelineEvent, "id">) => TimelineEvent;
   updateTimelineEvent: (event: TimelineEvent) => void;
@@ -752,11 +755,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const canSeeSyncedItem = useCallback(
     (createdBy: string | null | undefined, moduleSyncOn: boolean) => {
       if (!createdBy || createdBy === activeMemberId) return true;
+      const creator = state.members.find((m) => m.id === createdBy);
+      if (creator && (creator.track || "ngoai") !== activeTrack) return false;
       if (!moduleSyncOn) return false;
       if (mySyncPrefs.syncAllMembers) return true;
       return mySyncPrefs.syncedMemberIds.includes(createdBy);
     },
-    [activeMemberId, mySyncPrefs]
+    [activeMemberId, activeTrack, state.members, mySyncPrefs]
   );
 
   const visibleExamPapers = useMemo(
@@ -769,10 +774,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const visibleTimelineEvents = useMemo(
     () =>
-      state.timelineEvents.filter(
-        (ev) => (ev.track || "ngoai") === activeTrack
-      ),
-    [state.timelineEvents, activeTrack]
+      state.timelineEvents.filter((ev) => {
+        if ((ev.track || "ngoai") !== activeTrack) return false;
+        if (isPersonalTimelineEvent(ev)) {
+          if (ev.createdBy) {
+            return ev.createdBy === activeMemberId;
+          }
+          return ev.id.endsWith(`_${activeMemberId}`);
+        }
+        return true;
+      }),
+    [state.timelineEvents, activeTrack, activeMemberId]
   );
 
   const visiblePhases = useMemo(
@@ -798,25 +810,69 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.sessions, activeTrack, canSeeSyncedItem, mySyncPrefs.syncTimeline]
   );
 
-  const visibleResources = useMemo(
-    () =>
-      state.resources.filter(
-        (res) =>
-          (!res.track || res.track === "both" || res.track === activeTrack) &&
-          canSeeSyncedItem(res.createdBy, mySyncPrefs.syncLibrary)
-      ),
-    [state.resources, activeTrack, canSeeSyncedItem, mySyncPrefs.syncLibrary]
-  );
+  const visibleResources = useMemo(() => {
+    const memberTrackMap = new Map(
+      state.members.map((m) => [m.id, m.track || "ngoai"])
+    );
+    return state.resources.filter((res) => {
+      if (res.track === "ngoai" || res.track === "noi") {
+        if (res.track !== activeTrack) return false;
+      } else {
+        if (res.subjectId === "sub_ngoai" || res.subjectId === "sub_san") {
+          if (activeTrack !== "ngoai") return false;
+        } else if (res.subjectId === "sub_noi" || res.subjectId === "sub_nhi") {
+          if (activeTrack !== "noi") return false;
+        } else if (res.createdBy) {
+          const creatorTrack = memberTrackMap.get(res.createdBy);
+          if (creatorTrack && creatorTrack !== activeTrack) return false;
+        }
+      }
+      return canSeeSyncedItem(res.createdBy, mySyncPrefs.syncLibrary);
+    });
+  }, [
+    state.resources,
+    state.members,
+    activeTrack,
+    canSeeSyncedItem,
+    mySyncPrefs.syncLibrary,
+  ]);
+
+  const visibleClinicQuestions = useMemo(() => {
+    const memberTrackMap = new Map(
+      state.members.map((m) => [m.id, m.track || "ngoai"])
+    );
+    return state.clinicQuestions.filter((q) => {
+      const resolvedTrack: StudyTrack =
+        q.track ||
+        (q.subjectId === "sub_ngoai" || q.subjectId === "sub_san"
+          ? "ngoai"
+          : q.subjectId === "sub_noi" || q.subjectId === "sub_nhi"
+            ? "noi"
+            : (q.askedBy && memberTrackMap.get(q.askedBy)) || "ngoai");
+      return resolvedTrack === activeTrack;
+    });
+  }, [state.clinicQuestions, state.members, activeTrack]);
 
   const trackStudyNotes = useMemo(
     () => state.studyNotes.filter((n) => n.track === activeTrack),
     [state.studyNotes, activeTrack]
   );
 
-  // Unified Quiz Bank state & Cloud sync (shared between Dashboard & Exams)
-  const [quizBank, setQuizBank] = useState<Record<string, QuizBankItem>>({});
+  // Unified Quiz Bank state & Cloud sync (strictly isolated per active track)
+  const [rawQuizBank, setRawQuizBank] = useState<Record<string, QuizBankItem>>({});
   const [quizSyncing, setQuizSyncing] = useState(false);
   const [quizSyncError, setQuizSyncError] = useState<string | null>(null);
+
+  const quizBank = useMemo(() => {
+    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
+    const filtered: Record<string, QuizBankItem> = {};
+    for (const [id, item] of Object.entries(rawQuizBank)) {
+      if (visiblePaperIds.has(id)) {
+        filtered[id] = item;
+      }
+    }
+    return filtered;
+  }, [rawQuizBank, visibleExamPapers]);
 
   const syncQuizToCloud = useCallback(
     async (item: QuizBankItem, delayMs = 0) => {
@@ -856,7 +912,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const syncQuizBankFromCloud = useCallback(async () => {
     const local = loadQuizBank();
-    setQuizBank(local);
+    setRawQuizBank(local);
 
     if (!isCloudActive) return;
     const client = getSupabaseClient();
@@ -871,10 +927,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
 
     setQuizSyncError(null);
-    const cloudMap = new Map(rows.map((r) => [r.exam_paper_id, r]));
+    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
+    const trackRows = rows.filter(
+      (r) => r.track === activeTrack || visiblePaperIds.has(r.exam_paper_id)
+    );
+    const cloudMap = new Map(trackRows.map((r) => [r.exam_paper_id, r]));
     let merged = { ...local };
 
-    for (const row of rows) {
+    for (const row of trackRows) {
       const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
       const localItem = merged[row.exam_paper_id];
       const localTime = localItem?.importedAt
@@ -895,7 +955,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
     for (const item of Object.values(local)) {
       if (!visiblePaperIds.has(item.examPaperId)) continue;
       if (!cloudMap.has(item.examPaperId) && item.questions.length > 0) {
@@ -903,9 +962,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    setQuizBank(merged);
+    setRawQuizBank(merged);
     setQuizSyncing(false);
-  }, [isCloudActive, visibleExamPapers, syncQuizToCloud]);
+  }, [isCloudActive, activeTrack, visibleExamPapers, syncQuizToCloud]);
 
   useEffect(() => {
     void syncQuizBankFromCloud();
@@ -914,7 +973,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const saveQuizToBank = useCallback(
     (item: QuizBankItem, delayMs = 0) => {
       const nextBank = saveQuizBankItem(item);
-      setQuizBank(nextBank);
+      setRawQuizBank(nextBank);
       void syncQuizToCloud(item, delayMs);
     },
     [syncQuizToCloud]
@@ -923,7 +982,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const removeQuizFromBank = useCallback(
     (examPaperId: string) => {
       const nextBank = deleteQuizBankItem(examPaperId);
-      setQuizBank(nextBank);
+      setRawQuizBank(nextBank);
       if (isCloudActive) {
         const client = getSupabaseClient();
         if (client) {
@@ -1277,7 +1336,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void persistToCloud((client) => insertTopicRow(client, newTopic));
       return newTopic;
     },
-    [activeMemberId, persistToCloud]
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const updateTopic = useCallback(
@@ -1332,7 +1391,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void persistToCloud((client) => insertTopicRows(client, newTopics));
       return newTopics.length;
     },
-    [activeMemberId, persistToCloud]
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const assignTopicToSprint = useCallback(
@@ -1402,7 +1461,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void persistToCloud((client) => insertSectionRow(client, newSection));
       return newSection;
     },
-    [activeMemberId, persistToCloud]
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const updateSection = useCallback(
@@ -1473,7 +1532,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subjectId: input.subjectId,
         examYear: input.examYear || null,
         sourceLabel: input.sourceLabel.trim(),
-        track: input.track || "both",
+        track: input.track || activeTrack,
         referenceTier: input.referenceTier || "primary",
         createdBy: activeMemberId,
         createdAt: getTodayISO(),
@@ -1498,7 +1557,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       return newRes;
     },
-    [activeMemberId, persistToCloud]
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const linkResourceToTopic = useCallback(
@@ -1786,25 +1845,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteExamPaper = useCallback(
     (id: string) => {
-      const linkedEventId = `te_dl_exam_${id}`;
-      const hasLinkedEvent = stateRef.current.timelineEvents.some(
-        (ev) => ev.id === linkedEventId
-      );
+      const linkedEventIds = stateRef.current.timelineEvents
+        .filter(
+          (ev) =>
+            ev.id === `te_dl_exam_${id}` ||
+            ev.id.startsWith(`te_dl_exam_${id}_`) ||
+            ev.note === `exam:${id}`
+        )
+        .map((ev) => ev.id);
       setUserState((prev) => ({
         ...prev,
         examPapers: prev.examPapers.filter((p) => p.id !== id),
-        timelineEvents: hasLinkedEvent
-          ? prev.timelineEvents.filter((ev) => ev.id !== linkedEventId)
-          : prev.timelineEvents,
+        timelineEvents:
+          linkedEventIds.length > 0
+            ? prev.timelineEvents.filter(
+                (ev) => !linkedEventIds.includes(ev.id)
+              )
+            : prev.timelineEvents,
       }));
       void persistToCloud(async (client) => {
         await deleteExamPaperRow(client, id);
-        if (hasLinkedEvent) {
-          await deleteTimelineEventRow(client, linkedEventId);
+        for (const evId of linkedEventIds) {
+          await deleteTimelineEventRow(client, evId);
         }
       });
     },
     [persistToCloud]
+  );
+
+  const getExamDeadline = useCallback(
+    (paperId: string): string | null => {
+      const personalId = `te_dl_exam_${paperId}_${activeMemberId}`;
+      const legacyId = `te_dl_exam_${paperId}`;
+      const found =
+        visibleTimelineEvents.find((ev) => ev.id === personalId) ||
+        visibleTimelineEvents.find((ev) => ev.id === legacyId);
+      return found?.startDate || null;
+    },
+    [visibleTimelineEvents, activeMemberId]
   );
 
   const setExamDeadline = useCallback(
@@ -1812,8 +1890,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const paper = stateRef.current.examPapers.find((p) => p.id === paperId);
       if (!paper) return;
       const cleanDate = deadlineISO?.trim() || null;
-      const updatedPaper: ExamPaper = { ...paper, reviewDate: cleanDate };
-      const evId = `te_dl_exam_${paper.id}`;
+      const evId = `te_dl_exam_${paper.id}_${activeMemberId}`;
+      const legacyId = `te_dl_exam_${paper.id}`;
+      const hasOwnedLegacy = stateRef.current.timelineEvents.some(
+        (ev) =>
+          ev.id === legacyId &&
+          (!ev.createdBy || ev.createdBy === activeMemberId)
+      );
+
       const linkedEvent: TimelineEvent | null = cleanDate
         ? {
             id: evId,
@@ -1830,15 +1914,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         : null;
 
       setUserState((prev) => {
-        const nextPapers = prev.examPapers.map((p) =>
-          p.id === paperId ? updatedPaper : p
-        );
         const filteredEvents = prev.timelineEvents.filter(
-          (ev) => ev.id !== evId
+          (ev) => ev.id !== evId && !(hasOwnedLegacy && ev.id === legacyId)
         );
         return {
           ...prev,
-          examPapers: nextPapers,
           timelineEvents: linkedEvent
             ? [...filteredEvents, linkedEvent]
             : filteredEvents,
@@ -1846,7 +1926,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
 
       void persistToCloud(async (client, userId) => {
-        await upsertExamPaperRow(client, updatedPaper, userId);
+        if (hasOwnedLegacy) {
+          await deleteTimelineEventRow(client, legacyId);
+        }
         if (linkedEvent) {
           await upsertTimelineEventRow(client, linkedEvent, userId);
         } else {
@@ -1918,6 +2000,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         question: input.question.trim(),
         targetLecturer: input.targetLecturer.trim() || "Giảng viên lâm sàng",
         assignedTo: input.assignedTo || null,
+        track: activeTrack,
         status: "pending",
         answer: "",
         askedBy: activeMemberId,
@@ -1932,7 +2015,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         insertClinicQuestionRow(client, newQ, userId)
       );
     },
-    [activeMemberId, persistToCloud]
+    [activeMemberId, activeTrack, persistToCloud]
   );
 
   const updateClinicQuestionAssignee = useCallback(
@@ -1950,10 +2033,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateClinicQuestionRow(client, id, {
           targetLecturer: target.targetLecturer,
           assignedTo: cleanAssignee,
+          track: target.track || activeTrack,
         })
       );
     },
-    [persistToCloud]
+    [activeTrack, persistToCloud]
   );
 
   const resolveClinicQuestion = useCallback(
@@ -2245,18 +2329,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const getStudyNoteDeadline = useCallback(
     (topicId: string): string | null => {
-      const evId = `te_dl_note_${topicId}_${activeTrack}`;
-      return (
-        visibleTimelineEvents.find((ev) => ev.id === evId)?.startDate || null
-      );
+      const personalId = `te_dl_note_${topicId}_${activeTrack}_${activeMemberId}`;
+      const legacyId = `te_dl_note_${topicId}_${activeTrack}`;
+      const found =
+        visibleTimelineEvents.find((ev) => ev.id === personalId) ||
+        visibleTimelineEvents.find((ev) => ev.id === legacyId);
+      return found?.startDate || null;
     },
-    [visibleTimelineEvents, activeTrack]
+    [visibleTimelineEvents, activeTrack, activeMemberId]
   );
 
   const setStudyNoteDeadline = useCallback(
     (topicId: string, deadlineISO: string | null) => {
       const cleanDate = deadlineISO?.trim() || null;
-      const evId = `te_dl_note_${topicId}_${activeTrack}`;
+      const evId = `te_dl_note_${topicId}_${activeTrack}_${activeMemberId}`;
+      const legacyId = `te_dl_note_${topicId}_${activeTrack}`;
+      const hasOwnedLegacy = stateRef.current.timelineEvents.some(
+        (ev) =>
+          ev.id === legacyId &&
+          (!ev.createdBy || ev.createdBy === activeMemberId)
+      );
       const topic = stateRef.current.topics.find((t) => t.id === topicId);
       const section = topic
         ? stateRef.current.sections.find((s) => s.id === topic.sectionId)
@@ -2278,7 +2370,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       setUserState((prev) => {
         const filteredEvents = prev.timelineEvents.filter(
-          (ev) => ev.id !== evId
+          (ev) => ev.id !== evId && !(hasOwnedLegacy && ev.id === legacyId)
         );
         return {
           ...prev,
@@ -2289,6 +2381,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
 
       void persistToCloud(async (client, userId) => {
+        if (hasOwnedLegacy) {
+          await deleteTimelineEventRow(client, legacyId);
+        }
         if (linkedEvent) {
           await upsertTimelineEventRow(client, linkedEvent, userId);
         } else {
@@ -2639,6 +2734,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     visibleSprints,
     visibleSessions,
     visibleResources,
+    visibleClinicQuestions,
     trackStudyNotes,
     quizBank,
     quizSyncing,
@@ -2696,6 +2792,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     importExamPapers,
     updateExamPaper,
     deleteExamPaper,
+    getExamDeadline,
     setExamDeadline,
     addTimelineEvent,
     updateTimelineEvent,

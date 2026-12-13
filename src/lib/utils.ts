@@ -594,3 +594,38 @@ export function topicHref(topicId: string, tab?: "note" | "personal"): string {
   if (tab) params.set("tab", tab);
   return `/topics?${params.toString()}`;
 }
+
+export const PERSONAL_EVENT_PREFIX = "[personal]";
+
+export function isPersonalTimelineEvent(ev: {
+  id: string;
+  note?: string | null;
+}): boolean {
+  return (
+    ev.id.startsWith("te_dl_exam_") ||
+    ev.id.startsWith("te_dl_note_") ||
+    ev.id.startsWith("te_personal_") ||
+    (ev.note || "").trimStart().startsWith(PERSONAL_EVENT_PREFIX)
+  );
+}
+
+export function stripPersonalEventTag(note?: string | null): string {
+  return (note || "").replace(/^\[personal\]\s*/i, "").trim();
+}
+
+export function encodePersonalEventNote(
+  note: string,
+  isPersonal: boolean
+): string {
+  const clean = stripPersonalEventTag(note);
+  if (!isPersonal) return clean;
+  return clean ? `${PERSONAL_EVENT_PREFIX} ${clean}` : PERSONAL_EVENT_PREFIX;
+}
+
+export function getDisplayEventNote(note?: string | null): string {
+  const clean = stripPersonalEventTag(note);
+  if (clean.startsWith("exam:") || clean.startsWith("topic:")) {
+    return "";
+  }
+  return clean;
+}

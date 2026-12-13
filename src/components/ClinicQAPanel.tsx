@@ -27,6 +27,8 @@ export function ClinicQAPanel({
     activeMember,
     trackMembers,
     mySubjects,
+    myTopics,
+    visibleClinicQuestions,
     addClinicQuestion,
     updateClinicQuestionAssignee,
     resolveClinicQuestion,
@@ -50,24 +52,24 @@ export function ClinicQAPanel({
   const memberOptions = trackMembers.length > 0 ? trackMembers : state.members;
 
   const counts = useMemo(() => {
-    const pending = state.clinicQuestions.filter(
+    const pending = visibleClinicQuestions.filter(
       (q) => q.status === "pending"
     ).length;
-    const resolved = state.clinicQuestions.length - pending;
-    const mine = state.clinicQuestions.filter(
+    const resolved = visibleClinicQuestions.length - pending;
+    const mine = visibleClinicQuestions.filter(
       (q) => q.status === "pending" && q.assignedTo === activeMember?.id
     ).length;
-    return { all: state.clinicQuestions.length, pending, resolved, mine };
-  }, [state.clinicQuestions, activeMember?.id]);
+    return { all: visibleClinicQuestions.length, pending, resolved, mine };
+  }, [visibleClinicQuestions, activeMember?.id]);
 
   const filtered = useMemo(() => {
-    return state.clinicQuestions.filter((q) => {
+    return visibleClinicQuestions.filter((q) => {
       if (statusFilter === "mine") {
         return q.status === "pending" && q.assignedTo === activeMember?.id;
       }
       return statusFilter === "all" ? true : q.status === statusFilter;
     });
-  }, [state.clinicQuestions, statusFilter, activeMember?.id]);
+  }, [visibleClinicQuestions, statusFilter, activeMember?.id]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,7 +186,7 @@ export function ClinicQAPanel({
               onChange={(e) => setSubjectId(e.target.value)}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
             >
-              {state.subjects.map((s) => (
+              {mySubjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
@@ -196,7 +198,7 @@ export function ClinicQAPanel({
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
             >
               <option value="">-- Gắn bài học (tùy chọn) --</option>
-              {state.topics.map((t) => (
+              {myTopics.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.title}
                 </option>
