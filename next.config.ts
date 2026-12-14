@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
         trailingSlash: true,
       }
     : {}),
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
   images: {
     unoptimized: true,
   },

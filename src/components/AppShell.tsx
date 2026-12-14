@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -10,7 +11,6 @@ import {
   ChevronDown,
   CloudUpload,
   FileCheck2,
-  FileSpreadsheet,
   FolderOpen,
   LayoutDashboard,
   Loader2,
@@ -28,7 +28,11 @@ import { useStore } from "@/context/StoreContext";
 import { cn } from "@/lib/utils";
 import { AuthGate } from "./AuthGate";
 import { CommandSearch } from "./CommandSearch";
-import { DrivePreviewModal } from "./DrivePreviewModal";
+
+const DrivePreviewModal = dynamic(
+  () => import("./DrivePreviewModal").then((m) => m.DrivePreviewModal),
+  { ssr: false }
+);
 
 const PRIMARY_NAV = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
@@ -73,6 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     undoLastAction,
     redoLastAction,
     setCommandOpen,
+    previewResource,
     isSupabaseReady,
     authUser,
     profileMissing,
@@ -505,7 +510,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <CommandSearch />
-        <DrivePreviewModal />
+        {previewResource && <DrivePreviewModal />}
       </div>
     </AuthGate>
   );

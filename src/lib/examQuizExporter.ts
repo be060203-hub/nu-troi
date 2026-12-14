@@ -24,14 +24,6 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function escapeCsvCell(s: string): string {
-  const clean = (s ?? "").replace(/\r?\n/g, " | ");
-  if (/[",\n]/.test(clean)) {
-    return `"${clean.replace(/"/g, '""')}"`;
-  }
-  return clean;
-}
-
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -213,73 +205,6 @@ export function exportQuizToGoogleDoc(
 }
 
 /**
- * Xuất file .csv (UTF-8 BOM) mở trực tiếp trong Google Sheets không lỗi font tiếng Việt.
- */
-export function exportQuizToGoogleSheetCsv(
-  quiz: QuizBankItem,
-  attempt: QuizAttempt
-): void {
-  const headers = [
-    "STT",
-    "Nguồn đề",
-    "Câu hỏi",
-    "Đáp án A",
-    "Đáp án B",
-    "Đáp án C",
-    "Đáp án D",
-    "Ans của tôi",
-    "Đáp án đúng",
-    "Đã chỉnh sửa",
-    "Ghi chú cá nhân",
-    "Giải thích chi tiết",
-    "Nguồn tài liệu",
-    "Từ khóa Highlight",
-    "Gắn cờ",
-  ];
-
-  const rows = quiz.questions.map((q) => {
-    const picked = attempt.selectedAnswers[q.id] || "";
-    const correct = q.correctAnswer || "";
-    const edited = q.editedAt
-      ? `Đã sửa (${new Date(q.editedAt).toLocaleDateString("vi-VN")})`
-      : "";
-    const note = attempt.notes?.[q.id] || "";
-    const qHighlights = attempt.textHighlights?.[q.id] || {};
-    const allHighlights = Object.values(qHighlights)
-      .flat()
-      .map((h) => h.text)
-      .filter(Boolean)
-      .join("; ");
-    const flagged = attempt.flaggedQuestionIds.includes(q.id) ? "Có" : "";
-
-    return [
-      String(q.number),
-      q.questionSource || "",
-      q.stem,
-      q.options.A || "",
-      q.options.B || "",
-      q.options.C || "",
-      q.options.D || "",
-      picked,
-      correct,
-      edited,
-      note,
-      q.explanation || "",
-      q.referenceSource || "",
-      allHighlights,
-      flagged,
-    ]
-      .map(escapeCsvCell)
-      .join(",");
-  });
-
-  const csvContent =
-    "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
-  triggerDownload(blob, `${slugifyFilename(quiz.title)}-bang-dap-an.csv`);
-}
-
-/**
  * Xuất đề thi gốc đã import ra file .md chuẩn form Nụ Trối
  * để người dùng có thể gửi AI tổng hợp hoặc chỉnh sửa rồi import lại.
  */
@@ -337,19 +262,4 @@ export function downloadSampleTxtTemplate(templateText: string): void {
     type: "text/markdown;charset=utf-8",
   });
   triggerDownload(blob, "mau-de-thi-nu-troi.md");
-}
-
-/**
- * Tải file mẫu chuẩn Chuẩn Nụ Trối (.doc) để tương thích ngược.
- */
-export function downloadSampleGoogleDoc(templateText: string): void {
-  const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8" /><title>Mau-De-Thi-Chuan-Nu-Troi</title></head>
-<body style="font-family:Arial,sans-serif;font-size:11pt;white-space:pre-wrap;line-height:1.5;">${escapeHtml(
-    templateText
-  )}</body></html>`;
-  const blob = new Blob(["\uFEFF", html], {
-    type: "application/msword;charset=utf-8",
-  });
-  triggerDownload(blob, "mau-de-thi-chuan-nu-troi.doc");
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -28,11 +29,33 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { ExamQuizImportModal } from "@/components/ExamQuizImportModal";
-import { ExamQuizRunner } from "@/components/ExamQuizRunner";
-import { TopicExamComposerModal } from "@/components/TopicExamComposerModal";
-import { DeadlineCompositeExamModal } from "@/components/DeadlineCompositeExamModal";
 import { exportQuizToMarkdown } from "@/lib/examQuizExporter";
+
+const ExamQuizImportModal = dynamic(
+  () =>
+    import("@/components/ExamQuizImportModal").then(
+      (m) => m.ExamQuizImportModal
+    ),
+  { ssr: false }
+);
+const ExamQuizRunner = dynamic(
+  () => import("@/components/ExamQuizRunner").then((m) => m.ExamQuizRunner),
+  { ssr: false }
+);
+const TopicExamComposerModal = dynamic(
+  () =>
+    import("@/components/TopicExamComposerModal").then(
+      (m) => m.TopicExamComposerModal
+    ),
+  { ssr: false }
+);
+const DeadlineCompositeExamModal = dynamic(
+  () =>
+    import("@/components/DeadlineCompositeExamModal").then(
+      (m) => m.DeadlineCompositeExamModal
+    ),
+  { ssr: false }
+);
 import {
   loadQuizAttempt,
   type QuizBankItem,
@@ -2311,132 +2334,135 @@ function ExamsPageContent() {
       )}
 
       {/* Add / Import Exam Modal (supports both Subject & Topic scope) */}
-      <ExamQuizImportModal
-        open={quizImportOpen}
-        onClose={() => {
-          setQuizImportOpen(false);
-          setQuizImportTarget(null);
-        }}
-        targetPaper={quizImportTarget}
-        subjects={displayedSubjects}
-        sections={mySections}
-        topics={myTopics}
-        defaultSubjectId={
-          importDefaultSubjectId || displayedSubjects[0]?.id || "sub_ngoai"
-        }
-        defaultExamScope={importDefaultScope}
-        defaultTopicId={importDefaultTopicId}
-        onSaveQuiz={({ quiz, createPaperMeta }) => {
-          let finalQuiz = quiz;
-          if (createPaperMeta) {
-            const created = addExamPaper({
-              title: createPaperMeta.title,
-              subjectId: createPaperMeta.subjectId,
-              examScope: createPaperMeta.examScope,
-              topicId: createPaperMeta.topicId,
-              topicLabel: createPaperMeta.topicLabel,
-              year: createPaperMeta.year,
-              fileUrl: "",
-              reviewDate: null,
-              reviewTime: null,
-              status: "in_progress",
-              notes: "",
-              track: activeTrack,
-            });
-            finalQuiz = { ...quiz, examPaperId: created.id };
+      {quizImportOpen && (
+        <ExamQuizImportModal
+          open={quizImportOpen}
+          onClose={() => {
+            setQuizImportOpen(false);
+            setQuizImportTarget(null);
+          }}
+          targetPaper={quizImportTarget}
+          subjects={displayedSubjects}
+          sections={mySections}
+          topics={myTopics}
+          defaultSubjectId={
+            importDefaultSubjectId || displayedSubjects[0]?.id || "sub_ngoai"
           }
-          saveQuizToBank(finalQuiz, createPaperMeta ? 350 : 0);
-          setActiveQuizIsEphemeral(false);
-          setActiveQuiz(finalQuiz);
-        }}
-      />
+          defaultExamScope={importDefaultScope}
+          defaultTopicId={importDefaultTopicId}
+          onSaveQuiz={({ quiz, createPaperMeta }) => {
+            let finalQuiz = quiz;
+            if (createPaperMeta) {
+              const created = addExamPaper({
+                title: createPaperMeta.title,
+                subjectId: createPaperMeta.subjectId,
+                examScope: createPaperMeta.examScope,
+                topicId: createPaperMeta.topicId,
+                topicLabel: createPaperMeta.topicLabel,
+                year: createPaperMeta.year,
+                fileUrl: "",
+                reviewDate: null,
+                reviewTime: null,
+                status: "in_progress",
+                notes: "",
+                track: activeTrack,
+              });
+              finalQuiz = { ...quiz, examPaperId: created.id };
+            }
+            saveQuizToBank(finalQuiz, createPaperMeta ? 350 : 0);
+            setActiveQuizIsEphemeral(false);
+            setActiveQuiz(finalQuiz);
+          }}
+        />
+      )}
 
       {/* Custom Topic Exam Composer Modal */}
-      <TopicExamComposerModal
-        open={composerOpen}
-        onClose={() => setComposerOpen(false)}
-        subjects={displayedSubjects}
-        sections={mySections}
-        topics={myTopics}
-        examPapers={visibleExamPapers}
-        quizBank={quizBank}
-        initialSelectedTopicIds={checkedTopicIds}
-        defaultSubjectId={
-          examTab === "topic" && activeTopicSubject
-            ? activeTopicSubject.id
-            : selectedSubjectFilter !== "all" &&
-              selectedSubjectFilter !== GENERAL_KEY
-            ? selectedSubjectFilter
-            : "all"
-        }
-        getProgressStatus={(tid) => getProgress(activeMember.id, tid).status}
-        onLaunchCustomQuiz={({ quiz, saveToBank, subjectId }) => {
-          if (saveToBank) {
-            const topicLabels = Array.from(
-              new Set(
-                quiz.questions
-                  .map((q) => q.sectionLabel?.trim())
-                  .filter((v): v is string => Boolean(v))
-              )
-            );
-            const created = addExamPaper({
-              title: quiz.title,
-              subjectId,
-              examScope: "full",
-              topicId: null,
-              topicLabel:
-                topicLabels.length > 0
-                  ? `Tổng hợp ${topicLabels.length} bài`
-                  : "Tổng hợp theo bài",
-              year: new Date().getFullYear(),
-              fileUrl: "",
-              reviewDate: null,
-              reviewTime: null,
-              status: "in_progress",
-              notes:
-                topicLabels.length > 0
-                  ? `Bài gồm: ${topicLabels.join(", ")}`
-                  : "Đề tổng hợp tùy chọn theo bài học",
-              track: activeTrack,
-            });
-            const savedQuiz: QuizBankItem = {
-              ...quiz,
-              examPaperId: created.id,
-            };
-            saveQuizToBank(savedQuiz, 350);
-            setActiveQuizIsEphemeral(false);
-            setActiveQuiz(savedQuiz);
-          } else {
-            setActiveQuizIsEphemeral(true);
-            setActiveQuiz(quiz);
+      {composerOpen && (
+        <TopicExamComposerModal
+          open={composerOpen}
+          onClose={() => setComposerOpen(false)}
+          subjects={displayedSubjects}
+          sections={mySections}
+          topics={myTopics}
+          examPapers={visibleExamPapers}
+          quizBank={quizBank}
+          initialSelectedTopicIds={checkedTopicIds}
+          defaultSubjectId={
+            examTab === "topic" && activeTopicSubject
+              ? activeTopicSubject.id
+              : selectedSubjectFilter !== "all" &&
+                selectedSubjectFilter !== GENERAL_KEY
+              ? selectedSubjectFilter
+              : "all"
           }
-        }}
-      />
+          getProgressStatus={(tid) => getProgress(activeMember.id, tid).status}
+          onLaunchCustomQuiz={({ quiz, saveToBank, subjectId }) => {
+            if (saveToBank) {
+              const topicLabels = Array.from(
+                new Set(
+                  quiz.questions
+                    .map((q) => q.sectionLabel?.trim())
+                    .filter((v): v is string => Boolean(v))
+                )
+              );
+              const created = addExamPaper({
+                title: quiz.title,
+                subjectId,
+                examScope: "full",
+                topicId: null,
+                topicLabel:
+                  topicLabels.length > 0
+                    ? `Tổng hợp ${topicLabels.length} bài`
+                    : "Tổng hợp theo bài",
+                year: new Date().getFullYear(),
+                fileUrl: "",
+                reviewDate: null,
+                reviewTime: null,
+                status: "in_progress",
+                notes:
+                  topicLabels.length > 0
+                    ? `Bài gồm: ${topicLabels.join(", ")}`
+                    : "Đề tổng hợp tùy chọn theo bài học",
+                track: activeTrack,
+              });
+              const savedQuiz: QuizBankItem = {
+                ...quiz,
+                examPaperId: created.id,
+              };
+              saveQuizToBank(savedQuiz, 350);
+              setActiveQuizIsEphemeral(false);
+              setActiveQuiz(savedQuiz);
+            } else {
+              setActiveQuizIsEphemeral(true);
+              setActiveQuiz(quiz);
+            }
+          }}
+        />
+      )}
 
       {/* Deadline Composite Exam Modal (select & shuffle OR import .md) */}
-      <DeadlineCompositeExamModal
-        open={Boolean(deadlineCompositeModal)}
-        onClose={() => setDeadlineCompositeModal(null)}
-        dateISO={deadlineCompositeModal?.dateISO ?? null}
-        subjectId={activeTopicSubject?.id || null}
-        subjectName={activeTopicSubject?.name || ""}
-        topicsInGroup={deadlineCompositeModal?.topics || []}
-        papersByTopicId={papersByTopicId}
-        quizBank={quizBank}
-        onCreateFromSelection={(opts) =>
-          createShuffledDeadlineExam(
-            deadlineCompositeModal?.dateISO ?? null,
-            opts
-          )
-        }
-        onImportMarkdownExam={(opts) =>
-          importDeadlineMarkdownExam(
-            deadlineCompositeModal?.dateISO ?? null,
-            deadlineCompositeModal?.topics || [],
-            opts
-          )
-        }
-      />
+      {deadlineCompositeModal && (
+        <DeadlineCompositeExamModal
+          open={Boolean(deadlineCompositeModal)}
+          onClose={() => setDeadlineCompositeModal(null)}
+          dateISO={deadlineCompositeModal.dateISO}
+          subjectId={activeTopicSubject?.id || null}
+          subjectName={activeTopicSubject?.name || ""}
+          topicsInGroup={deadlineCompositeModal.topics}
+          papersByTopicId={papersByTopicId}
+          quizBank={quizBank}
+          onCreateFromSelection={(opts) =>
+            createShuffledDeadlineExam(deadlineCompositeModal.dateISO, opts)
+          }
+          onImportMarkdownExam={(opts) =>
+            importDeadlineMarkdownExam(
+              deadlineCompositeModal.dateISO,
+              deadlineCompositeModal.topics,
+              opts
+            )
+          }
+        />
+      )}
 
       {/* Edit Exam Paper Metadata Modal */}
       {editingPaper && (

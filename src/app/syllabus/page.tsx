@@ -53,6 +53,7 @@ import {
   TRACK_META,
 } from "@/lib/utils";
 import {
+  AI_SKILL_SOAN_BAI_FILENAME,
   AI_SKILL_SOAN_BAI_MD,
   downloadTextFile,
   SYLLABUS_TOPICS_TXT_TEMPLATE,
@@ -1633,7 +1634,7 @@ function UnifiedDocumentsContent() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile("skill-soan-bai-nu-troi.md", AI_SKILL_SOAN_BAI_MD)
+                    downloadTextFile(AI_SKILL_SOAN_BAI_FILENAME, AI_SKILL_SOAN_BAI_MD)
                   }
                   className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-500/25 dark:text-purple-300"
                 >
