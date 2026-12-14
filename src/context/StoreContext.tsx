@@ -517,10 +517,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, isHydrated, isSupabaseReady, localPreviewMode]);
 
-  // Global Cmd/Ctrl + K shortcut
+  // Global Cmd/Ctrl + K shortcut (yields to editor link shortcut inside .ProseMirror)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        if (e.defaultPrevented) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest?.(".ProseMirror")) return;
         e.preventDefault();
         setCommandOpen((prev) => !prev);
       }

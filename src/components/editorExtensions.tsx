@@ -112,6 +112,67 @@ export const TextAlignExtension = Extension.create({
   },
 });
 
+export const BlockEnterBehaviorExtension = Extension.create({
+  name: "blockEnterBehavior",
+  priority: 1000,
+
+  addKeyboardShortcuts() {
+    return {
+      "Shift-Enter": ({ editor }) => {
+        if (editor.isActive("codeBlock")) return false;
+        return editor.commands.setHardBreak();
+      },
+      Enter: ({ editor }) => {
+        const { state } = editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parent.type.name === "codeBlock") return false;
+        if ($from.parent.type.name === "toggleSummary") return false;
+
+        // Exit callout or blockquote to a brand-new clean paragraph when pressing Enter
+        // at the end of its last block (Shift+Enter stays inside the same block).
+        for (let d = $from.depth - 1; d >= 1; d--) {
+          const ancestor = $from.node(d);
+          if (
+            ancestor.type.name === "callout" ||
+            ancestor.type.name === "blockquote"
+          ) {
+            if (d !== $from.depth - 1) return false;
+            const childIndex = $from.index(d);
+            const isLastChild = childIndex === ancestor.childCount - 1;
+            const atEndOfBlock = $from.parentOffset === $from.parent.content.size;
+            const isEmptyPara =
+              $from.parent.type.name === "paragraph" &&
+              $from.parent.content.size === 0;
+
+            if (isLastChild && (isEmptyPara || atEndOfBlock)) {
+              const afterContainer = $from.after(d);
+              const tr = state.tr;
+              if (isEmptyPara && ancestor.childCount > 1) {
+                tr.delete($from.before($from.depth), $from.after($from.depth));
+              }
+              const mappedAfter = tr.mapping.map(afterContainer);
+              const pNode = state.schema.nodes.paragraph.create();
+              tr.insert(mappedAfter, pNode);
+              const TextSel = selection.constructor as unknown as {
+                near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+              };
+              const nextSelPos = Math.min(mappedAfter + 1, tr.doc.content.size);
+              tr.setSelection(TextSel.near(tr.doc.resolve(nextSelPos)));
+              tr.setStoredMarks([]);
+              editor.view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+            return false;
+          }
+        }
+        return false;
+      },
+    };
+  },
+});
+
 /* -------------------------------------------------------------------------- */
 /* Medical & Math Auto-Replace Symbols Extension (>= -> ≥, -> -> →, etc.)     */
 /* -------------------------------------------------------------------------- */
@@ -1230,6 +1291,7 @@ function NotionImageNodeView({
               <img
                 src={src}
                 alt={alt}
+                draggable={false}
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
                 className="my-0 block w-full rounded-xl border border-slate-200 shadow-sm dark:border-slate-700"

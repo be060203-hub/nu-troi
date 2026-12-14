@@ -70,6 +70,7 @@ import {
   sanitizePastedHtml,
 } from "@/lib/noteImporter";
 import {
+  BlockEnterBehaviorExtension,
   CalloutExtension,
   ColumnGroupExtension,
   ColumnItemExtension,
@@ -343,6 +344,9 @@ export function NotionSectionEditor({
     Array<{ from: number; to: number }>
   >([]);
   const findInputRef = useRef<HTMLInputElement | null>(null);
+  const toolbarLinkInputRef = useRef<HTMLInputElement | null>(null);
+  const bubbleLinkInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCleanEnterRef = useRef(false);
 
   const onSaveShortcutRef = useRef(onSaveShortcut);
   onSaveShortcutRef.current = onSaveShortcut;
@@ -592,6 +596,37 @@ export function NotionSectionEditor({
       findInputRef.current?.select();
     });
   }, []);
+
+  const openLinkBar = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    closeAllMenus();
+    if (ed.isActive("link") && ed.state.selection.empty) {
+      ed.chain().focus().extendMarkRange("link").run();
+    }
+    const currentHref = String(ed.getAttributes("link").href || "");
+    const { empty } = ed.state.selection;
+    if (!empty) {
+      updateSlashAndBubble();
+      setBubbleLinkUrl(currentHref);
+      setBubbleLinkOpen(true);
+      setBubbleTurnOpen(false);
+      setBubbleCaseOpen(false);
+      setBubbleColorOpen(false);
+      setBubbleHighlightOpen(false);
+      requestAnimationFrame(() => {
+        bubbleLinkInputRef.current?.focus();
+        bubbleLinkInputRef.current?.select();
+      });
+    } else {
+      setLinkUrlInput(currentHref);
+      setLinkMenuOpen(true);
+      requestAnimationFrame(() => {
+        toolbarLinkInputRef.current?.focus();
+        toolbarLinkInputRef.current?.select();
+      });
+    }
+  }, [closeAllMenus, updateSlashAndBubble]);
 
   const moveBlockBetween = useCallback(
     (fromIndex: number, toInsertIndex: number) => {
@@ -1272,6 +1307,7 @@ export function NotionSectionEditor({
       CustomTableHeader,
       CustomTableCell,
       TextAlignExtension,
+      BlockEnterBehaviorExtension,
       MedicalSymbolsExtension,
       Placeholder.configure({ placeholder }),
       CalloutExtension,
@@ -1289,6 +1325,31 @@ export function NotionSectionEditor({
     onUpdate: ({ editor: ed }) => {
       onChange(ed.getHTML());
       updateSlashAndBubble();
+    },
+    onTransaction: ({ editor: ed, transaction }) => {
+      if (!pendingCleanEnterRef.current || !transaction.docChanged) return;
+      pendingCleanEnterRef.current = false;
+      const { state } = ed;
+      const { $from } = state.selection;
+      const hasMarks =
+        Boolean(state.storedMarks && state.storedMarks.length > 0) ||
+        $from.marks().length > 0;
+      const hasAlign =
+        $from.parent.type.name === "paragraph" &&
+        Boolean($from.parent.attrs.textAlign);
+      if (hasMarks || hasAlign) {
+        const cleanTr = state.tr;
+        if (hasMarks) {
+          cleanTr.setStoredMarks([]);
+        }
+        if (hasAlign && $from.depth >= 1) {
+          cleanTr.setNodeMarkup($from.before($from.depth), undefined, {
+            ...$from.parent.attrs,
+            textAlign: null,
+          });
+        }
+        ed.view.dispatch(cleanTr);
+      }
     },
     onSelectionUpdate: () => {
       updateSlashAndBubble();
@@ -1364,6 +1425,12 @@ export function NotionSectionEditor({
           openFindBar(true);
           return true;
         }
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === "k") {
+          event.preventDefault();
+          event.stopPropagation();
+          openLinkBar();
+          return true;
+        }
         if (isMod && !event.altKey && !event.shiftKey && lowerKey === "d") {
           const ed = editorRef.current;
           if (ed) {
@@ -1413,7 +1480,17 @@ export function NotionSectionEditor({
           }
         }
 
-        if (!slashOpenRef.current) return false;
+        if (!slashOpenRef.current) {
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !isMod &&
+            !event.altKey
+          ) {
+            pendingCleanEnterRef.current = true;
+          }
+          return false;
+        }
         const items = filteredSlashItemsRef.current;
 
         if (event.key === "Escape") {
@@ -1645,6 +1722,8 @@ export function NotionSectionEditor({
   const handleEditorMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!editor || blockMenuOpen || isPointerDraggingRef.current) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.(".appflowy-block-handle")) return;
       const mouseX = e.clientX;
       const mouseY = e.clientY;
       if (mouseRafRef.current !== null) return;
@@ -1847,70 +1926,97 @@ export function NotionSectionEditor({
         };
       }
 
-      // 2. PRIORITY 2: Side-drop Left / Right of top-level non-table blocks → Create 2–3 columns
+      // 2. PRIORITY 2: Side-drop Left / Right of blocks in doc, toggleContent, or callout → Create 2–3 columns
       const anyColumnGroupDragged = dragRanges.some(
         (r) => doc.nodeAt(r.from)?.type.name === "columnGroup"
       );
       if (!anyColumnGroupDragged) {
-        let topPos = 0;
-        for (let i = 0; i < doc.childCount; i += 1) {
-          const topNode = doc.child(i);
-          const topEnd = topPos + topNode.nodeSize;
-          const overlapsDragged = dragRanges.some(
-            (r) => r.from < topEnd && r.to > topPos
-          );
-          const dom = ed.view.nodeDOM(topPos);
-          // Skip `table` for side-drop so dragging near a table never accidentally wraps the table in columns
+        const sideCandidates: Array<{
+          pos: number;
+          depth: number;
+          nodeName: string;
+          childCount: number;
+          rect: DOMRect;
+        }> = [];
+        doc.descendants((node, pos, parent) => {
+          if (!node.isBlock) return false;
+          const name = node.type.name;
+          const parentName = parent?.type.name || "doc";
           if (
-            dom instanceof HTMLElement &&
-            !overlapsDragged &&
-            topNode.type.name !== "table"
+            name === "toggleSummary" ||
+            name === "toggleContent" ||
+            name === "columnItem" ||
+            name === "tableRow" ||
+            name === "tableCell" ||
+            name === "tableHeader" ||
+            name === "table"
           ) {
-            const rect = dom.getBoundingClientRect();
-            const canSideCol =
-              topNode.type.name !== "columnGroup" || topNode.childCount < 3;
-            if (
-              canSideCol &&
-              mouseY >= rect.top + 6 &&
-              mouseY <= rect.bottom - 6
-            ) {
-              const sideZone = Math.min(72, Math.max(32, rect.width * 0.14));
-              if (mouseX >= rect.left - 20 && mouseX <= rect.left + sideZone) {
-                return {
-                  mode: "left",
-                  targetPos: topPos,
-                  rect: {
-                    top: Math.round(rect.top - containerRect.top),
-                    left: Math.round(rect.left - containerRect.left - 4),
-                    height: Math.round(Math.max(26, rect.height)),
-                  },
-                  label:
-                    topNode.type.name === "columnGroup"
-                      ? "+ Cột thứ 3"
-                      : "Tạo 2 cột",
-                };
-              }
-              if (
-                mouseX >= rect.right - sideZone &&
-                mouseX <= rect.right + 20
-              ) {
-                return {
-                  mode: "right",
-                  targetPos: topPos,
-                  rect: {
-                    top: Math.round(rect.top - containerRect.top),
-                    left: Math.round(rect.right - containerRect.left + 2),
-                    height: Math.round(Math.max(26, rect.height)),
-                  },
-                  label:
-                    topNode.type.name === "columnGroup"
-                      ? "+ Cột thứ 3"
-                      : "Tạo 2 cột",
-                };
+            return false;
+          }
+          const end = pos + node.nodeSize;
+          const overlapsDragged = dragRanges.some(
+            (r) => r.from < end && r.to > pos
+          );
+          if (overlapsDragged) return false;
+
+          const canHostColumns =
+            parentName === "doc" ||
+            parentName === "toggleContent" ||
+            parentName === "callout";
+          const canSideCol =
+            name !== "columnGroup" || node.childCount < 3;
+
+          if (canHostColumns && canSideCol) {
+            const dom = ed.view.nodeDOM(pos);
+            if (dom instanceof HTMLElement) {
+              const rect = dom.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                sideCandidates.push({
+                  pos,
+                  depth: doc.resolve(pos).depth,
+                  nodeName: name,
+                  childCount: node.childCount,
+                  rect,
+                });
               }
             }
           }
-          topPos = topEnd;
+          return name === "toggleBlock" || name === "callout";
+        });
+
+        // Check deepest blocks first (so blocks inside a Toggle pair inside the Toggle)
+        sideCandidates.sort((a, b) => b.depth - a.depth);
+        for (const cand of sideCandidates) {
+          const { rect } = cand;
+          const padY = rect.height <= 28 ? 0 : 3;
+          if (mouseY < rect.top + padY || mouseY > rect.bottom - padY) continue;
+          const sideZone = Math.min(180, Math.max(56, rect.width * 0.28));
+          if (mouseX >= rect.left - 24 && mouseX <= rect.left + sideZone) {
+            return {
+              mode: "left",
+              targetPos: cand.pos,
+              rect: {
+                top: Math.round(rect.top - containerRect.top),
+                left: Math.round(rect.left - containerRect.left - 4),
+                height: Math.round(Math.max(26, rect.height)),
+              },
+              label:
+                cand.nodeName === "columnGroup" ? "+ Cột thứ 3" : "Tạo 2 cột",
+            };
+          }
+          if (mouseX >= rect.right - sideZone && mouseX <= rect.right + 24) {
+            return {
+              mode: "right",
+              targetPos: cand.pos,
+              rect: {
+                top: Math.round(rect.top - containerRect.top),
+                left: Math.round(rect.right - containerRect.left + 2),
+                height: Math.round(Math.max(26, rect.height)),
+              },
+              label:
+                cand.nodeName === "columnGroup" ? "+ Cột thứ 3" : "Tạo 2 cột",
+            };
+          }
         }
       }
 
@@ -3084,7 +3190,7 @@ export function NotionSectionEditor({
 
         {/* Link */}
         <div className="relative">
-          <Tooltip label="Chèn / sửa liên kết">
+          <Tooltip label="Chèn / sửa liên kết" shortcut="Ctrl+K">
             <button
               type="button"
               onClick={() => {
@@ -3109,9 +3215,17 @@ export function NotionSectionEditor({
               className="absolute left-0 top-full z-40 mt-1.5 flex w-64 items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
             >
               <input
+                ref={toolbarLinkInputRef}
                 type="text"
                 value={linkUrlInput}
                 onChange={(e) => setLinkUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setLinkMenuOpen(false);
+                    editor.chain().focus().run();
+                  }
+                }}
                 placeholder="https://..."
                 autoFocus
                 className="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
@@ -4682,7 +4796,7 @@ export function NotionSectionEditor({
 
           {/* Bubble Link */}
           <div className="relative">
-            <Tooltip label="Gắn liên kết">
+            <Tooltip label="Gắn liên kết" shortcut="Ctrl+K">
               <button
                 type="button"
                 onClick={() => {
@@ -4707,12 +4821,20 @@ export function NotionSectionEditor({
                   applyLink(bubbleLinkUrl);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute left-0 top-full z-50 mt-1 flex w-60 items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                className="absolute left-0 top-full z-50 mt-1 flex w-64 items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
               >
                 <input
+                  ref={bubbleLinkInputRef}
                   type="text"
                   value={bubbleLinkUrl}
                   onChange={(e) => setBubbleLinkUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setBubbleLinkOpen(false);
+                      editor.chain().focus().run();
+                    }
+                  }}
                   placeholder="https://..."
                   autoFocus
                   className="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950"
@@ -4723,6 +4845,16 @@ export function NotionSectionEditor({
                 >
                   Lưu
                 </button>
+                {editor.isActive("link") && (
+                  <button
+                    type="button"
+                    onClick={() => applyLink("")}
+                    className="rounded-lg p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    title="Gỡ liên kết"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </form>
             )}
           </div>
