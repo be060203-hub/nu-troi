@@ -21,6 +21,7 @@ import {
   Search,
   Square,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -38,6 +39,7 @@ import {
   cn,
   daysBetween,
   formatDateVN,
+  formatShortDateVN,
   getTodayISO,
   normalizeVN,
   SUBJECT_COLOR_HEX,
@@ -77,13 +79,16 @@ const GENERAL_KEY = "__general_exams__";
 function ExamsPageContent() {
   const searchParams = useSearchParams();
   const {
+    state,
     activeMember,
     activeTrack,
+    trackMembers,
     mySubjects,
     mySections,
     myTopics,
     visibleExamPapers,
     quizBank,
+    mobileMode,
     quizSyncing: syncingNow,
     quizSyncError: syncErrorMsg,
     syncQuizBankFromCloud: runCloudSync,
@@ -93,6 +98,8 @@ function ExamsPageContent() {
     deleteExamPaper,
     getExamDeadline,
     setExamDeadline,
+    getStudyNote,
+    setStudyNoteAssignee,
     getStudyNoteDeadline,
     setStudyNoteDeadline,
     getProgress,
@@ -707,30 +714,42 @@ function ExamsPageContent() {
         </div>
 
         <div className="flex flex-wrap shrink-0 items-center gap-1.5">
-          {/* Personal Completion Deadline Picker */}
-          <div
-            className={cn(
-              "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium",
-              examDeadline
-                ? daysBetween(getTodayISO(), examDeadline) < 0
-                  ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-                  : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
-                : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-            )}
-            title="Chọn deadline cá nhân hoàn thành đề (chỉ hiện trên tài khoản của bạn)"
-          >
-            <CalendarClock className="h-3 w-3 shrink-0" />
-            <input
-              type="date"
-              value={examDeadline || ""}
-              onChange={(e) => setExamDeadline(paper.id, e.target.value || null)}
-              className="w-[108px] bg-transparent text-[11px] font-semibold focus:outline-none"
-            />
+          {/* Compact Personal Completion Deadline Icon */}
+          <div className="inline-flex items-center">
+            <label
+              className={cn(
+                "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-1.5 text-[11px] font-semibold transition",
+                examDeadline
+                  ? daysBetween(getTodayISO(), examDeadline) < 0
+                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+              )}
+              title={
+                examDeadline
+                  ? `Deadline cá nhân: ${formatDateVN(examDeadline)} (bấm để đổi)`
+                  : "Đặt deadline cá nhân hoàn thành đề"
+              }
+            >
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+              {examDeadline && (
+                <span className="font-mono text-[10px]">
+                  {formatShortDateVN(examDeadline)}
+                </span>
+              )}
+              <input
+                type="date"
+                value={examDeadline || ""}
+                onChange={(e) => setExamDeadline(paper.id, e.target.value || null)}
+                aria-label="Đặt deadline đề thi"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </label>
             {examDeadline && (
               <button
                 type="button"
                 onClick={() => setExamDeadline(paper.id, null)}
-                className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-black/10 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
                 title="Xóa deadline"
               >
                 <X className="h-3 w-3" />
@@ -799,6 +818,10 @@ function ExamsPageContent() {
     const isChecked = checkedTopicSet.has(topic.id);
     const isExpanded = Boolean(expandedTopics[topic.id]);
     const prog = getProgress(activeMember.id, topic.id);
+    const note = getStudyNote(topic.id, activeTrack);
+    const assignee = note?.assigneeId
+      ? state.members.find((m) => m.id === note.assigneeId) || null
+      : null;
     const topicDeadline = getStudyNoteDeadline(topic.id);
     const isCustom = topicSortMode === "custom";
     const isDragOver =
@@ -846,8 +869,13 @@ function ExamsPageContent() {
           isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
         )}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div
+          className={cn(
+            "flex flex-col gap-2",
+            !mobileMode && "sm:flex-row sm:items-center sm:justify-between"
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
             {isCustom && (
               <div className="flex shrink-0 items-center gap-0.5">
                 <span
@@ -921,70 +949,127 @@ function ExamsPageContent() {
               compact
             />
 
-            <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-              {topic.title}
-            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="line-clamp-2 text-[13px] font-bold leading-snug text-slate-900 dark:text-slate-100 sm:truncate">
+                  {topic.title}
+                </span>
 
-            {opts?.sectionBadge && (
-              <span className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 md:inline-block">
-                {opts.sectionBadge}
-              </span>
-            )}
+                {opts?.sectionBadge && (
+                  <span className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 lg:inline-block">
+                    {opts.sectionBadge}
+                  </span>
+                )}
 
-            {hasQuestions ? (
-              <span className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                {totalQuestions} câu{papers.length > 1 ? ` · ${papers.length} đề` : ""}
-              </span>
-            ) : (
-              <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                Chưa có đề
-              </span>
-            )}
+                {hasQuestions ? (
+                  <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    {totalQuestions} câu{papers.length > 1 ? ` · ${papers.length} đề` : ""}
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                    Chưa có đề
+                  </span>
+                )}
 
-            {markedQuestions > 0 && (
-              <span className="shrink-0 rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                Đã làm {markedQuestions}/{totalQuestions}
-              </span>
-            )}
+                {markedQuestions > 0 && (
+                  <span className="shrink-0 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                    {markedQuestions}/{totalQuestions}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+          <div className="flex flex-wrap shrink-0 items-center gap-1.5 pl-6 sm:pl-0">
+            {/* Compact Colored Assignee Icon (synced with Tài liệu) */}
             <div
               className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
-                topicDeadline
-                  ? daysBetween(getTodayISO(), topicDeadline) < 0
-                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-                    : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition",
+                assignee
+                  ? "border-transparent text-white shadow-xs"
+                  : "border-dashed border-slate-300 bg-white text-slate-400 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500"
               )}
-              title="Deadline bài học (tự động đồng bộ giữa Đề cương, Đề thi và Lịch)"
+              style={
+                assignee ? { backgroundColor: assignee.avatarColor } : undefined
+              }
+              title={
+                assignee
+                  ? `Người phụ trách: ${assignee.fullName} (đồng bộ với Tài liệu — bấm để đổi)`
+                  : "Chưa phân công người phụ trách (bấm để chọn)"
+              }
             >
-              <CalendarClock className="h-3 w-3 shrink-0" />
-              <input
-                type="date"
-                value={topicDeadline || ""}
+              {assignee ? (
+                <span>{assignee.shortName.slice(0, 1).toUpperCase()}</span>
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
+              <select
+                value={assignee?.id || ""}
                 onChange={(e) =>
-                  setStudyNoteDeadline(topic.id, e.target.value || null)
+                  setStudyNoteAssignee(topic.id, e.target.value || null)
                 }
-                className="w-[96px] bg-transparent text-[10px] font-semibold focus:outline-none"
-              />
+                aria-label="Phân công người phụ trách bài học"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              >
+                <option value="">Chưa phân công</option>
+                {trackMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.shortName} — {m.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Compact Deadline Icon + dd/mm (synced with Tài liệu & Lịch) */}
+            <div className="inline-flex items-center">
+              <label
+                className={cn(
+                  "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold transition",
+                  topicDeadline
+                    ? daysBetween(getTodayISO(), topicDeadline) < 0
+                      ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                      : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                    : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                )}
+                title={
+                  topicDeadline
+                    ? `Deadline: ${formatDateVN(topicDeadline)} (đồng bộ Đề cương, Đề thi & Lịch — bấm để đổi)`
+                    : "Đặt deadline bài học (đồng bộ Đề cương, Đề thi & Lịch)"
+                }
+              >
+                <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                {topicDeadline && (
+                  <span className="font-mono text-[10px]">
+                    {formatShortDateVN(topicDeadline)}
+                  </span>
+                )}
+                <input
+                  type="date"
+                  value={topicDeadline || ""}
+                  onChange={(e) =>
+                    setStudyNoteDeadline(topic.id, e.target.value || null)
+                  }
+                  aria-label="Đặt deadline bài học"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </label>
               {topicDeadline && (
                 <button
                   type="button"
                   onClick={() => setStudyNoteDeadline(topic.id, null)}
-                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-black/10 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
                   title="Xóa deadline"
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-3 w-3" />
                 </button>
               )}
             </div>
+
             {hasQuestions && (
               <button
                 type="button"
                 onClick={() => launchTopicQuizDirect(topic)}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
               >
                 <Play className="h-3 w-3" />
                 Làm đề
@@ -1000,10 +1085,11 @@ function ExamsPageContent() {
                   topicId: topic.id,
                 })
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              title={papers.length > 0 ? "Thêm đề cho bài này" : "Nạp đề cho bài này"}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50/70 px-2 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
             >
               <Plus className="h-3 w-3" />
-              {papers.length > 0 ? "Thêm đề" : "Nạp đề bài này"}
+              {papers.length > 0 ? "Thêm" : "Nạp đề"}
             </button>
 
             {papers.length > 0 && (
@@ -1015,14 +1101,15 @@ function ExamsPageContent() {
                     [topic.id]: !isExpanded,
                   }))
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                title="Xem các đề đã nạp trong bài"
+                className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 {isExpanded ? (
                   <ChevronDown className="h-3 w-3" />
                 ) : (
                   <ChevronRight className="h-3 w-3" />
                 )}
-                Chi tiết ({papers.length})
+                <span>{papers.length}</span>
               </button>
             )}
           </div>

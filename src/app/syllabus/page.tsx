@@ -45,6 +45,7 @@ import {
   cn,
   daysBetween,
   formatDateVN,
+  formatShortDateVN,
   getTodayISO,
   normalizeVN,
   SUBJECT_COLOR_HEX,
@@ -85,6 +86,7 @@ function UnifiedDocumentsContent() {
     state,
     activeMember,
     activeTrack,
+    mobileMode,
     trackMembers,
     mySubjects,
     mySections,
@@ -539,6 +541,9 @@ function UnifiedDocumentsContent() {
     const noteAssignee = noteAssigneeId ? memberMap.get(noteAssigneeId) : undefined;
     const isCustom = sortMode === "custom";
     const isDragOver = isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
+    const assigneeInitial = noteAssignee
+      ? (noteAssignee.shortName.trim().slice(0, 1) || "?").toUpperCase()
+      : "";
 
     return (
       <div
@@ -576,15 +581,23 @@ function UnifiedDocumentsContent() {
           setDragOverTopicId(null);
         }}
         className={cn(
-          "group/row flex flex-col gap-1.5 px-4 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40",
+          "group/row flex flex-col gap-1.5 px-3 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40 sm:px-4",
           isCustom && draggedTopicId === topic.id && "opacity-45",
           isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
         )}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div
+          className={cn(
+            "flex gap-2",
+            mobileMode
+              ? "flex-col"
+              : "flex-col sm:flex-row sm:items-center sm:justify-between"
+          )}
+        >
+          {/* Left: Drag + Status + Full readable Topic Title */}
+          <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
             {isCustom && (
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex shrink-0 items-center gap-0.5 pt-0.5 sm:pt-0">
                 <span
                   title="Kéo thả để đổi vị trí"
                   className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
@@ -625,124 +638,147 @@ function UnifiedDocumentsContent() {
             )}
 
             {/* Status Dropdown Selector */}
-            <StatusSelect
-              value={prog.status}
-              onChange={(next) => updateTopicStatus(topic.id, next)}
-              compact
-            />
+            <div className="shrink-0">
+              <StatusSelect
+                value={prog.status}
+                onChange={(next) => updateTopicStatus(topic.id, next)}
+                compact
+              />
+            </div>
 
-            {/* Direct Link to Bài soạn chung */}
-            <Link
-              href={topicHref(topic.id)}
-              className="truncate text-xs font-semibold text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
-            >
-              {topic.title}
-            </Link>
-
-            {opts?.sectionBadge && (
-              <span className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400 md:inline-block">
-                {opts.sectionBadge}
-              </span>
-            )}
+            {/* Direct Link to Bài soạn chung (clicking title opens study note) */}
+            <div className="min-w-0 flex-1">
+              <Link
+                href={topicHref(topic.id)}
+                title={
+                  filledSections > 0
+                    ? `${topic.title} — Đã soạn ${filledSections}/${totalSections} mục (bấm để mở bài soạn)`
+                    : `${topic.title} (bấm để mở bài soạn)`
+                }
+                className="flex items-center gap-1.5 text-[13px] font-semibold leading-snug text-slate-900 hover:text-surgical-600 dark:text-slate-100 dark:hover:text-sky-300"
+              >
+                <span className="line-clamp-2 sm:truncate">{topic.title}</span>
+                {filledSections > 0 && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                    title={`Đã soạn ${filledSections}/${totalSections} mục`}
+                  />
+                )}
+              </Link>
+              {opts?.sectionBadge && (
+                <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                  {opts.sectionBadge}
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap shrink-0 items-center gap-1.5">
-            {/* Assignee Selector (Phân công người soạn ngay tại dòng bài) */}
+          {/* Right: Compact Icon-Only Controls (Người soạn màu, Deadline, Slide) */}
+          <div className="flex shrink-0 items-center justify-end gap-1.5 pl-1 sm:pl-0">
+            {/* Compact Colored Assignee Icon */}
             <div
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              title="Phân công người soạn bài này"
+              className={cn(
+                "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition",
+                noteAssignee
+                  ? "border-transparent text-white shadow-xs"
+                  : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              )}
+              style={
+                noteAssignee
+                  ? { backgroundColor: noteAssignee.avatarColor }
+                  : undefined
+              }
+              title={
+                noteAssignee
+                  ? `Người soạn: ${noteAssignee.shortName} (bấm để đổi)`
+                  : "Chưa phân công người soạn (bấm để chọn)"
+              }
             >
               {noteAssignee ? (
-                <span
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: noteAssignee.avatarColor }}
-                />
+                <span className="text-[11px] font-extrabold leading-none">
+                  {assigneeInitial}
+                </span>
               ) : (
-                <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
+                <UserCheck className="h-3.5 w-3.5" />
               )}
               <select
+                aria-label="Phân công người soạn"
                 value={noteAssigneeId}
                 onChange={(e) =>
                   setStudyNoteAssignee(topic.id, e.target.value || null)
                 }
-                className="max-w-[92px] bg-transparent text-[10px] font-semibold text-slate-700 outline-none dark:text-slate-200"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
-                <option
-                  value=""
-                  className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
-                >
-                  Chưa phân công
-                </option>
+                <option value="">Chưa phân công</option>
                 {trackMembers.map((m) => (
-                  <option
-                    key={m.id}
-                    value={m.id}
-                    className="bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100"
-                  >
+                  <option key={m.id} value={m.id}>
                     {m.shortName}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+            {/* Compact Deadline Icon + Short Date */}
             <div
               className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium",
+                "relative inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
                 noteDeadline
                   ? daysBetween(getTodayISO(), noteDeadline) < 0
-                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-                    : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                    ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                    : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                  : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               )}
-              title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
+              title={
+                noteDeadline
+                  ? `Deadline: ${formatDateVN(noteDeadline)} (bấm để đổi)`
+                  : "Đặt deadline bài soạn (tự động đồng bộ sang Đề thi & Lịch)"
+              }
             >
-              <CalendarClock className="h-3 w-3 shrink-0" />
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+              {noteDeadline && (
+                <span className="font-mono text-[10px]">
+                  {formatShortDateVN(noteDeadline)}
+                </span>
+              )}
               <input
                 type="date"
+                aria-label="Đặt deadline bài soạn"
                 value={noteDeadline || ""}
                 onChange={(e) =>
                   setStudyNoteDeadline(topic.id, e.target.value || null)
                 }
-                className="w-[98px] bg-transparent text-[10px] font-semibold focus:outline-none"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
-              {noteDeadline && (
-                <button
-                  type="button"
-                  onClick={() => setStudyNoteDeadline(topic.id, null)}
-                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-                  title="Xóa deadline"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              )}
             </div>
+            {noteDeadline && (
+              <button
+                type="button"
+                onClick={() => setStudyNoteDeadline(topic.id, null)}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                title="Xóa deadline"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
 
-            {/* Bài soạn button */}
-            <Link
-              href={topicHref(topic.id)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
-                filledSections > 0
-                  ? "border-sky-400/50 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-              )}
-            >
-              <FileText className="h-3 w-3" />
-              {filledSections > 0
-                ? `Bài soạn (${filledSections}/${totalSections})`
-                : "Bài soạn"}
-            </Link>
-
-            {/* Quick + Slide button */}
+            {/* Compact Slide Icon Button */}
             <button
               type="button"
               onClick={() => openAddResource("slide", topic.id)}
-              title="Gắn thêm slide cho bài này"
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+              title={
+                slides.length > 0
+                  ? `Đã gắn ${slides.length} slide (bấm để gắn thêm)`
+                  : "Gắn slide cho bài này"
+              }
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
+                slides.length > 0
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                  : "border-slate-200 bg-white text-slate-400 hover:border-emerald-400/60 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-emerald-300"
+              )}
             >
-              <Presentation className="h-3 w-3" />
-              {slides.length > 0 ? `+ (${slides.length})` : "+ Slide"}
+              <Presentation className="h-3.5 w-3.5" />
+              {slides.length > 0 && <span>{slides.length}</span>}
             </button>
 
             <div className="flex items-center gap-0.5 transition sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100">
@@ -752,7 +788,7 @@ function UnifiedDocumentsContent() {
                 title="Sửa tên bài"
                 className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
-                <Edit3 className="h-3 w-3" />
+                <Edit3 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -760,7 +796,7 @@ function UnifiedDocumentsContent() {
                 title="Xóa bài (Ctrl+Z để hoàn tác)"
                 className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -940,9 +976,19 @@ function UnifiedDocumentsContent() {
       </div>
 
       {/* 2-COLUMN LAYOUT: Col 1 = Bài học (Bài soạn + Slide) | Col 2 = Sách của môn thi */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-5",
+          !mobileMode && "lg:grid-cols-12 lg:items-start"
+        )}
+      >
         {/* COLUMN 1: Danh sách bài học theo Đề cương (Bài soạn & Slide) */}
-        <section className="glass-card overflow-hidden lg:col-span-8">
+        <section
+          className={cn(
+            "glass-card overflow-hidden",
+            !mobileMode && "lg:col-span-8"
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-2.5">
               <NotebookPen className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
@@ -1208,7 +1254,12 @@ function UnifiedDocumentsContent() {
         </section>
 
         {/* COLUMN 2: Sách & Giáo trình riêng cho môn thi đang chọn */}
-        <section className="glass-card overflow-visible lg:col-span-4">
+        <section
+          className={cn(
+            "glass-card overflow-visible",
+            !mobileMode && "lg:col-span-4"
+          )}
+        >
           <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />

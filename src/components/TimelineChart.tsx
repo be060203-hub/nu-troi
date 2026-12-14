@@ -44,18 +44,16 @@ interface TimelineChartProps {
   onEditPhase?: (phase: StudyPhase) => void;
 }
 
-type LayerFilterKey = "exam" | "school" | "study" | "meetings" | "milestone";
+type LayerFilterKey = "meetings" | "study" | "exam";
 
 const LAYER_OPTIONS: Array<{
   key: LayerFilterKey;
   label: string;
   colorClass: string;
 }> = [
-  { key: "exam", label: "Lịch thi", colorClass: "bg-rose-500" },
-  { key: "school", label: "Lịch trường", colorClass: "bg-indigo-500" },
-  { key: "study", label: "Ôn tập", colorClass: "bg-teal-500" },
-  { key: "meetings", label: "Họp sửa đề", colorClass: "bg-sky-500" },
-  { key: "milestone", label: "Cột mốc", colorClass: "bg-amber-500" },
+  { key: "meetings", label: "Họp đánh đề", colorClass: "bg-sky-500" },
+  { key: "study", label: "Bài soạn", colorClass: "bg-teal-500" },
+  { key: "exam", label: "Đề thi soạn", colorClass: "bg-rose-500" },
 ];
 
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -161,11 +159,9 @@ export function TimelineChart({
   const [dayModalISO, setDayModalISO] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<Record<LayerFilterKey, boolean>>({
-    exam: true,
-    school: true,
-    study: true,
     meetings: true,
-    milestone: true,
+    study: true,
+    exam: true,
   });
 
   useEffect(() => {
@@ -174,7 +170,13 @@ export function TimelineChart({
     if (saved) {
       if (saved.viewMode) setViewMode(saved.viewMode);
       if (saved.cursorDateISO) setCursorDate(parseISO(saved.cursorDateISO));
-      if (saved.filters) setFilters(saved.filters);
+      if (saved.filters) {
+        setFilters({
+          meetings: saved.filters.meetings ?? true,
+          study: saved.filters.study ?? true,
+          exam: saved.filters.exam ?? true,
+        });
+      }
     }
   }, [chartStateKey]);
 
@@ -226,9 +228,15 @@ export function TimelineChart({
       for (const ev of visibleTimelineEvents) {
         const end = ev.endDate || ev.startDate;
         if (ev.startDate <= dateISO && dateISO <= end) {
-          const filterKey: LayerFilterKey =
-            ev.category === "meeting" ? "meetings" : ev.category;
-          if (!filters[filterKey]) continue;
+          const filterKey: LayerFilterKey | null =
+            ev.category === "meeting"
+              ? "meetings"
+              : ev.category === "study"
+                ? "study"
+                : ev.category === "exam"
+                  ? "exam"
+                  : null;
+          if (!filterKey || !filters[filterKey]) continue;
           const slot: TimelineTimeSlot = ev.timeSlot || "all_day";
           const personal = isPersonalTimelineEvent(ev);
           items.push({
@@ -236,7 +244,7 @@ export function TimelineChart({
             title: ev.title,
             slot,
             accentClass:
-              EVENT_CHIP_STYLE[ev.category] || EVENT_CHIP_STYLE.school,
+              EVENT_CHIP_STYLE[ev.category] || EVENT_CHIP_STYLE.meeting,
             badgeText: personal
               ? `Cá nhân · ${TIME_SLOT_META[slot].shortLabel}`
               : TIME_SLOT_META[slot].shortLabel,

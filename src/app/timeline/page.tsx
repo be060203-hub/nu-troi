@@ -53,11 +53,9 @@ interface TimelineViewState {
 }
 
 const CATEGORIES: TimelineEventCategory[] = [
-  "exam",
-  "school",
-  "study",
   "meeting",
-  "milestone",
+  "study",
+  "exam",
 ];
 
 const TIME_SLOTS: TimelineTimeSlot[] = ["all_day", "morning", "afternoon"];
@@ -179,7 +177,7 @@ export default function TimelinePage() {
   ) => {
     setEditingEvent(null);
     setEvTitle("");
-    setEvCategory("study");
+    setEvCategory("meeting");
     setEvStartDate(dateISO || today);
     setEvEndDate("");
     setEvTimeSlot(slot);
@@ -712,7 +710,14 @@ export default function TimelinePage() {
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setEvCategory(cat)}
+                      onClick={() => {
+                        setEvCategory(cat);
+                        if (cat === "meeting") {
+                          setEvIsPersonal(false);
+                        } else if (cat === "study" || cat === "exam") {
+                          setEvIsPersonal(true);
+                        }
+                      }}
                       className={cn(
                         "rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition",
                         evCategory === cat

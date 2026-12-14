@@ -19,6 +19,7 @@ import {
   Moon,
   Search,
   Settings,
+  Smartphone,
   Stethoscope,
   Sun,
   Undo2,
@@ -64,6 +65,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isSuperAdmin,
     darkMode,
     toggleDarkMode,
+    mobileMode,
+    toggleMobileMode,
     canUndo,
     undoCount,
     undoToast,
@@ -165,9 +168,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen flex-col">
         {/* Sleek Single-Row Sticky Header */}
         <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95">
-          <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4">
+          <div
+            className={cn(
+              "mx-auto flex h-14 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4",
+              mobileMode ? "max-w-[480px]" : "max-w-[1160px]"
+            )}
+          >
             {/* Brand */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <Link
                 href="/"
                 className="flex items-center gap-2 hover:opacity-90"
@@ -175,13 +183,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/25 dark:bg-surgical-500/20 dark:ring-surgical-400/35">
                   <Stethoscope className="h-4 w-4 text-white dark:text-surgical-300" />
                 </div>
-                <span className="font-cond text-lg font-extrabold tracking-tight text-white">
+                <span className="font-cond text-base font-extrabold tracking-tight text-white sm:text-lg">
                   {state.settings.groupName}
                 </span>
               </Link>
 
               {isSuperAdmin ? (
-                <div className="hidden items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold dark:bg-slate-800/90 sm:inline-flex">
+                <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold dark:bg-slate-800/90">
                   <button
                     type="button"
                     onClick={() => setActiveTrack("ngoai")}
@@ -215,7 +223,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Center 4 Core Navigation Tabs (Desktop) */}
-            <nav className="hidden items-center gap-1 lg:flex">
+            <nav
+              className={
+                mobileMode ? "hidden" : "hidden items-center gap-1 lg:flex"
+              }
+            >
               {PRIMARY_NAV.map((item) => {
                 const Icon = item.icon;
                 const active = isNavActive(item.href, pathname);
@@ -349,8 +361,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       })}
                     </div>
 
-                    {/* Theme & Sign Out */}
+                    {/* Theme, Mobile Mode & Sign Out */}
                     <div className="border-t border-slate-100 pt-1 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={toggleMobileMode}
+                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Smartphone
+                            className={cn(
+                              "h-3.5 w-3.5",
+                              mobileMode ? "text-sky-500" : "text-slate-400"
+                            )}
+                          />
+                          Phiên bản điện thoại
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+                            mobileMode
+                              ? "bg-sky-500/20 text-sky-600 dark:text-sky-300"
+                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                          )}
+                        >
+                          {mobileMode ? "Bật" : "Tắt"}
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={toggleDarkMode}
@@ -419,12 +457,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
 
         {/* Main Content Container */}
-        <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-5 pb-24 lg:pb-10">
+        <main
+          className={cn(
+            "mx-auto w-full flex-1",
+            mobileMode
+              ? "max-w-[480px] px-3 py-3.5 pb-24"
+              : "max-w-[1160px] px-3 py-4 pb-24 sm:px-4 sm:py-5 lg:pb-10"
+          )}
+        >
           {children}
         </main>
 
         {/* Mobile Bottom Nav — 4 primary tabs */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95 lg:hidden">
+        <nav
+          className={cn(
+            "fixed inset-x-0 bottom-0 z-30 items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95",
+            mobileMode ? "flex" : "flex lg:hidden"
+          )}
+        >
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active = isNavActive(item.href, pathname);

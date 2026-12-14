@@ -106,6 +106,28 @@ const STORAGE_KEY = "nu-troi-store-v5";
 const LEGACY_STORAGE_KEY = "nu-troi-store-v4";
 const ACTIVE_MEMBER_KEY = "nu-troi-active-member";
 const THEME_KEY = "nu-troi-theme";
+const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
+
+const NEW_NGOAI_Y6_SECTION_IDS = new Set(["sec_n_ln_tg", "sec_n_dc"]);
+const NEW_NGOAI_Y6_TOPIC_IDS = new Set([
+  "top_ngoai_utgan",
+  "top_ngoai_vtuy",
+  "top_ngoai_uttuy",
+  "top_ngoai_thungddtt",
+  "top_ngoai_tacruot",
+  "top_ngoai_uttq",
+  "top_ngoai_utdd",
+  "top_ngoai_apxero",
+  "top_ngoai_tri",
+  "top_ngoai_tvbd",
+  "top_ngoai_vtmm",
+  "top_ngoai_socct",
+  "top_ngoai_buougiap",
+  "top_ngoai_uphoi",
+  "top_ngoai_ntnk",
+  "top_ngoai_lienwt",
+  "top_ngoai_chuanbimo",
+]);
 
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
@@ -168,6 +190,8 @@ export interface StoreContextValue {
   updateMemberSyncPrefs: (memberId: string, prefs: MemberSyncPrefs) => void;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  mobileMode: boolean;
+  toggleMobileMode: () => void;
   canUndo: boolean;
   canRedo: boolean;
   undoCount: number;
@@ -340,6 +364,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [activeMemberIdState, setActiveMemberIdState] = useState("m1");
   const [darkMode, setDarkMode] = useState(true);
+  const [mobileMode, setMobileMode] = useState(false);
+  const ngoaiY6SeedSyncedRef = useRef(false);
   const undoStackRef = useRef<AppState[]>([]);
   const redoStackRef = useRef<AppState[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -396,6 +422,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } else {
         setDarkMode(true);
         document.documentElement.classList.add("dark");
+      }
+
+      const savedMobileMode = localStorage.getItem(MOBILE_MODE_KEY);
+      if (savedMobileMode === "on") {
+        setMobileMode(true);
+        document.documentElement.classList.add("mobile-mode");
+      } else {
+        setMobileMode(false);
+        document.documentElement.classList.remove("mobile-mode");
       }
 
       if (!isSupabaseReady || localPreviewMode) {
@@ -553,11 +588,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             progress: cloud.progress,
           }));
         } else {
+          const seed = createSeedState();
+          const cloudSecIds = new Set(cloud.sections.map((s) => s.id));
+          const missingNgoaiSections = seed.sections.filter(
+            (s) => NEW_NGOAI_Y6_SECTION_IDS.has(s.id) && !cloudSecIds.has(s.id)
+          );
+          const mergedSections =
+            missingNgoaiSections.length > 0
+              ? [...cloud.sections, ...missingNgoaiSections]
+              : cloud.sections;
+
+          const cloudTopIds = new Set(cloud.topics.map((t) => t.id));
+          const missingNgoaiTopics = seed.topics.filter(
+            (t) => NEW_NGOAI_Y6_TOPIC_IDS.has(t.id) && !cloudTopIds.has(t.id)
+          );
+          const mergedTopics =
+            missingNgoaiTopics.length > 0
+              ? [...cloud.topics, ...missingNgoaiTopics]
+              : cloud.topics;
+
           setState((prev) => ({
             members: cloud.members,
             subjects: cloud.subjects,
-            sections: cloud.sections,
-            topics: cloud.topics,
+            sections: mergedSections,
+            topics: mergedTopics,
             progress: cloud.progress,
             resources: cloud.resources,
             topicResources: cloud.topicResources,
@@ -570,6 +624,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             studyNotes: cloud.studyNotes,
             settings: cloud.settings ?? prev.settings,
           }));
+
+          // Auto-sync missing Ngoại Y6 seed sections/topics to Supabase once per session
+          if (
+            !ngoaiY6SeedSyncedRef.current &&
+            (missingNgoaiSections.length > 0 || missingNgoaiTopics.length > 0)
+          ) {
+            ngoaiY6SeedSyncedRef.current = true;
+            void (async () => {
+              try {
+                for (const sec of missingNgoaiSections) {
+                  await insertSectionRow(client, sec);
+                }
+                if (missingNgoaiTopics.length > 0) {
+                  await insertTopicRows(client, missingNgoaiTopics);
+                }
+              } catch {
+                // Non-blocking: topics are already visible locally in state
+              }
+            })();
+          }
         }
       }
       setSyncStatus("synced");
@@ -645,6 +719,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleMobileMode = useCallback(() => {
+    setMobileMode((prev) => {
+      const next = !prev;
+      if (next) {
+        document.documentElement.classList.add("mobile-mode");
+      } else {
+        document.documentElement.classList.remove("mobile-mode");
+      }
+      try {
+        localStorage.setItem(MOBILE_MODE_KEY, next ? "on" : "off");
       } catch {
         // ignore
       }
@@ -772,20 +863,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.examPapers, activeTrack]
   );
 
-  const visibleTimelineEvents = useMemo(
-    () =>
-      state.timelineEvents.filter((ev) => {
-        if ((ev.track || "ngoai") !== activeTrack) return false;
-        if (isPersonalTimelineEvent(ev)) {
-          if (ev.createdBy) {
-            return ev.createdBy === activeMemberId;
+  const visibleTimelineEvents = useMemo(() => {
+    const noteAssigneeByTopic = new Map<string, string | null>();
+    for (const n of state.studyNotes) {
+      if (n.track === activeTrack) {
+        noteAssigneeByTopic.set(n.topicId, n.assigneeId || null);
+      }
+    }
+    return state.timelineEvents.filter((ev) => {
+      if ((ev.track || "ngoai") !== activeTrack) return false;
+      if (ev.category === "school") return false;
+      if (ev.id.startsWith("te_dl_note_")) {
+        const topicId = ev.note.startsWith("topic:")
+          ? ev.note.replace("topic:", "").trim()
+          : "";
+        if (topicId) {
+          const assigneeId = noteAssigneeByTopic.get(topicId);
+          if (assigneeId) {
+            return assigneeId === activeMemberId;
           }
-          return ev.id.endsWith(`_${activeMemberId}`);
         }
-        return true;
-      }),
-    [state.timelineEvents, activeTrack, activeMemberId]
-  );
+        if (ev.createdBy) return ev.createdBy === activeMemberId;
+        return ev.id.endsWith(`_${activeMemberId}`);
+      }
+      if (isPersonalTimelineEvent(ev)) {
+        if (ev.createdBy) {
+          return ev.createdBy === activeMemberId;
+        }
+        return ev.id.endsWith(`_${activeMemberId}`);
+      }
+      return true;
+    });
+  }, [state.timelineEvents, state.studyNotes, activeTrack, activeMemberId]);
 
   const visiblePhases = useMemo(
     () =>
@@ -2329,33 +2438,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const getStudyNoteDeadline = useCallback(
     (topicId: string): string | null => {
-      const personalId = `te_dl_note_${topicId}_${activeTrack}_${activeMemberId}`;
-      const legacyId = `te_dl_note_${topicId}_${activeTrack}`;
+      const sharedId = `te_dl_note_${topicId}_${activeTrack}`;
+      const prefix = `${sharedId}_`;
       const found =
-        visibleTimelineEvents.find((ev) => ev.id === personalId) ||
-        visibleTimelineEvents.find((ev) => ev.id === legacyId);
+        state.timelineEvents.find(
+          (ev) => (ev.track || "ngoai") === activeTrack && ev.id === sharedId
+        ) ||
+        state.timelineEvents.find(
+          (ev) =>
+            (ev.track || "ngoai") === activeTrack && ev.id.startsWith(prefix)
+        );
       return found?.startDate || null;
     },
-    [visibleTimelineEvents, activeTrack, activeMemberId]
+    [state.timelineEvents, activeTrack]
   );
 
   const setStudyNoteDeadline = useCallback(
     (topicId: string, deadlineISO: string | null) => {
       const cleanDate = deadlineISO?.trim() || null;
-      const evId = `te_dl_note_${topicId}_${activeTrack}_${activeMemberId}`;
-      const legacyId = `te_dl_note_${topicId}_${activeTrack}`;
-      const hasOwnedLegacy = stateRef.current.timelineEvents.some(
-        (ev) =>
-          ev.id === legacyId &&
-          (!ev.createdBy || ev.createdBy === activeMemberId)
-      );
+      const sharedId = `te_dl_note_${topicId}_${activeTrack}`;
+      const legacyPrefix = `${sharedId}_`;
+      const legacyEventIds = stateRef.current.timelineEvents
+        .filter(
+          (ev) =>
+            (ev.track || "ngoai") === activeTrack &&
+            ev.id.startsWith(legacyPrefix)
+        )
+        .map((ev) => ev.id);
       const topic = stateRef.current.topics.find((t) => t.id === topicId);
       const section = topic
         ? stateRef.current.sections.find((s) => s.id === topic.sectionId)
         : undefined;
       const linkedEvent: TimelineEvent | null = cleanDate
         ? {
-            id: evId,
+            id: sharedId,
             title: `Deadline bài soạn: ${topic?.title || topicId}`,
             category: "study",
             startDate: cleanDate,
@@ -2381,7 +2497,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       setUserState((prev) => {
         const filteredEvents = prev.timelineEvents.filter(
-          (ev) => ev.id !== evId && !(hasOwnedLegacy && ev.id === legacyId)
+          (ev) => ev.id !== sharedId && !legacyEventIds.includes(ev.id)
         );
         return {
           ...prev,
@@ -2396,13 +2512,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
 
       void persistToCloud(async (client, userId) => {
-        if (hasOwnedLegacy) {
-          await deleteTimelineEventRow(client, legacyId);
+        for (const oldId of legacyEventIds) {
+          await deleteTimelineEventRow(client, oldId);
         }
         if (linkedEvent) {
           await upsertTimelineEventRow(client, linkedEvent, userId);
         } else {
-          await deleteTimelineEventRow(client, evId);
+          await deleteTimelineEventRow(client, sharedId);
         }
         for (const paper of updatedPapers) {
           await upsertExamPaperRow(client, paper, userId);
@@ -2765,6 +2881,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateMemberSyncPrefs,
     darkMode,
     toggleDarkMode,
+    mobileMode,
+    toggleMobileMode,
     canUndo: undoDepth > 0,
     canRedo: redoDepth > 0,
     undoCount: undoDepth,

@@ -10,6 +10,7 @@ import {
   Lock,
   MessageCircleQuestion,
   Pencil,
+  Users,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -39,9 +40,16 @@ export default function DashboardPage() {
     state,
     activeMember,
     activeTrack,
+    myTopics,
     visibleTimelineEvents,
+    visibleExamPapers,
+    visibleSessions,
     visibleClinicQuestions,
     quizBank,
+    mobileMode,
+    getStudyNote,
+    getStudyNoteDeadline,
+    getExamDeadline,
     updateSettings,
   } = useStore();
 
@@ -55,58 +63,172 @@ export default function DashboardPage() {
   const [editingExamDate, setEditingExamDate] = useState(false);
   const [draftExamDate, setDraftExamDate] = useState(activeExamDate);
 
-  const upcomingDeadlines = useMemo<DeadlineItem[]>(() => {
-    const items: DeadlineItem[] = [];
+  const { personalDeadlines, groupMeetings } = useMemo(() => {
+    const personal: DeadlineItem[] = [];
+    const group: DeadlineItem[] = [];
+    const seenTopicIds = new Set<string>();
+    const seenExamIds = new Set<string>();
 
+    // 1. Personal study note deadlines (assigned to activeMember)
+    for (const t of myTopics) {
+      const note = getStudyNote(t.id, activeTrack);
+      if (note?.assigneeId !== activeMember.id) continue;
+      const dueDate = getStudyNoteDeadline(t.id);
+      if (!dueDate) continue;
+      const diff = daysBetween(today, dueDate);
+      if (diff < -7) continue;
+      seenTopicIds.add(t.id);
+      personal.push({
+        id: `personal_note_${t.id}`,
+        title: t.title,
+        dueDate,
+        daysRemaining: diff,
+        kind: "note",
+        badgeLabel: "Bài soạn",
+        isPersonal: true,
+        href: topicHref(t.id),
+      });
+    }
+
+    // 2. Personal exam deadlines (papers linked to activeMember's topics or personal exam deadlines)
+    for (const p of visibleExamPapers) {
+      let dueDate = getExamDeadline(p.id);
+      let belongsToMe = false;
+
+      if (p.topicId) {
+        const note = getStudyNote(p.topicId, activeTrack);
+        if (note?.assigneeId === activeMember.id) {
+          belongsToMe = true;
+          if (!dueDate) {
+            dueDate = getStudyNoteDeadline(p.topicId);
+          }
+        }
+      } else if (dueDate) {
+        belongsToMe = true;
+      }
+
+      if (!belongsToMe || !dueDate) continue;
+      const diff = daysBetween(today, dueDate);
+      if (diff < -7) continue;
+      seenExamIds.add(p.id);
+      personal.push({
+        id: `personal_exam_${p.id}`,
+        title: p.title,
+        dueDate,
+        daysRemaining: diff,
+        kind: "exam",
+        badgeLabel: "Đề thi soạn",
+        isPersonal: true,
+        href: quizBank[p.id] ? `/exams?open=${p.id}` : "/exams",
+      });
+    }
+
+    // 3. Timeline events: personal (study/exam) vs group (only meeting = Họp đánh đề)
     for (const ev of visibleTimelineEvents) {
       const targetDate = ev.endDate || ev.startDate;
       if (!targetDate) continue;
       const diff = daysBetween(today, targetDate);
-      // Show overdue up to 7 days ago and upcoming deadlines
       if (diff < -7) continue;
 
-      let kind: DeadlineItem["kind"] = "event";
-      let badgeLabel =
-        ev.category === "exam"
-          ? "Lịch thi"
-          : ev.category === "study"
-            ? "Bài soạn"
-            : ev.category === "meeting"
-              ? "Họp nhóm"
-              : ev.category === "school"
-                ? "Lịch trường"
-                : "Cột mốc";
-      let href = "/timeline";
+      if (ev.id.startsWith("te_dl_note_")) {
+        const topicId = ev.note.startsWith("topic:")
+          ? ev.note.replace("topic:", "").trim()
+          : "";
+        if (topicId && seenTopicIds.has(topicId)) continue;
+        personal.push({
+          id: ev.id,
+          title: ev.title,
+          dueDate: targetDate,
+          daysRemaining: diff,
+          kind: "note",
+          badgeLabel: "Bài soạn",
+          isPersonal: true,
+          href: topicId ? topicHref(topicId) : "/syllabus",
+        });
+        continue;
+      }
 
       if (ev.id.startsWith("te_dl_exam_")) {
         const paperId = ev.note.startsWith("exam:")
           ? ev.note.replace("exam:", "").trim()
-          : ev.id.replace("te_dl_exam_", "");
-        kind = "exam";
-        badgeLabel = "Đề thi";
-        href = quizBank[paperId] ? `/exams?open=${paperId}` : "/exams";
-      } else if (ev.id.startsWith("te_dl_note_") && ev.note.startsWith("topic:")) {
-        const topicId = ev.note.replace("topic:", "").trim();
-        kind = "note";
-        badgeLabel = "Bài soạn";
-        href = topicHref(topicId);
+          : "";
+        if (paperId && seenExamIds.has(paperId)) continue;
+        personal.push({
+          id: ev.id,
+          title: ev.title,
+          dueDate: targetDate,
+          daysRemaining: diff,
+          kind: "exam",
+          badgeLabel: "Đề thi soạn",
+          isPersonal: true,
+          href: paperId && quizBank[paperId] ? `/exams?open=${paperId}` : "/exams",
+        });
+        continue;
       }
 
-      items.push({
-        id: ev.id,
-        title: ev.title,
+      const isPersonal = isPersonalTimelineEvent(ev);
+      if (isPersonal && (ev.category === "study" || ev.category === "exam")) {
+        personal.push({
+          id: ev.id,
+          title: ev.title,
+          dueDate: targetDate,
+          daysRemaining: diff,
+          kind: ev.category === "exam" ? "exam" : "note",
+          badgeLabel: ev.category === "exam" ? "Đề thi soạn" : "Bài soạn",
+          isPersonal: true,
+          href: "/timeline",
+        });
+      } else if (!isPersonal && ev.category === "meeting") {
+        group.push({
+          id: ev.id,
+          title: ev.title,
+          dueDate: targetDate,
+          daysRemaining: diff,
+          kind: "event",
+          badgeLabel: "Họp đánh đề",
+          isPersonal: false,
+          href: "/timeline",
+        });
+      }
+    }
+
+    // 4. Group sessions -> Họp đánh đề
+    for (const ses of visibleSessions) {
+      const targetDate = ses.scheduledAt.slice(0, 10);
+      if (!targetDate) continue;
+      const diff = daysBetween(today, targetDate);
+      if (diff < -7) continue;
+      group.push({
+        id: `ses_${ses.id}`,
+        title: ses.title,
         dueDate: targetDate,
         daysRemaining: diff,
-        kind,
-        badgeLabel,
-        isPersonal: isPersonalTimelineEvent(ev),
-        href,
+        kind: "event",
+        badgeLabel: "Họp đánh đề",
+        isPersonal: false,
+        href: "/timeline",
       });
     }
 
-    items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    return items.slice(0, 12);
-  }, [visibleTimelineEvents, quizBank, today]);
+    personal.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    group.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    return {
+      personalDeadlines: personal.slice(0, 12),
+      groupMeetings: group.slice(0, 8),
+    };
+  }, [
+    myTopics,
+    activeTrack,
+    activeMember.id,
+    visibleExamPapers,
+    visibleTimelineEvents,
+    visibleSessions,
+    quizBank,
+    today,
+    getStudyNote,
+    getStudyNoteDeadline,
+    getExamDeadline,
+  ]);
 
   const pendingClinicCount = useMemo(
     () => visibleClinicQuestions.filter((q) => q.status === "pending").length,
@@ -182,32 +304,37 @@ export default function DashboardPage() {
         </span>
       </section>
 
-      {/* Block 1: Upcoming Deadlines */}
-      <section className="glass-card p-5 space-y-3">
+      {/* Block 1: Personal Deadlines (Bài soạn & Đề thi soạn của cá nhân) */}
+      <section className="glass-card p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white sm:text-base">
             <CalendarClock className="h-4 w-4 text-rose-500" />
-            Deadline sắp tới hạn
+            Deadline cá nhân ({activeMember.shortName})
             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {upcomingDeadlines.length}
+              {personalDeadlines.length}
             </span>
           </h2>
           <Link
-            href="/timeline"
+            href="/syllabus"
             className="inline-flex items-center gap-1 text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
           >
-            Xem Lộ trình
+            Tài liệu
             <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
 
-        {upcomingDeadlines.length === 0 ? (
+        {personalDeadlines.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400 dark:border-slate-800">
-            Chưa có deadline nào sắp tới. Bạn có thể đặt deadline trực tiếp ở mục Đề thi, Bài soạn hoặc Lộ trình.
+            Bạn chưa có deadline Bài soạn hay Đề thi soạn nào sắp tới.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {upcomingDeadlines.map((item) => {
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-2",
+              !mobileMode && "sm:grid-cols-2"
+            )}
+          >
+            {personalDeadlines.map((item) => {
               const isOverdue = item.daysRemaining < 0;
               const isToday = item.daysRemaining === 0;
               const isUrgent = item.daysRemaining > 0 && item.daysRemaining <= 3;
@@ -226,28 +353,24 @@ export default function DashboardPage() {
                   )}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={cn(
                           "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase",
                           item.kind === "exam"
                             ? "bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200"
-                            : item.kind === "note"
-                              ? "bg-teal-100 text-teal-700 dark:bg-teal-900/60 dark:text-teal-200"
-                              : "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
+                            : "bg-teal-100 text-teal-700 dark:bg-teal-900/60 dark:text-teal-200"
                         )}
                       >
                         {item.badgeLabel}
                       </span>
-                      {item.isPersonal && (
-                        <span
-                          className="inline-flex items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                          title="Deadline cá nhân — chỉ hiện trên tài khoản của bạn"
-                        >
-                          <Lock className="h-2.5 w-2.5" />
-                          Cá nhân
-                        </span>
-                      )}
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        title="Deadline cá nhân — chỉ hiện trên tài khoản của bạn"
+                      >
+                        <Lock className="h-2.5 w-2.5" />
+                        Cá nhân
+                      </span>
                       <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {formatDateVN(item.dueDate)}
                       </span>
@@ -266,6 +389,93 @@ export default function DashboardPage() {
                           ? "bg-amber-500 text-white"
                           : isUrgent
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
+                            : "bg-white text-slate-700 border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    )}
+                  >
+                    {isOverdue
+                      ? `Quá hạn ${Math.abs(item.daysRemaining)} ngày`
+                      : isToday
+                        ? "Hôm nay"
+                        : `Còn ${item.daysRemaining} ngày`}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Block 1B: Group Meetings (Chỉ gồm Họp đánh đề) */}
+      <section className="glass-card p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white sm:text-base">
+            <Users className="h-4 w-4 text-sky-500" />
+            Lịch họp nhóm · Họp đánh đề
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {groupMeetings.length}
+            </span>
+          </h2>
+          <Link
+            href="/timeline"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
+          >
+            Xem Lộ trình
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+
+        {groupMeetings.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-400 dark:border-slate-800">
+            Chưa có lịch Họp đánh đề nào của nhóm trong thời gian tới.
+          </p>
+        ) : (
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-2",
+              !mobileMode && "sm:grid-cols-2"
+            )}
+          >
+            {groupMeetings.map((item) => {
+              const isOverdue = item.daysRemaining < 0;
+              const isToday = item.daysRemaining === 0;
+              const isUrgent = item.daysRemaining > 0 && item.daysRemaining <= 3;
+
+              return (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition hover:shadow-xs",
+                    isOverdue
+                      ? "border-rose-200 bg-rose-50/60 hover:border-rose-300 dark:border-rose-900/60 dark:bg-rose-950/25"
+                      : isToday || isUrgent
+                        ? "border-sky-200 bg-sky-50/50 hover:border-sky-300 dark:border-sky-900/60 dark:bg-sky-950/25"
+                        : "border-slate-200/80 bg-slate-50/50 hover:border-surgical-300 dark:border-slate-800 dark:bg-slate-900/50"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:bg-sky-900/60 dark:text-sky-200">
+                        Họp đánh đề
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {formatDateVN(item.dueDate)}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {item.title}
+                    </p>
+                  </div>
+
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold",
+                      isOverdue
+                        ? "bg-rose-600 text-white"
+                        : isToday
+                          ? "bg-sky-600 text-white"
+                          : isUrgent
+                            ? "bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
                             : "bg-white text-slate-700 border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     )}
                   >

@@ -6,9 +6,12 @@ import {
   Download,
   KeyRound,
   Loader2,
+  Moon,
   RotateCcw,
   Settings as SettingsIcon,
   ShieldCheck,
+  Smartphone,
+  Sun,
   Trash2,
   Upload,
   UserPlus,
@@ -28,6 +31,10 @@ export default function SettingsPage() {
     trackMembers,
     isSupabaseReady,
     authUser,
+    darkMode,
+    toggleDarkMode,
+    mobileMode,
+    toggleMobileMode,
     updateSettings,
     updateMemberProfile,
     removeMember,
@@ -385,6 +392,87 @@ export default function SettingsPage() {
           <ShieldCheck className="h-3.5 w-3.5" />
           {myRoleBadge}
         </span>
+      </div>
+
+      {/* 0. Display & Mobile Mode Settings */}
+      <div className="glass-card space-y-3 p-5 text-xs">
+        <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+          <Smartphone className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
+          Giao diện &amp; Phiên bản điện thoại
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={toggleMobileMode}
+            className={cn(
+              "flex items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition",
+              mobileMode
+                ? "border-sky-400/60 bg-sky-50/70 dark:border-sky-400/50 dark:bg-sky-500/15"
+                : "border-slate-200 bg-slate-50/60 hover:bg-slate-100/80 dark:border-sky-300/20 dark:bg-[#101e34] dark:hover:bg-[#162846]"
+            )}
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                <Smartphone className="h-3.5 w-3.5 text-sky-500" />
+                Phiên bản dành cho điện thoại
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Thu gọn 1 cột, chữ rõ hơn, tối ưu nút bấm cảm ứng và thanh điều hướng dưới.
+              </p>
+            </div>
+            <span
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition",
+                mobileMode ? "bg-sky-500" : "bg-slate-300 dark:bg-slate-700"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-4 w-4 transform rounded-full bg-white shadow transition",
+                  mobileMode ? "translate-x-6" : "translate-x-1"
+                )}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            className={cn(
+              "flex items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition",
+              darkMode
+                ? "border-sky-400/60 bg-sky-50/70 dark:border-sky-400/50 dark:bg-sky-500/15"
+                : "border-slate-200 bg-slate-50/60 hover:bg-slate-100/80 dark:border-sky-300/20 dark:bg-[#101e34] dark:hover:bg-[#162846]"
+            )}
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                {darkMode ? (
+                  <Moon className="h-3.5 w-3.5 text-sky-400" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5 text-amber-500" />
+                )}
+                Chế độ nền tối (Dark Mode)
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Nền xanh tối dịu mắt khi học ban đêm, tự lưu trên thiết bị.
+              </p>
+            </div>
+            <span
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition",
+                darkMode ? "bg-sky-500" : "bg-slate-300 dark:bg-slate-700"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-4 w-4 transform rounded-full bg-white shadow transition",
+                  darkMode ? "translate-x-6" : "translate-x-1"
+                )}
+              />
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* 1. Study & Exam Settings */}

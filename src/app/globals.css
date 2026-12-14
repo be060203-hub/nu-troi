@@ -926,3 +926,25 @@
 .dark .notion-embed-url:hover {
   background-color: rgba(30, 41, 59, 0.5);
 }
+
+/* Mobile-first & Explicit Mobile Mode Safeguards */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.mobile-mode .glass-card {
+  border-radius: 14px;
+}
+
+.mobile-mode button,
+.mobile-mode select {
+  min-height: 28px;
+}
+
+@media (max-width: 640px) {
+  .glass-card {
+    border-radius: 14px;
+  }
+}

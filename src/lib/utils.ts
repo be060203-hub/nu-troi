@@ -40,6 +40,16 @@ export function formatDateVN(dateStr?: string | null): string {
   });
 }
 
+export function formatShortDateVN(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+}
+
 export function formatDateTimeVN(dateStr?: string | null): string {
   if (!dateStr) return "—";
   const d = new Date(dateStr);
@@ -485,31 +495,31 @@ export const TIMELINE_EVENT_META: Record<
   { label: string; badgeClass: string; barClass: string }
 > = {
   exam: {
-    label: "Kỳ thi / Đánh đề",
+    label: "Đề thi soạn",
     badgeClass:
       "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
     barClass: "bg-rose-500",
   },
   school: {
-    label: "Lịch Trường / Lâm sàng",
+    label: "Khác",
     badgeClass:
-      "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800",
-    barClass: "bg-indigo-500",
+      "bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900/50 dark:text-slate-300 dark:border-slate-700",
+    barClass: "bg-slate-500",
   },
   meeting: {
-    label: "Họp nhóm / Bình đề",
+    label: "Họp đánh đề",
     badgeClass:
       "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
     barClass: "bg-sky-500",
   },
   study: {
-    label: "Ôn tập trung",
+    label: "Bài soạn",
     badgeClass:
       "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800",
     barClass: "bg-teal-600",
   },
   milestone: {
-    label: "Cột mốc quan trọng",
+    label: "Cột mốc",
     badgeClass:
       "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
     barClass: "bg-amber-500",
