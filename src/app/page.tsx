@@ -24,6 +24,21 @@ import {
   topicHref,
 } from "@/lib/utils";
 import { ClinicQAPanel } from "@/components/ClinicQAPanel";
+import type { StudyNote } from "@/types";
+
+function hasStudyNoteContent(note?: StudyNote | null): boolean {
+  if (!note?.sections?.length) return false;
+  return note.sections.some((sec) => {
+    const html = (sec.contentHtml || "").trim();
+    if (!html) return false;
+    if (/<(img|table|svg|iframe|video|audio)\b/i.test(html)) return true;
+    const plain = html
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .trim();
+    return plain.length > 0;
+  });
+}
 
 type DeadlineItem = {
   id: string;
@@ -71,24 +86,33 @@ export default function DashboardPage() {
     const seenTopicExamIds = new Set<string>();
     const seenExamIds = new Set<string>();
 
-    // Map topicId -> first ready exam paper for direct deep-linking
+    // Map topicId -> first ready exam paper & track which topics already have uploaded exam questions
     const topicExamPaperMap = new Map<string, string>();
+    const topicsWithUploadedExam = new Set<string>();
     for (const p of visibleExamPapers) {
-      if (p.examScope === "topic" && p.topicId && !topicExamPaperMap.has(p.topicId)) {
-        topicExamPaperMap.set(p.topicId, p.id);
+      if (p.examScope === "topic" && p.topicId) {
+        if (!topicExamPaperMap.has(p.topicId)) {
+          topicExamPaperMap.set(p.topicId, p.id);
+        }
+        if ((quizBank[p.id]?.questions?.length || 0) > 0) {
+          topicsWithUploadedExam.add(p.topicId);
+        }
       }
     }
 
     // 1. Personal study note deadlines + auto-synced exam deadlines (-2 ngày)
+    // Khi đã up bài soạn hoặc đã nạp đề thi lên rồi thì tự động ẩn khỏi Tổng quan cá nhân
     for (const t of myTopics) {
       const note = getStudyNote(t.id, activeTrack);
       if (note?.assigneeId !== activeMember.id) continue;
       const noteDueDate = getStudyNoteDeadline(t.id);
       if (!noteDueDate) continue;
 
+      seenTopicNoteIds.add(t.id);
+      seenTopicExamIds.add(t.id);
+
       const noteDiff = daysBetween(today, noteDueDate);
-      if (noteDiff >= -7) {
-        seenTopicNoteIds.add(t.id);
+      if (noteDiff >= -7 && !hasStudyNoteContent(note)) {
         personal.push({
           id: `personal_note_${t.id}`,
           title: t.title,
@@ -103,8 +127,7 @@ export default function DashboardPage() {
 
       const examDueDate = addDaysISO(noteDueDate, -2);
       const examDiff = daysBetween(today, examDueDate);
-      if (examDiff >= -7) {
-        seenTopicExamIds.add(t.id);
+      if (examDiff >= -7 && !topicsWithUploadedExam.has(t.id)) {
         const linkedPaperId = topicExamPaperMap.get(t.id);
         personal.push({
           id: `personal_topic_exam_${t.id}`,
@@ -127,9 +150,10 @@ export default function DashboardPage() {
       if (p.topicId && seenTopicExamIds.has(p.topicId)) continue;
       const dueDate = getExamDeadline(p.id);
       if (!dueDate) continue;
+      seenExamIds.add(p.id);
+      if ((quizBank[p.id]?.questions?.length || 0) > 0) continue;
       const diff = daysBetween(today, dueDate);
       if (diff < -7) continue;
-      seenExamIds.add(p.id);
       personal.push({
         id: `personal_exam_${p.id}`,
         title: p.title,
@@ -138,7 +162,7 @@ export default function DashboardPage() {
         kind: "exam",
         badgeLabel: "Đề thi",
         isPersonal: true,
-        href: quizBank[p.id] ? `/exams?open=${p.id}` : "/exams",
+        href: "/exams",
       });
     }
 
@@ -153,7 +177,13 @@ export default function DashboardPage() {
         const topicId = ev.note.startsWith("topic:")
           ? ev.note.replace("topic:", "").trim()
           : "";
-        if (topicId && seenTopicNoteIds.has(topicId)) continue;
+        if (
+          topicId &&
+          (seenTopicNoteIds.has(topicId) ||
+            hasStudyNoteContent(getStudyNote(topicId, activeTrack)))
+        ) {
+          continue;
+        }
         personal.push({
           id: ev.id,
           title: ev.title,
@@ -171,7 +201,12 @@ export default function DashboardPage() {
         const topicId = ev.note.startsWith("topic:")
           ? ev.note.replace("topic:", "").trim()
           : "";
-        if (topicId && seenTopicExamIds.has(topicId)) continue;
+        if (
+          topicId &&
+          (seenTopicExamIds.has(topicId) || topicsWithUploadedExam.has(topicId))
+        ) {
+          continue;
+        }
         personal.push({
           id: ev.id,
           title: ev.title,
@@ -189,7 +224,13 @@ export default function DashboardPage() {
         const paperId = ev.note.startsWith("exam:")
           ? ev.note.replace("exam:", "").trim()
           : "";
-        if (paperId && seenExamIds.has(paperId)) continue;
+        if (
+          paperId &&
+          (seenExamIds.has(paperId) ||
+            (quizBank[paperId]?.questions?.length || 0) > 0)
+        ) {
+          continue;
+        }
         personal.push({
           id: ev.id,
           title: ev.title,
