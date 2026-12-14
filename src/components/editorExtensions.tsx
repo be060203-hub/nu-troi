@@ -356,6 +356,69 @@ export const CalloutExtension = Node.create({
   addNodeView() {
     return ReactNodeViewRenderer(CalloutNodeView);
   },
+
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { state } = editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parent.type.name !== "paragraph" || $from.parent.content.size > 0) {
+          return false;
+        }
+        // Find enclosing callout
+        for (let d = $from.depth - 1; d >= 1; d--) {
+          const ancestor = $from.node(d);
+          if (ancestor.type.name === "callout") {
+            const isDirectChild = d === $from.depth - 1;
+            if (!isDirectChild) return false;
+            const childIndex = $from.index(d);
+            if (childIndex === ancestor.childCount - 1 && ancestor.childCount > 1) {
+              const emptyParaFrom = $from.before($from.depth);
+              const emptyParaTo = $from.after($from.depth);
+              const afterCallout = $from.after(d);
+              const tr = state.tr.delete(emptyParaFrom, emptyParaTo);
+              const mappedAfter = tr.mapping.map(afterCallout);
+              const pNode = state.schema.nodes.paragraph.create();
+              tr.insert(mappedAfter, pNode);
+              const nextSelPos = Math.min(mappedAfter + 1, tr.doc.content.size);
+              const TextSel = selection.constructor as unknown as {
+                near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+              };
+              tr.setSelection(TextSel.near(tr.doc.resolve(nextSelPos)));
+              editor.view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+            return false;
+          }
+        }
+        return false;
+      },
+      Backspace: ({ editor }) => {
+        const { state } = editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0) return false;
+        const calloutDepth = $from.depth - 1;
+        if (calloutDepth < 1) return false;
+        const ancestor = $from.node(calloutDepth);
+        if (ancestor.type.name !== "callout") return false;
+        if ($from.index(calloutDepth) !== 0) return false;
+        // Unwrap callout when pressing Backspace at the very start of its first block
+        const calloutPos = $from.before(calloutDepth);
+        const calloutEnd = $from.after(calloutDepth);
+        const tr = state.tr.replaceWith(calloutPos, calloutEnd, ancestor.content);
+        const TextSel = selection.constructor as unknown as {
+          near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+        };
+        tr.setSelection(TextSel.near(tr.doc.resolve(Math.min(calloutPos + 1, tr.doc.content.size))));
+        editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+    };
+  },
 });
 
 export const ColumnItemExtension = Node.create({
@@ -464,6 +527,47 @@ export const ToggleContentExtension = Node.create({
 
   renderHTML() {
     return ["div", { "data-toggle-content": "true" }, 0];
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { state } = editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parent.type.name !== "paragraph" || $from.parent.content.size > 0) {
+          return false;
+        }
+        const contentDepth = $from.depth - 1;
+        if (contentDepth < 2) return false;
+        const toggleContent = $from.node(contentDepth);
+        const toggleBlock = $from.node(contentDepth - 1);
+        if (
+          toggleContent.type.name !== "toggleContent" ||
+          toggleBlock.type.name !== "toggleBlock"
+        ) {
+          return false;
+        }
+        const childIndex = $from.index(contentDepth);
+        if (childIndex === toggleContent.childCount - 1 && toggleContent.childCount > 1) {
+          const emptyParaFrom = $from.before($from.depth);
+          const emptyParaTo = $from.after($from.depth);
+          const afterToggle = $from.after(contentDepth - 1);
+          const tr = state.tr.delete(emptyParaFrom, emptyParaTo);
+          const mappedAfter = tr.mapping.map(afterToggle);
+          const pNode = state.schema.nodes.paragraph.create();
+          tr.insert(mappedAfter, pNode);
+          const TextSel = selection.constructor as unknown as {
+            near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+          };
+          tr.setSelection(TextSel.near(tr.doc.resolve(Math.min(mappedAfter + 1, tr.doc.content.size))));
+          editor.view.dispatch(tr.scrollIntoView());
+          return true;
+        }
+        return false;
+      },
+    };
   },
 });
 
