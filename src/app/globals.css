@@ -744,6 +744,18 @@
   color: #fef08a;
 }
 
+.notion-note-prose mark.search-hit-mark.search-hit-mark-active {
+  background-color: #f97316;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.55);
+}
+
+.dark .notion-note-prose mark.search-hit-mark.search-hit-mark-active {
+  background-color: #ea580c;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.7);
+}
+
 /* Resizable Table Handles & Cell Selection (ProseMirror / Tiptap) */
 .ProseMirror .tableWrapper {
   overflow-x: auto;

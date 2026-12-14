@@ -206,6 +206,32 @@ function ExamsPageContent() {
 
   // --- Section 1 (Đề thi theo môn) state ---
   const [search, setSearch] = useState("");
+  const subjectSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const topicSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "f") return;
+      if (document.querySelector('[data-quiz-runner-open="true"]')) return;
+
+      const activeInput =
+        topicSearchInputRef.current || subjectSearchInputRef.current;
+      if (!activeInput) return;
+
+      e.preventDefault();
+      const sel = window.getSelection()?.toString().trim() || "";
+      if (sel && sel.length <= 80 && !sel.includes("\n")) {
+        if (topicSearchInputRef.current) setTopicSearch(sel);
+        else setSearch(sel);
+      }
+      activeInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      activeInput.focus();
+      activeInput.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "in_progress" | "empty">("all");
   const [subjectSortMode, setSubjectSortMode] = useState<ListSortMode>("deadline");
@@ -1715,9 +1741,16 @@ function ExamsPageContent() {
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
+                  ref={subjectSearchInputRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm tên đề thi, tên bài học hoặc năm..."
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      if (search) setSearch("");
+                      else e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Tìm tên đề thi, tên bài học hoặc năm (Ctrl+F)..."
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
@@ -1995,9 +2028,16 @@ function ExamsPageContent() {
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
+                  ref={topicSearchInputRef}
                   value={topicSearch}
                   onChange={(e) => setTopicSearch(e.target.value)}
-                  placeholder={`Tìm bài học trong môn ${activeTopicSubject?.name || ""}...`}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      if (topicSearch) setTopicSearch("");
+                      else e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder={`Tìm bài học trong môn ${activeTopicSubject?.name || ""} (Ctrl+F)...`}
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>

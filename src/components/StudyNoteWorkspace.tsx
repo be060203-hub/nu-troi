@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import {
@@ -201,6 +201,12 @@ export function StudyNoteWorkspace({
   const noteHydratedKeyRef = useRef<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [findBarOpen, setFindBarOpen] = useState(false);
+  const [hitCount, setHitCount] = useState(0);
+  const [hitIndex, setHitIndex] = useState(0);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const toolbarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
     const saved = loadViewState<StudyNoteViewState>(noteStateKey);
     if (saved?.expandedIds) return saved.expandedIds;
@@ -284,6 +290,74 @@ export function StudyNoteWorkspace({
   const [copiedSkill, setCopiedSkill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const templateMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const activateHitMark = useCallback((idx: number, shouldScroll = true) => {
+    const root = workspaceRef.current;
+    if (!root) return;
+    const marks = Array.from(
+      root.querySelectorAll<HTMLElement>("mark.search-hit-mark")
+    );
+    marks.forEach((m) => m.classList.remove("search-hit-mark-active"));
+    setHitCount(marks.length);
+    if (marks.length === 0) {
+      setHitIndex(0);
+      return;
+    }
+    const safeIdx = ((idx % marks.length) + marks.length) % marks.length;
+    setHitIndex(safeIdx);
+    const activeEl = marks[safeIdx];
+    activeEl.classList.add("search-hit-mark-active");
+    if (shouldScroll) {
+      activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, []);
+
+  // Re-count & highlight active search hit whenever query / expanded sections change
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      const root = workspaceRef.current;
+      if (root) {
+        root
+          .querySelectorAll("mark.search-hit-mark-active")
+          .forEach((m) => m.classList.remove("search-hit-mark-active"));
+      }
+      setHitCount(0);
+      setHitIndex(0);
+      return;
+    }
+    const timer = setTimeout(() => {
+      activateHitMark(0, false);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [searchQuery, sections, expandedIds, activateHitMark]);
+
+  // Global Ctrl+F inside StudyNoteWorkspace (when not editing inside ProseMirror)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "f") return;
+
+      const target = e.target as HTMLElement | null;
+      // Let NotionSectionEditor handle its own Ctrl+F/Ctrl+H when editing inside ProseMirror
+      if (target && target.closest(".ProseMirror")) return;
+      // Let ExamQuizRunner handle Ctrl+F if open
+      if (document.querySelector('[data-quiz-runner-open="true"]')) return;
+
+      e.preventDefault();
+      const sel = window.getSelection()?.toString().trim() || "";
+      if (sel && sel.length <= 80 && !sel.includes("\n")) {
+        setSearchQuery(sel);
+      }
+      setFindBarOpen(true);
+      requestAnimationFrame(() => {
+        findInputRef.current?.focus();
+        findInputRef.current?.select();
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!templateMenuOpen) return;
@@ -639,7 +713,7 @@ export function StudyNoteWorkspace({
     : undefined;
 
   return (
-    <div className="space-y-4">
+    <div ref={workspaceRef} className="space-y-4">
       {/* Top Toolbar */}
       <div
         className={cn(
@@ -723,15 +797,35 @@ export function StudyNoteWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {sections.length > 0 && (
               <>
-                <div className="relative">
+                <div className="relative flex items-center">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
+                    ref={toolbarSearchInputRef}
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm trong bài soạn..."
-                    className="w-44 rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950 sm:w-52"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && hitCount > 0) {
+                        e.preventDefault();
+                        activateHitMark(e.shiftKey ? hitIndex - 1 : hitIndex + 1, true);
+                      } else if (e.key === "Escape") {
+                        setSearchQuery("");
+                        toolbarSearchInputRef.current?.blur();
+                      }
+                    }}
+                    placeholder="Tìm trong bài (Ctrl+F)..."
+                    className="w-44 rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-950 sm:w-52"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      title="Xóa từ khóa"
+                      className="absolute right-2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1419,6 +1513,81 @@ export function StudyNoteWorkspace({
           </div>
         </div>
       )}
+
+      {/* Floating Ctrl+F Search Bar for Study Note (Portaled to body) */}
+      {findBarOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed right-3 top-14 z-[60] flex w-[min(360px,calc(100vw-24px))] items-center gap-1 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-md dark:border-sky-300/25 dark:bg-[#13233d]/95">
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (hitCount > 0) {
+                    activateHitMark(e.shiftKey ? hitIndex - 1 : hitIndex + 1, true);
+                  }
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setFindBarOpen(false);
+                }
+              }}
+              placeholder="Tìm trong bài soạn..."
+              className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100"
+            />
+            <span className="shrink-0 font-mono text-[10px] text-slate-400">
+              {searchQuery.trim().length >= 2
+                ? hitCount > 0
+                  ? `${hitIndex + 1}/${hitCount}`
+                  : "0/0"
+                : ""}
+            </span>
+            <button
+              type="button"
+              disabled={hitCount === 0}
+              onClick={() => activateHitMark(hitIndex - 1, true)}
+              title="Kết quả trước (Shift+Enter)"
+              className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={hitCount === 0}
+              onClick={() => activateHitMark(hitIndex + 1, true)}
+              title="Kết quả tiếp theo (Enter)"
+              className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+            </button>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  findInputRef.current?.focus();
+                }}
+                title="Xóa từ khóa"
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFindBarOpen(false)}
+              title="Đóng (Esc)"
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>,
+          document.body
+        )}
 
       {/* Import .md Modal (Portaled to body) */}
       {importOpen &&

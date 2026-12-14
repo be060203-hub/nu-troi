@@ -29,6 +29,7 @@ import {
   exportQuizToGoogleDoc,
 } from "@/lib/examQuizExporter";
 import { useStore } from "@/context/StoreContext";
+import { normalizeVN } from "@/lib/utils";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
@@ -311,6 +312,8 @@ export function ExamQuizRunner({
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Open note editors
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
@@ -389,9 +392,24 @@ export function ExamQuizRunner({
     });
   }, [quiz, attempt, onUpdateQuiz, showToast]);
 
-  // Global Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z shortcut
+  // Global Ctrl+F / Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "f" && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        const sel = window.getSelection()?.toString().trim() || "";
+        if (sel && sel.length <= 80 && !sel.includes("\n")) {
+          setSearchQuery(sel);
+        }
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTextInput =
         target &&
@@ -402,10 +420,6 @@ export function ExamQuizRunner({
       // Let native text undo work while actively typing inside an input/textarea
       if (isTextInput) return;
 
-      const isMod = e.ctrlKey || e.metaKey;
-      if (!isMod) return;
-
-      const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
         if (undoStack.length > 0) {
           e.preventDefault();
@@ -448,6 +462,7 @@ export function ExamQuizRunner({
 
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
+    const qNorm = normalizeVN(qLower);
     return quiz.questions.filter((q) => {
       if (filterMode === "noted" && !(attempt.notes?.[q.id] || "").trim()) {
         return false;
@@ -465,20 +480,42 @@ export function ExamQuizRunner({
         return false;
       }
       if (!qLower) return true;
-      const noteText = (attempt.notes?.[q.id] || "").toLowerCase();
-      return (
-        String(q.number).includes(qLower) ||
-        q.stem.toLowerCase().includes(qLower) ||
-        q.options.A.toLowerCase().includes(qLower) ||
-        q.options.B.toLowerCase().includes(qLower) ||
-        q.options.C.toLowerCase().includes(qLower) ||
-        q.options.D.toLowerCase().includes(qLower) ||
-        q.explanation.toLowerCase().includes(qLower) ||
-        q.referenceSource.toLowerCase().includes(qLower) ||
-        noteText.includes(qLower)
-      );
+      const noteText = attempt.notes?.[q.id] || "";
+      const haystack = [
+        String(q.number),
+        q.stem,
+        q.options.A,
+        q.options.B,
+        q.options.C,
+        q.options.D,
+        q.explanation,
+        q.referenceSource,
+        q.questionSource || "",
+        noteText,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(qLower) || (qNorm.length > 0 && normalizeVN(haystack).includes(qNorm));
     });
   }, [quiz.questions, searchQuery, filterMode, attempt]);
+
+  useEffect(() => {
+    setActiveMatchIdx(0);
+  }, [searchQuery, filterMode]);
+
+  const jumpToFilteredMatch = (nextIdx: number) => {
+    if (filteredQuestions.length === 0) return;
+    const safeIdx =
+      ((nextIdx % filteredQuestions.length) + filteredQuestions.length) %
+      filteredQuestions.length;
+    setActiveMatchIdx(safeIdx);
+    const target = filteredQuestions[safeIdx];
+    if (target) {
+      document
+        .getElementById(`mcq-card-${target.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
   // Explicit "Lưu đề đã làm" button
   const handleManualSave = () => {
@@ -1009,15 +1046,68 @@ export function ExamQuizRunner({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative flex items-center rounded-lg border border-slate-200 bg-slate-50 focus-within:border-blue-400 focus-within:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+              <Search className="pointer-events-none ml-2.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm câu hỏi, từ khóa..."
-                className="w-44 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 py-1 pl-8 pr-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none sm:w-52"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && filteredQuestions.length > 0) {
+                    e.preventDefault();
+                    jumpToFilteredMatch(
+                      e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1
+                    );
+                  } else if (e.key === "Escape") {
+                    if (searchQuery) {
+                      setSearchQuery("");
+                    } else {
+                      searchInputRef.current?.blur();
+                    }
+                  }
+                }}
+                placeholder="Tìm câu hỏi (Ctrl+F)..."
+                className="w-40 bg-transparent py-1 pl-1.5 pr-1 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 sm:w-48"
               />
+              {searchQuery.trim() && (
+                <div className="flex items-center gap-0.5 pr-1">
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {filteredQuestions.length > 0
+                      ? `${activeMatchIdx + 1}/${filteredQuestions.length}`
+                      : "0/0"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={filteredQuestions.length === 0}
+                    onClick={() => jumpToFilteredMatch(activeMatchIdx - 1)}
+                    title="Câu trước (Shift+Enter)"
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-35 dark:hover:bg-slate-700"
+                  >
+                    <ChevronUp className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={filteredQuestions.length === 0}
+                    onClick={() => jumpToFilteredMatch(activeMatchIdx + 1)}
+                    title="Câu tiếp theo (Enter)"
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-35 dark:hover:bg-slate-700"
+                  >
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                    title="Xóa tìm kiếm"
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">

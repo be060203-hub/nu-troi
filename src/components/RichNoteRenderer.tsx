@@ -311,6 +311,13 @@ function RichNoteRendererInner({
         }
         textNode.replaceWith(frag);
       }
+
+      // Auto-open any nested <details> toggle containing a search hit
+      doc.querySelectorAll("details").forEach((detailsEl) => {
+        if (detailsEl.querySelector("mark.search-hit-mark")) {
+          detailsEl.setAttribute("open", "true");
+        }
+      });
     }
 
     return doc.body.innerHTML;
