@@ -122,6 +122,36 @@ export const BlockEnterBehaviorExtension = Extension.create({
         if (editor.isActive("codeBlock")) return false;
         return editor.commands.setHardBreak();
       },
+      Backspace: ({ editor }) => {
+        const { state } = editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0) return false;
+
+        // At the start of a list item / sub-item: outdent step-by-step to the left
+        // until it becomes a normal paragraph block, and only then merge upward.
+        for (let d = $from.depth - 1; d >= 1; d--) {
+          const node = $from.node(d);
+          const name = node.type.name;
+          if (name === "listItem" || name === "taskItem") {
+            if (d === $from.depth - 1 && $from.index(d) === 0) {
+              return editor.commands.liftListItem(name);
+            }
+            return false;
+          }
+          if (
+            name === "tableCell" ||
+            name === "tableHeader" ||
+            name === "callout" ||
+            name === "toggleContent" ||
+            name === "blockquote"
+          ) {
+            break;
+          }
+        }
+        return false;
+      },
       Enter: ({ editor }) => {
         const { state } = editor;
         const { selection } = state;
