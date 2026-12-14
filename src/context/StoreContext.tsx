@@ -109,8 +109,8 @@ const ACTIVE_MEMBER_KEY = "nu-troi-active-member";
 const THEME_KEY = "nu-troi-theme";
 const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
 
-const NEW_NGOAI_Y6_SECTION_IDS = new Set(["sec_n_ln_tg", "sec_n_dc"]);
-const NEW_NGOAI_Y6_TOPIC_IDS = new Set([
+const REMOVED_NGOAI_Y6_SECTION_IDS = new Set(["sec_n_ln_tg", "sec_n_dc"]);
+const REMOVED_NGOAI_Y6_TOPIC_IDS = new Set([
   "top_ngoai_utgan",
   "top_ngoai_vtuy",
   "top_ngoai_uttuy",
@@ -378,7 +378,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [activeMemberIdState, setActiveMemberIdState] = useState("m1");
   const [darkMode, setDarkMode] = useState(true);
   const [mobileMode, setMobileMode] = useState(false);
-  const ngoaiY6SeedSyncedRef = useRef(false);
+  const ngoaiY6SeedCleanedRef = useRef(false);
   const legacySeedSessionsCleanedRef = useRef(false);
   const undoStackRef = useRef<AppState[]>([]);
   const redoStackRef = useRef<AppState[]>([]);
@@ -464,12 +464,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             const mergedSections = [
               ...parsed.sections,
               ...seed.sections.filter((s) => !existingSecIds.has(s.id)),
-            ];
+            ].filter((s) => !REMOVED_NGOAI_Y6_SECTION_IDS.has(s.id));
             const existingTopIds = new Set(parsed.topics.map((t) => t.id));
             const mergedTopics = [
               ...parsed.topics,
               ...seed.topics.filter((t) => !existingTopIds.has(t.id)),
-            ];
+            ].filter((t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id));
             setState({
               ...seed,
               ...parsed,
@@ -605,23 +605,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             progress: cloud.progress,
           }));
         } else {
-          const seed = createSeedState();
-          const cloudSecIds = new Set(cloud.sections.map((s) => s.id));
-          const missingNgoaiSections = seed.sections.filter(
-            (s) => NEW_NGOAI_Y6_SECTION_IDS.has(s.id) && !cloudSecIds.has(s.id)
+          const ngoaiSectionsToDelete = cloud.sections.filter((s) =>
+            REMOVED_NGOAI_Y6_SECTION_IDS.has(s.id)
           );
-          const mergedSections =
-            missingNgoaiSections.length > 0
-              ? [...cloud.sections, ...missingNgoaiSections]
+          const cleanedCloudSections =
+            ngoaiSectionsToDelete.length > 0
+              ? cloud.sections.filter(
+                  (s) => !REMOVED_NGOAI_Y6_SECTION_IDS.has(s.id)
+                )
               : cloud.sections;
 
-          const cloudTopIds = new Set(cloud.topics.map((t) => t.id));
-          const missingNgoaiTopics = seed.topics.filter(
-            (t) => NEW_NGOAI_Y6_TOPIC_IDS.has(t.id) && !cloudTopIds.has(t.id)
+          const ngoaiTopicsToDelete = cloud.topics.filter((t) =>
+            REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id)
           );
-          const mergedTopics =
-            missingNgoaiTopics.length > 0
-              ? [...cloud.topics, ...missingNgoaiTopics]
+          const cleanedCloudTopics =
+            ngoaiTopicsToDelete.length > 0
+              ? cloud.topics.filter(
+                  (t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id)
+                )
               : cloud.topics;
 
           const legacySeedSessionsToDelete = cloud.sessions.filter((s) =>
@@ -635,8 +636,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setState((prev) => ({
             members: cloud.members,
             subjects: cloud.subjects,
-            sections: mergedSections,
-            topics: mergedTopics,
+            sections: cleanedCloudSections,
+            topics: cleanedCloudTopics,
             progress: cloud.progress,
             resources: cloud.resources,
             topicResources: cloud.topicResources,
@@ -667,22 +668,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             })();
           }
 
-          // Auto-sync missing Ngoại Y6 seed sections/topics to Supabase once per session
+          // Auto-clean removed Ngoại Y6 extra topics/sections from Supabase once per session
           if (
-            !ngoaiY6SeedSyncedRef.current &&
-            (missingNgoaiSections.length > 0 || missingNgoaiTopics.length > 0)
+            !ngoaiY6SeedCleanedRef.current &&
+            (ngoaiTopicsToDelete.length > 0 || ngoaiSectionsToDelete.length > 0)
           ) {
-            ngoaiY6SeedSyncedRef.current = true;
+            ngoaiY6SeedCleanedRef.current = true;
             void (async () => {
               try {
-                for (const sec of missingNgoaiSections) {
-                  await insertSectionRow(client, sec);
+                for (const t of ngoaiTopicsToDelete) {
+                  await deleteTopicRow(client, t.id);
                 }
-                if (missingNgoaiTopics.length > 0) {
-                  await insertTopicRows(client, missingNgoaiTopics);
+                for (const sec of ngoaiSectionsToDelete) {
+                  await deleteSectionRow(client, sec.id);
                 }
               } catch {
-                // Non-blocking: topics are already visible locally in state
+                // Non-blocking: topics & sections are already filtered locally
               }
             })();
           }
