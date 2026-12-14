@@ -140,8 +140,8 @@ export const SYLLABUS_TOPICS_MD_TEMPLATE = `1. Áp xe gan | high | BV Bình Dân
 
 export const SYLLABUS_TOPICS_TXT_TEMPLATE = SYLLABUS_TOPICS_MD_TEMPLATE;
 
-export const AI_SKILL_SOAN_BAI_FILENAME = "skill-soan-bai-nu-troi.md";
-export const AI_SKILL_DE_THI_FILENAME = "skill-soan-de-thi-nu-troi.md";
+export const AI_SKILL_SOAN_BAI_FILENAME = "SKILL.md";
+export const AI_SKILL_DE_THI_FILENAME = "SKILL.md";
 
 export const AI_SKILL_SOAN_BAI_MD = `---
 name: soan-bai-nu-troi

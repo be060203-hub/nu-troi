@@ -173,7 +173,7 @@ export default function GuidePage() {
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
                 <p className="font-bold text-slate-900 dark:text-white">Bước 1: Nạp Skill vào AI</p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Tải file Skill <code>.md</code> (hoặc bấm Copy Skill) rồi đính kèm / dán vào đầu cuộc trò chuyện với AI cùng tài liệu nguồn.
+                  Tải file <code>SKILL.md</code> (up thẳng lên Gemini Skills hoặc đính kèm vào cuộc trò chuyện) cùng tài liệu nguồn.
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
@@ -224,7 +224,7 @@ export default function GuidePage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-purple-700"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải Skill Soạn Bài (.md)
+                  Tải SKILL.md (Soạn bài)
                 </button>
                 <button
                   type="button"
@@ -289,7 +289,7 @@ export default function GuidePage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải Skill Đề Thi (.md)
+                  Tải SKILL.md (Đề thi)
                 </button>
                 <button
                   type="button"
