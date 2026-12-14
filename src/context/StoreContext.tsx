@@ -330,7 +330,12 @@ export interface StoreContextValue {
     contentHtml: string,
     summary?: string,
     title?: string,
-    options?: { skipRevision?: boolean; previousHtmlOverride?: string }
+    options?: {
+      skipRevision?: boolean;
+      previousHtmlOverride?: string;
+      revisionId?: string;
+      removeRevisionId?: string;
+    }
   ) => void;
   addStudyNoteSection: (topicId: string, title: string) => void;
   deleteStudyNoteSection: (topicId: string, sectionId: string) => void;
@@ -2417,7 +2422,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       contentHtml: string,
       summary?: string,
       title?: string,
-      options?: { skipRevision?: boolean; previousHtmlOverride?: string }
+      options?: {
+        skipRevision?: boolean;
+        previousHtmlOverride?: string;
+        revisionId?: string;
+        removeRevisionId?: string;
+      }
     ) => {
       const base =
         stateRef.current.studyNotes.find(
@@ -2429,24 +2439,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (sec.id !== sectionId) return sec;
         const prevHtml = options?.previousHtmlOverride ?? sec.contentHtml;
         const contentChanged = prevHtml !== contentHtml;
-        const nextRevisions: NoteSectionRevision[] =
-          contentChanged && !options?.skipRevision
-            ? [
-                {
-                  id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  memberId: activeMemberId,
-                  memberName:
-                    activeMember?.shortName ||
-                    activeMember?.fullName ||
-                    "Thành viên",
-                  memberColor: activeMember?.avatarColor || "#0f766e",
-                  editedAt: now,
-                  summary: summary?.trim() || "Cập nhật nội dung",
-                  previousHtml: prevHtml,
-                },
-                ...(sec.revisions || []),
-              ].slice(0, 25)
-            : sec.revisions || [];
+        const titleChanged = title !== undefined && title !== sec.title;
+        const existingRevs = sec.revisions || [];
+        let nextRevisions: NoteSectionRevision[] = existingRevs;
+
+        if (options?.removeRevisionId) {
+          nextRevisions = existingRevs.filter(
+            (r) => r.id !== options.removeRevisionId
+          );
+        } else if ((contentChanged || titleChanged) && !options?.skipRevision) {
+          const revSummary = summary?.trim() || "Cập nhật nội dung";
+          const revId =
+            options?.revisionId ||
+            `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const revMemberName =
+            activeMember?.shortName || activeMember?.fullName || "Thành viên";
+          const revMemberColor = activeMember?.avatarColor || "#0f766e";
+
+          if (
+            options?.revisionId &&
+            existingRevs.some((r) => r.id === options.revisionId)
+          ) {
+            nextRevisions = existingRevs.map((r) =>
+              r.id === options.revisionId
+                ? {
+                    ...r,
+                    memberId: activeMemberId,
+                    memberName: revMemberName,
+                    memberColor: revMemberColor,
+                    editedAt: now,
+                    summary: revSummary,
+                    previousHtml: prevHtml,
+                  }
+                : r
+            );
+          } else {
+            nextRevisions = [
+              {
+                id: revId,
+                memberId: activeMemberId,
+                memberName: revMemberName,
+                memberColor: revMemberColor,
+                editedAt: now,
+                summary: revSummary,
+                previousHtml: prevHtml,
+              },
+              ...existingRevs,
+            ].slice(0, 25);
+          }
+        }
 
         return {
           ...sec,

@@ -13,6 +13,7 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  Eye,
   FileText,
   FileUp,
   History,
@@ -215,6 +216,7 @@ export function StudyNoteWorkspace({
   const [initialDraftHtml, setInitialDraftHtml] = useState("");
   const draftHtmlRef = useRef("");
   const editStartHtmlRef = useRef("");
+  const sessionRevisionIdRef = useRef<string | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saveBadge, setSaveBadge] = useState<
     "idle" | "saving" | "autosaved" | "saved"
@@ -225,6 +227,7 @@ export function StudyNoteWorkspace({
 
   // Revision history open state
   const [historyOpenIds, setHistoryOpenIds] = useState<Record<string, boolean>>({});
+  const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
 
   // Add new section inline
   const [addingSection, setAddingSection] = useState(false);
@@ -413,6 +416,7 @@ export function StudyNoteWorkspace({
     const html = sec.contentHtml || "";
     editStartHtmlRef.current = html;
     draftHtmlRef.current = html;
+    sessionRevisionIdRef.current = null;
     setInitialDraftHtml(html);
     setSaveBadge("idle");
     setSaveBadgeTime(null);
@@ -427,9 +431,25 @@ export function StudyNoteWorkspace({
       clearTimeout(autoSaveTimerRef.current);
     }
     autoSaveTimerRef.current = setTimeout(() => {
-      updateStudyNoteSection(topicId, sec.id, html, "Tự động lưu nháp", undefined, {
-        skipRevision: true,
-      });
+      const originalHtml = editStartHtmlRef.current;
+      if (html !== originalHtml) {
+        if (!sessionRevisionIdRef.current) {
+          sessionRevisionIdRef.current = `rev_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+        }
+        const summary = summarizeHtmlDiff(originalHtml, html);
+        updateStudyNoteSection(topicId, sec.id, html, summary, undefined, {
+          previousHtmlOverride: originalHtml,
+          revisionId: sessionRevisionIdRef.current,
+        });
+      } else if (sessionRevisionIdRef.current) {
+        updateStudyNoteSection(topicId, sec.id, html, undefined, undefined, {
+          skipRevision: true,
+          removeRevisionId: sessionRevisionIdRef.current,
+        });
+        sessionRevisionIdRef.current = null;
+      }
       setSaveBadge("autosaved");
       setSaveBadgeTime(formatTimeHMS());
     }, 2200);
@@ -442,11 +462,20 @@ export function StudyNoteWorkspace({
     }
     const latestHtml = draftHtmlRef.current;
     const originalHtml = editStartHtmlRef.current;
-    const summary = summarizeHtmlDiff(originalHtml, latestHtml);
-    updateStudyNoteSection(topicId, sec.id, latestHtml, summary, undefined, {
-      previousHtmlOverride: originalHtml,
-    });
+    if (latestHtml !== originalHtml) {
+      const summary = summarizeHtmlDiff(originalHtml, latestHtml);
+      updateStudyNoteSection(topicId, sec.id, latestHtml, summary, undefined, {
+        previousHtmlOverride: originalHtml,
+        revisionId: sessionRevisionIdRef.current || undefined,
+      });
+    } else if (sessionRevisionIdRef.current) {
+      updateStudyNoteSection(topicId, sec.id, latestHtml, undefined, undefined, {
+        skipRevision: true,
+        removeRevisionId: sessionRevisionIdRef.current,
+      });
+    }
     editStartHtmlRef.current = latestHtml;
+    sessionRevisionIdRef.current = null;
     if (keepOpen) {
       setSaveBadge("saved");
       setSaveBadgeTime(formatTimeHMS());
@@ -462,7 +491,9 @@ export function StudyNoteWorkspace({
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-    const hasChanges = draftHtmlRef.current !== editStartHtmlRef.current;
+    const hasChanges =
+      draftHtmlRef.current !== editStartHtmlRef.current ||
+      Boolean(sessionRevisionIdRef.current);
     if (hasChanges) {
       if (
         !window.confirm(
@@ -477,9 +508,13 @@ export function StudyNoteWorkspace({
         editStartHtmlRef.current,
         "Khôi phục trước khi sửa",
         undefined,
-        { skipRevision: true }
+        {
+          skipRevision: true,
+          removeRevisionId: sessionRevisionIdRef.current || undefined,
+        }
       );
     }
+    sessionRevisionIdRef.current = null;
     setSaveBadge("idle");
     setSaveBadgeTime(null);
     setEditingSectionId(null);
@@ -1214,49 +1249,103 @@ export function StudyNoteWorkspace({
                       </button>
                     </div>
                     {revisions.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        Chưa có lịch sử chỉnh sửa nào cho mục này.
-                      </p>
+                      <div className="space-y-1 text-xs text-slate-500">
+                        <p>
+                          Chưa có lịch sử chỉnh sửa nào được ghi nhận cho mục này.
+                        </p>
+                        {sec.updatedAt && editorMember && (
+                          <p className="text-[11px] text-slate-400">
+                            Cập nhật gần nhất bởi {editorMember.shortName} lúc{" "}
+                            {formatDateTimeVN(sec.updatedAt)} (trước khi bật tự động lưu lịch sử).
+                          </p>
+                        )}
+                      </div>
                     ) : (
-                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                        {revisions.map((rev) => (
-                          <div
-                            key={rev.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: rev.memberColor }}
-                                />
-                                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                                  {rev.memberName}
-                                </span>
-                                <span className="text-[11px] text-slate-400">
-                                  {formatDateTimeVN(rev.editedAt)}
-                                </span>
-                              </div>
-                              <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
-                                {rev.summary}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                updateStudyNoteSection(
-                                  topicId,
-                                  sec.id,
-                                  rev.previousHtml,
-                                  `Khôi phục bản của ${rev.memberName} (${formatDateTimeVN(rev.editedAt)})`
-                                );
-                              }}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                        {revisions.map((rev) => {
+                          const isPreviewing = previewRevisionId === rev.id;
+                          const hasPrevContent = Boolean(
+                            rev.previousHtml &&
+                              rev.previousHtml.replace(/<[^>]+>/g, "").trim().length > 0
+                          );
+                          return (
+                            <div
+                              key={rev.id}
+                              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900"
                             >
-                              <RotateCcw className="h-3 w-3" /> Khôi phục bản này
-                            </button>
-                          </div>
-                        ))}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{ backgroundColor: rev.memberColor }}
+                                    />
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                      {rev.memberName}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">
+                                      {formatDateTimeVN(rev.editedAt)}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                                    {rev.summary}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewRevisionId((curr) =>
+                                        curr === rev.id ? null : rev.id
+                                      )
+                                    }
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors",
+                                      isPreviewing
+                                        ? "border-surgical-300 bg-surgical-50 text-surgical-700 dark:border-surgical-700 dark:bg-surgical-950/50 dark:text-sky-300"
+                                        : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                    )}
+                                  >
+                                    <Eye className="h-3 w-3" />
+                                    {isPreviewing ? "Ẩn bản cũ" : "Xem bản cũ"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      updateStudyNoteSection(
+                                        topicId,
+                                        sec.id,
+                                        rev.previousHtml,
+                                        `Khôi phục bản của ${rev.memberName} (${formatDateTimeVN(rev.editedAt)})`
+                                      );
+                                      setPreviewRevisionId(null);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                  >
+                                    <RotateCcw className="h-3 w-3" /> Khôi phục
+                                  </button>
+                                </div>
+                              </div>
+                              {isPreviewing && (
+                                <div className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-700/70 dark:bg-slate-950/60">
+                                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Nội dung trước khi sửa:
+                                  </p>
+                                  {hasPrevContent ? (
+                                    <RichNoteRenderer
+                                      html={rev.previousHtml}
+                                      className={RICH_NOTE_PROSE_CLASS}
+                                    />
+                                  ) : (
+                                    <p className="text-[11px] italic text-slate-400">
+                                      (Mục trước đó chưa có nội dung)
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
