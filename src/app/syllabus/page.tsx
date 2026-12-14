@@ -121,7 +121,7 @@ function UnifiedDocumentsContent() {
   );
   const [query, setQuery] = useState("");
   const [topicFilter, setTopicFilter] = useState<"all" | "notes" | "slides">("all");
-  const [sortMode, setSortMode] = useState<ListSortMode>("topic_group");
+  const [sortMode, setSortMode] = useState<ListSortMode>("deadline");
   const [customOrderIds, setCustomOrderIds] = useState<string[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);

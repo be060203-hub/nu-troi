@@ -280,6 +280,56 @@ export function exportQuizToGoogleSheetCsv(
 }
 
 /**
+ * Xuất đề thi gốc đã import ra file .md chuẩn form Nụ Trối
+ * để người dùng có thể gửi AI tổng hợp hoặc chỉnh sửa rồi import lại.
+ */
+export function exportQuizToMarkdown(
+  quiz: QuizBankItem,
+  meta?: {
+    subjectName?: string;
+    examScopeLabel?: string;
+    year?: number | null;
+  }
+): void {
+  const lines: string[] = [
+    "# Thông tin đề thi",
+    `- Tiêu đề: ${quiz.title}`,
+    `- Môn: ${meta?.subjectName || ""}`,
+    `- Loại đề: ${meta?.examScopeLabel || "Theo bài"}`,
+    `- Năm: ${meta?.year || new Date().getFullYear()}`,
+    "",
+    "## Phần câu hỏi",
+    "",
+  ];
+
+  quiz.questions.forEach((q, idx) => {
+    const num = q.number || idx + 1;
+    lines.push(`### Câu ${num}. ${q.stem || ""}`.trim());
+    for (const key of OPTION_KEYS) {
+      lines.push(`${key}. ${q.options?.[key] || ""}`.trimEnd());
+    }
+    if (q.correctAnswer) {
+      lines.push(`Đáp án: ${q.correctAnswer}`);
+    }
+    if (q.explanation?.trim()) {
+      lines.push(`Giải thích: ${q.explanation.trim()}`);
+    }
+    if (q.questionSource?.trim()) {
+      lines.push(`Nguồn đề: ${q.questionSource.trim()}`);
+    }
+    if (q.referenceSource?.trim()) {
+      lines.push(`Nguồn tài liệu: ${q.referenceSource.trim()}`);
+    }
+    lines.push("");
+  });
+
+  const blob = new Blob(["\uFEFF", lines.join("\n")], {
+    type: "text/markdown;charset=utf-8",
+  });
+  triggerDownload(blob, `${slugifyFilename(quiz.title)}.md`);
+}
+
+/**
  * Tải file mẫu chuẩn Nụ Trối (.md UTF-8).
  */
 export function downloadSampleTxtTemplate(templateText: string): void {

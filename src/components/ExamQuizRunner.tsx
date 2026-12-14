@@ -9,7 +9,6 @@ import {
   Eraser,
   Eye,
   EyeOff,
-  FileSpreadsheet,
   FileText,
   Flag,
   Highlighter,
@@ -28,7 +27,6 @@ import {
 } from "lucide-react";
 import {
   exportQuizToGoogleDoc,
-  exportQuizToGoogleSheetCsv,
 } from "@/lib/examQuizExporter";
 import { useStore } from "@/context/StoreContext";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -925,16 +923,6 @@ export function ExamQuizRunner({
             >
               <FileText className="h-3.5 w-3.5" />
               Docs
-            </button>
-
-            <button
-              type="button"
-              onClick={() => exportQuizToGoogleSheetCsv(quiz, attempt)}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
-              title="Xuất file .csv (Google Sheets)"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Sheets
             </button>
 
             <button

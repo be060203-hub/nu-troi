@@ -11,6 +11,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Download,
   FileCheck2,
   FileText,
   GripVertical,
@@ -29,6 +30,8 @@ import { useStore } from "@/context/StoreContext";
 import { ExamQuizImportModal } from "@/components/ExamQuizImportModal";
 import { ExamQuizRunner } from "@/components/ExamQuizRunner";
 import { TopicExamComposerModal } from "@/components/TopicExamComposerModal";
+import { DeadlineCompositeExamModal } from "@/components/DeadlineCompositeExamModal";
+import { exportQuizToMarkdown } from "@/lib/examQuizExporter";
 import {
   loadQuizAttempt,
   type QuizBankItem,
@@ -180,7 +183,7 @@ function ExamsPageContent() {
   const [search, setSearch] = useState("");
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "in_progress" | "empty">("all");
-  const [subjectSortMode, setSubjectSortMode] = useState<ListSortMode>("topic_group");
+  const [subjectSortMode, setSubjectSortMode] = useState<ListSortMode>("deadline");
   const [subjectCustomOrderIds, setSubjectCustomOrderIds] = useState<string[]>([]);
   const [draggedPaperId, setDraggedPaperId] = useState<string | null>(null);
   const [dragOverPaperId, setDragOverPaperId] = useState<string | null>(null);
@@ -190,7 +193,7 @@ function ExamsPageContent() {
   const [topicTabSubjectId, setTopicTabSubjectId] = useState<string>("");
   const [topicSearch, setTopicSearch] = useState("");
   const [topicExamFilter, setTopicExamFilter] = useState<"all" | "has_exam" | "empty">("all");
-  const [topicSortMode, setTopicSortMode] = useState<ListSortMode>("topic_group");
+  const [topicSortMode, setTopicSortMode] = useState<ListSortMode>("deadline");
   const [topicCustomOrderIds, setTopicCustomOrderIds] = useState<string[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
@@ -260,6 +263,10 @@ function ExamsPageContent() {
   const [importDefaultSubjectId, setImportDefaultSubjectId] = useState<string | null>(null);
   const [importDefaultTopicId, setImportDefaultTopicId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [deadlineCompositeModal, setDeadlineCompositeModal] = useState<{
+    dateISO: string | null;
+    topics: Topic[];
+  } | null>(null);
 
   const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
   const [activeQuizIsEphemeral, setActiveQuizIsEphemeral] = useState(false);
@@ -632,14 +639,64 @@ function ExamsPageContent() {
     });
   };
 
+  const handleExportTopicMarkdown = (topic: Topic) => {
+    const papers = papersByTopicId.get(topic.id) || [];
+    const readyPairs = papers
+      .map((p) => ({ paper: p, quiz: quizBank[p.id] }))
+      .filter(
+        (pair): pair is { paper: ExamPaper; quiz: QuizBankItem } =>
+          Boolean(pair.quiz && pair.quiz.questions.length > 0)
+      );
+    if (readyPairs.length === 0) return;
+
+    const subjectName = activeTopicSubject?.name || "";
+    if (readyPairs.length === 1) {
+      exportQuizToMarkdown(readyPairs[0].quiz, {
+        subjectName,
+        examScopeLabel: "Theo bài",
+        year: readyPairs[0].paper.year,
+      });
+      return;
+    }
+
+    const mergedQuestions: QuizQuestion[] = [];
+    for (const pair of readyPairs) {
+      for (const q of pair.quiz.questions) {
+        mergedQuestions.push({
+          ...q,
+          number: mergedQuestions.length + 1,
+        });
+      }
+    }
+    exportQuizToMarkdown(
+      {
+        examPaperId: readyPairs[0].quiz.examPaperId,
+        title: topic.title,
+        subjectId: activeTopicSubject?.id || null,
+        importedAt: readyPairs[0].quiz.importedAt,
+        questions: mergedQuestions,
+      },
+      {
+        subjectName,
+        examScopeLabel: "Theo bài",
+        year: readyPairs[0].paper.year,
+      }
+    );
+  };
+
   const createShuffledDeadlineExam = (
     groupDateISO: string | null,
-    topicsInGroup: Topic[]
+    opts: {
+      selectedTopics: Topic[];
+      title: string;
+      shuffleQuestions: boolean;
+      shuffleOptions: boolean;
+    }
   ) => {
     const collected: QuizQuestion[] = [];
     const includedTopicTitles: string[] = [];
 
-    for (const topic of topicsInGroup) {
+    for (const topic of opts.selectedTopics) {
       const papers = papersByTopicId.get(topic.id) || [];
       let addedFromTopic = 0;
       for (const p of papers) {
@@ -660,27 +717,24 @@ function ExamsPageContent() {
 
     if (collected.length === 0) {
       window.alert(
-        "Các bài trong mốc deadline này chưa có câu hỏi nào. Hãy bấm '+ Nạp đề' ở từng bài trước khi tổng hợp & xáo trộn."
+        "Các bài đã chọn chưa có câu hỏi nào. Hãy nạp đề cho ít nhất 1 bài trước khi tạo đề tổng hợp."
       );
       return;
     }
 
-    const shuffledQuestions = shuffleArray(collected).map((q, idx) => {
-      const shuffledOptQ = shuffleQuestionOptions(q);
+    const ordered = opts.shuffleQuestions ? shuffleArray(collected) : collected;
+    const finalQuestions = ordered.map((q, idx) => {
+      const nextQ = opts.shuffleOptions
+        ? shuffleQuestionOptions(q)
+        : { ...q, options: { ...q.options } };
       return {
-        ...shuffledOptQ,
+        ...nextQ,
         id: `dl_shuf_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
         number: idx + 1,
       };
     });
 
-    const subjectLabel = activeTopicSubject?.name
-      ? ` — ${activeTopicSubject.name}`
-      : "";
-    const deadlineLabel = groupDateISO
-      ? `Deadline ${formatDateVN(groupDateISO)}`
-      : "Chưa đặt deadline";
-    const examTitle = `Đề tổng hợp ${deadlineLabel}${subjectLabel} (${shuffledQuestions.length} câu)`;
+    const examTitle = `${opts.title} (${finalQuestions.length} câu)`;
 
     const created = addExamPaper({
       title: examTitle,
@@ -693,7 +747,7 @@ function ExamsPageContent() {
       reviewDate: groupDateISO,
       reviewTime: null,
       status: "in_progress",
-      notes: `Tổng hợp & xáo trộn từ ${includedTopicTitles.length} bài: ${includedTopicTitles.join(", ")}`,
+      notes: `Tổng hợp từ ${includedTopicTitles.length} bài: ${includedTopicTitles.join(", ")}`,
       track: activeTrack,
     });
 
@@ -702,7 +756,53 @@ function ExamsPageContent() {
       title: examTitle,
       subjectId: activeTopicSubject?.id || null,
       importedAt: new Date().toISOString(),
-      questions: shuffledQuestions,
+      questions: finalQuestions,
+    };
+
+    saveQuizToBank(savedQuiz, 350);
+    setActiveQuizIsEphemeral(false);
+    setActiveQuiz(savedQuiz);
+  };
+
+  const importDeadlineMarkdownExam = (
+    groupDateISO: string | null,
+    opts: {
+      title: string;
+      questions: QuizQuestion[];
+      year: number | null;
+    }
+  ) => {
+    const finalQuestions = opts.questions.map((q, idx) => ({
+      ...q,
+      id: `dl_md_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      number: idx + 1,
+    }));
+
+    const examTitle = opts.title.includes("câu)")
+      ? opts.title
+      : `${opts.title} (${finalQuestions.length} câu)`;
+
+    const created = addExamPaper({
+      title: examTitle,
+      subjectId: activeTopicSubject?.id || null,
+      examScope: "full",
+      topicId: null,
+      topicLabel: "Tổng hợp theo deadline (.md)",
+      year: opts.year || new Date().getFullYear(),
+      fileUrl: "",
+      reviewDate: groupDateISO,
+      reviewTime: null,
+      status: "in_progress",
+      notes: "Đề tổng hợp import từ file .md theo mốc deadline",
+      track: activeTrack,
+    });
+
+    const savedQuiz: QuizBankItem = {
+      examPaperId: created.id,
+      title: examTitle,
+      subjectId: activeTopicSubject?.id || null,
+      importedAt: new Date().toISOString(),
+      questions: finalQuestions,
     };
 
     saveQuizToBank(savedQuiz, 350);
@@ -916,6 +1016,21 @@ function ExamsPageContent() {
               >
                 <Play className="h-3.5 w-3.5" />
                 Làm đề
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportQuizToMarkdown(quiz, {
+                    subjectName: sub?.name || activeTopicSubject?.name || "",
+                    examScopeLabel: paper.examScope === "topic" ? "Theo bài" : "Full",
+                    year: paper.year,
+                  })
+                }
+                title="Xuất đề gốc đã import ra file .md (để AI tổng hợp hoặc lưu trữ)"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Xuất .md
               </button>
               <button
                 type="button"
@@ -1217,14 +1332,25 @@ function ExamsPageContent() {
             </div>
 
             {hasQuestions && (
-              <button
-                type="button"
-                onClick={() => launchTopicQuizDirect(topic)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
-              >
-                <Play className="h-3 w-3" />
-                Làm đề
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => launchTopicQuizDirect(topic)}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Play className="h-3 w-3" />
+                  Làm đề
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportTopicMarkdown(topic)}
+                  title="Xuất đề gốc đã import của bài này ra file .md"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
+                >
+                  <Download className="h-3 w-3" />
+                  Xuất .md
+                </button>
+              </>
             )}
 
             <button
@@ -1931,16 +2057,12 @@ function ExamsPageContent() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  createShuffledDeadlineExam(
-                                    group.dateISO,
-                                    group.items.map((it) => it.topic)
-                                  )
+                                  setDeadlineCompositeModal({
+                                    dateISO: group.dateISO,
+                                    topics: group.items.map((it) => it.topic),
+                                  })
                                 }
-                                title={
-                                  grpTotalQuestions > 0
-                                    ? `Gộp toàn bộ ${grpTotalQuestions} câu từ ${grpAvailableIds.length} bài trong mốc deadline này, xáo trộn câu hỏi & đáp án thành 1 bộ đề hoàn chỉnh`
-                                    : "Nạp đề cho ít nhất 1 bài trong mốc deadline này để tạo đề tổng hợp & xáo trộn"
-                                }
+                                title="Chọn các đề trong mốc deadline này để xáo hoặc import đề tổng hợp .md theo form đề"
                                 className={cn(
                                   "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
                                   grpTotalQuestions > 0
@@ -1949,7 +2071,7 @@ function ExamsPageContent() {
                                 )}
                               >
                                 <Shuffle className="h-3 w-3" />
-                                Tạo đề tổng hợp &amp; xáo trộn
+                                Tạo đề tổng hợp
                                 <span className="rounded-full bg-black/15 px-1.5 py-0 text-[10px] font-bold">
                                   {grpTotalQuestions} câu
                                 </span>
@@ -2173,6 +2295,30 @@ function ExamsPageContent() {
             setActiveQuiz(quiz);
           }
         }}
+      />
+
+      {/* Deadline Composite Exam Modal (select & shuffle OR import .md) */}
+      <DeadlineCompositeExamModal
+        open={Boolean(deadlineCompositeModal)}
+        onClose={() => setDeadlineCompositeModal(null)}
+        dateISO={deadlineCompositeModal?.dateISO ?? null}
+        subjectId={activeTopicSubject?.id || null}
+        subjectName={activeTopicSubject?.name || ""}
+        topicsInGroup={deadlineCompositeModal?.topics || []}
+        papersByTopicId={papersByTopicId}
+        quizBank={quizBank}
+        onCreateFromSelection={(opts) =>
+          createShuffledDeadlineExam(
+            deadlineCompositeModal?.dateISO ?? null,
+            opts
+          )
+        }
+        onImportMarkdownExam={(opts) =>
+          importDeadlineMarkdownExam(
+            deadlineCompositeModal?.dateISO ?? null,
+            opts
+          )
+        }
       />
 
       {/* Interactive Study & Annotate Runner */}
