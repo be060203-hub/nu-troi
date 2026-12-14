@@ -47,6 +47,7 @@ import {
 } from "@/types/quiz";
 import { createSeedState } from "@/data/seed";
 import {
+  addDaysISO,
   calculateNextReview,
   DEFAULT_MEDICAL_NOTE_SECTIONS,
   getTodayISO,
@@ -127,6 +128,13 @@ const NEW_NGOAI_Y6_TOPIC_IDS = new Set([
   "top_ngoai_ntnk",
   "top_ngoai_lienwt",
   "top_ngoai_chuanbimo",
+]);
+
+const LEGACY_SEED_SESSION_IDS = new Set([
+  "ses_1",
+  "ses_2",
+  "ses_3",
+  "ses_noi_1",
 ]);
 
 function translateAuthError(message: string): string {
@@ -366,6 +374,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [darkMode, setDarkMode] = useState(true);
   const [mobileMode, setMobileMode] = useState(false);
   const ngoaiY6SeedSyncedRef = useRef(false);
+  const legacySeedSessionsCleanedRef = useRef(false);
   const undoStackRef = useRef<AppState[]>([]);
   const redoStackRef = useRef<AppState[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -473,6 +482,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 topicId: ep.topicId || null,
                 topicLabel: ep.topicLabel || "",
               })),
+              sessions: (parsed.sessions || []).filter(
+                (s) => !LEGACY_SEED_SESSION_IDS.has(s.id)
+              ),
               timelineEvents: parsed.timelineEvents || seed.timelineEvents,
               studyNotes: parsed.studyNotes || seed.studyNotes,
             });
@@ -607,6 +619,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? [...cloud.topics, ...missingNgoaiTopics]
               : cloud.topics;
 
+          const legacySeedSessionsToDelete = cloud.sessions.filter((s) =>
+            LEGACY_SEED_SESSION_IDS.has(s.id)
+          );
+          const cleanedCloudSessions =
+            legacySeedSessionsToDelete.length > 0
+              ? cloud.sessions.filter((s) => !LEGACY_SEED_SESSION_IDS.has(s.id))
+              : cloud.sessions;
+
           setState((prev) => ({
             members: cloud.members,
             subjects: cloud.subjects,
@@ -617,13 +637,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             topicResources: cloud.topicResources,
             phases: cloud.phases,
             sprints: cloud.sprints,
-            sessions: cloud.sessions,
+            sessions: cleanedCloudSessions,
             clinicQuestions: cloud.clinicQuestions,
             examPapers: cloud.examPapers,
             timelineEvents: cloud.timelineEvents,
             studyNotes: cloud.studyNotes,
             settings: cloud.settings ?? prev.settings,
           }));
+
+          // Auto-delete legacy dummy seed sessions from Supabase once per session
+          if (
+            !legacySeedSessionsCleanedRef.current &&
+            legacySeedSessionsToDelete.length > 0
+          ) {
+            legacySeedSessionsCleanedRef.current = true;
+            void (async () => {
+              try {
+                for (const ses of legacySeedSessionsToDelete) {
+                  await deleteSessionRow(client, ses.id);
+                }
+              } catch {
+                // Non-blocking: sessions are already filtered locally
+              }
+            })();
+          }
 
           // Auto-sync missing Ngoại Y6 seed sections/topics to Supabase once per session
           if (
@@ -870,7 +907,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         noteAssigneeByTopic.set(n.topicId, n.assigneeId || null);
       }
     }
-    return state.timelineEvents.filter((ev) => {
+
+    const baseEvents = state.timelineEvents.filter((ev) => {
       if ((ev.track || "ngoai") !== activeTrack) return false;
       if (ev.category === "school") return false;
       if (ev.id.startsWith("te_dl_note_")) {
@@ -894,7 +932,108 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     });
-  }, [state.timelineEvents, state.studyNotes, activeTrack, activeMemberId]);
+
+    // Build noteDeadlineByTopic for the active track
+    const noteDeadlineByTopic = new Map<string, string>();
+    for (const ev of state.timelineEvents) {
+      if ((ev.track || "ngoai") !== activeTrack) continue;
+      if (!ev.id.startsWith("te_dl_note_") || !ev.startDate) continue;
+      const topicId = ev.note.startsWith("topic:")
+        ? ev.note.replace("topic:", "").trim()
+        : "";
+      if (!topicId) continue;
+      const exactSharedId = `te_dl_note_${topicId}_${activeTrack}`;
+      if (ev.id === exactSharedId || !noteDeadlineByTopic.has(topicId)) {
+        noteDeadlineByTopic.set(topicId, ev.startDate);
+      }
+    }
+
+    const sectionById = new Map(mySections.map((s) => [s.id, s]));
+    const subjectById = new Map(mySubjects.map((s) => [s.id, s]));
+    const derivedEvents: TimelineEvent[] = [];
+
+    // Group topics by noteDeadline date for auto-synced Group Review Meetings
+    const topicsByNoteDate = new Map<
+      string,
+      Array<{ topic: Topic; subjectId: string | null }>
+    >();
+
+    for (const topic of myTopics) {
+      const noteDate = noteDeadlineByTopic.get(topic.id);
+      if (!noteDate) continue;
+      const subjectId = sectionById.get(topic.sectionId)?.subjectId || null;
+
+      // 1) Personal exam deadline = noteDeadline - 2 ngày (only for assigned member)
+      const assigneeId = noteAssigneeByTopic.get(topic.id);
+      if (assigneeId === activeMemberId) {
+        const examDate = addDaysISO(noteDate, -2);
+        derivedEvents.push({
+          id: `te_auto_exam_dl_${topic.id}_${activeTrack}`,
+          title: `Deadline đề thi: ${topic.title}`,
+          category: "exam",
+          startDate: examDate,
+          endDate: examDate,
+          timeSlot: "all_day",
+          note: `topic:${topic.id}`,
+          subjectId,
+          track: activeTrack,
+          createdBy: activeMemberId,
+        });
+      }
+
+      const list = topicsByNoteDate.get(noteDate) || [];
+      list.push({ topic, subjectId });
+      topicsByNoteDate.set(noteDate, list);
+    }
+
+    // 2) Group review meeting ("Buổi họp sửa đề") on every distinct noteDeadline date
+    for (const [dateISO, groupItems] of topicsByNoteDate.entries()) {
+      const countsBySubject = new Map<string, number>();
+      let firstSubjectId: string | null = null;
+      for (const item of groupItems) {
+        if (item.subjectId) {
+          if (!firstSubjectId) firstSubjectId = item.subjectId;
+          const subName = subjectById.get(item.subjectId)?.name || "Môn học";
+          countsBySubject.set(subName, (countsBySubject.get(subName) || 0) + 1);
+        }
+      }
+      const subjectSummary =
+        countsBySubject.size > 0
+          ? Array.from(countsBySubject.entries())
+              .map(([name, cnt]) => `${name} (${cnt} bài)`)
+              .join(", ")
+          : `${groupItems.length} bài`;
+      const topicPreview = groupItems
+        .slice(0, 4)
+        .map((it) => it.topic.title)
+        .join(" · ");
+      const moreSuffix =
+        groupItems.length > 4 ? ` (+${groupItems.length - 4} bài)` : "";
+
+      derivedEvents.push({
+        id: `te_auto_group_meeting_${dateISO}_${activeTrack}`,
+        title: `Buổi họp sửa đề: ${subjectSummary}`,
+        category: "meeting",
+        startDate: dateISO,
+        endDate: dateISO,
+        timeSlot: "all_day",
+        note: `Đồng bộ từ deadline bài soạn: ${topicPreview}${moreSuffix}`,
+        subjectId: firstSubjectId,
+        track: activeTrack,
+        createdBy: "",
+      });
+    }
+
+    return [...baseEvents, ...derivedEvents];
+  }, [
+    state.timelineEvents,
+    state.studyNotes,
+    myTopics,
+    mySections,
+    mySubjects,
+    activeTrack,
+    activeMemberId,
+  ]);
 
   const visiblePhases = useMemo(
     () =>
@@ -913,6 +1052,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     () =>
       state.sessions.filter(
         (ses) =>
+          !LEGACY_SEED_SESSION_IDS.has(ses.id) &&
           (ses.track || "ngoai") === activeTrack &&
           canSeeSyncedItem(ses.hostId, mySyncPrefs.syncTimeline)
       ),
@@ -2489,9 +2629,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           p.topicId === topicId &&
           (!p.track || p.track === activeTrack)
       );
+      const examReviewDate = cleanDate ? addDaysISO(cleanDate, -2) : null;
       const updatedPapers = linkedPapers.map((p) => ({
         ...p,
-        reviewDate: cleanDate,
+        reviewDate: examReviewDate,
       }));
       const updatedPaperMap = new Map(updatedPapers.map((p) => [p.id, p]));
 

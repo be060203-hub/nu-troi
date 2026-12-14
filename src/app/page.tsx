@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import {
+  addDaysISO,
   cn,
   daysBetween,
   formatDateVN,
@@ -66,48 +67,66 @@ export default function DashboardPage() {
   const { personalDeadlines, groupMeetings } = useMemo(() => {
     const personal: DeadlineItem[] = [];
     const group: DeadlineItem[] = [];
-    const seenTopicIds = new Set<string>();
+    const seenTopicNoteIds = new Set<string>();
+    const seenTopicExamIds = new Set<string>();
     const seenExamIds = new Set<string>();
 
-    // 1. Personal study note deadlines (assigned to activeMember)
+    // Map topicId -> first ready exam paper for direct deep-linking
+    const topicExamPaperMap = new Map<string, string>();
+    for (const p of visibleExamPapers) {
+      if (p.examScope === "topic" && p.topicId && !topicExamPaperMap.has(p.topicId)) {
+        topicExamPaperMap.set(p.topicId, p.id);
+      }
+    }
+
+    // 1. Personal study note deadlines + auto-synced exam deadlines (-2 ngày)
     for (const t of myTopics) {
       const note = getStudyNote(t.id, activeTrack);
       if (note?.assigneeId !== activeMember.id) continue;
-      const dueDate = getStudyNoteDeadline(t.id);
-      if (!dueDate) continue;
-      const diff = daysBetween(today, dueDate);
-      if (diff < -7) continue;
-      seenTopicIds.add(t.id);
-      personal.push({
-        id: `personal_note_${t.id}`,
-        title: t.title,
-        dueDate,
-        daysRemaining: diff,
-        kind: "note",
-        badgeLabel: "Bài soạn",
-        isPersonal: true,
-        href: topicHref(t.id),
-      });
-    }
+      const noteDueDate = getStudyNoteDeadline(t.id);
+      if (!noteDueDate) continue;
 
-    // 2. Personal exam deadlines (papers linked to activeMember's topics or personal exam deadlines)
-    for (const p of visibleExamPapers) {
-      let dueDate = getExamDeadline(p.id);
-      let belongsToMe = false;
-
-      if (p.topicId) {
-        const note = getStudyNote(p.topicId, activeTrack);
-        if (note?.assigneeId === activeMember.id) {
-          belongsToMe = true;
-          if (!dueDate) {
-            dueDate = getStudyNoteDeadline(p.topicId);
-          }
-        }
-      } else if (dueDate) {
-        belongsToMe = true;
+      const noteDiff = daysBetween(today, noteDueDate);
+      if (noteDiff >= -7) {
+        seenTopicNoteIds.add(t.id);
+        personal.push({
+          id: `personal_note_${t.id}`,
+          title: t.title,
+          dueDate: noteDueDate,
+          daysRemaining: noteDiff,
+          kind: "note",
+          badgeLabel: "Bài soạn",
+          isPersonal: true,
+          href: topicHref(t.id),
+        });
       }
 
-      if (!belongsToMe || !dueDate) continue;
+      const examDueDate = addDaysISO(noteDueDate, -2);
+      const examDiff = daysBetween(today, examDueDate);
+      if (examDiff >= -7) {
+        seenTopicExamIds.add(t.id);
+        const linkedPaperId = topicExamPaperMap.get(t.id);
+        personal.push({
+          id: `personal_topic_exam_${t.id}`,
+          title: t.title,
+          dueDate: examDueDate,
+          daysRemaining: examDiff,
+          kind: "exam",
+          badgeLabel: "Đề thi",
+          isPersonal: true,
+          href:
+            linkedPaperId && quizBank[linkedPaperId]
+              ? `/exams?open=${linkedPaperId}`
+              : "/exams",
+        });
+      }
+    }
+
+    // 2. Standalone personal exam deadlines (full subject exam papers)
+    for (const p of visibleExamPapers) {
+      if (p.topicId && seenTopicExamIds.has(p.topicId)) continue;
+      const dueDate = getExamDeadline(p.id);
+      if (!dueDate) continue;
       const diff = daysBetween(today, dueDate);
       if (diff < -7) continue;
       seenExamIds.add(p.id);
@@ -117,13 +136,13 @@ export default function DashboardPage() {
         dueDate,
         daysRemaining: diff,
         kind: "exam",
-        badgeLabel: "Đề thi soạn",
+        badgeLabel: "Đề thi",
         isPersonal: true,
         href: quizBank[p.id] ? `/exams?open=${p.id}` : "/exams",
       });
     }
 
-    // 3. Timeline events: personal (study/exam) vs group (only meeting = Họp đánh đề)
+    // 3. Timeline events: personal (study/exam) vs group (Buổi họp sửa đề)
     for (const ev of visibleTimelineEvents) {
       const targetDate = ev.endDate || ev.startDate;
       if (!targetDate) continue;
@@ -134,7 +153,7 @@ export default function DashboardPage() {
         const topicId = ev.note.startsWith("topic:")
           ? ev.note.replace("topic:", "").trim()
           : "";
-        if (topicId && seenTopicIds.has(topicId)) continue;
+        if (topicId && seenTopicNoteIds.has(topicId)) continue;
         personal.push({
           id: ev.id,
           title: ev.title,
@@ -144,6 +163,24 @@ export default function DashboardPage() {
           badgeLabel: "Bài soạn",
           isPersonal: true,
           href: topicId ? topicHref(topicId) : "/syllabus",
+        });
+        continue;
+      }
+
+      if (ev.id.startsWith("te_auto_exam_dl_")) {
+        const topicId = ev.note.startsWith("topic:")
+          ? ev.note.replace("topic:", "").trim()
+          : "";
+        if (topicId && seenTopicExamIds.has(topicId)) continue;
+        personal.push({
+          id: ev.id,
+          title: ev.title,
+          dueDate: targetDate,
+          daysRemaining: diff,
+          kind: "exam",
+          badgeLabel: "Đề thi",
+          isPersonal: true,
+          href: "/exams",
         });
         continue;
       }
@@ -159,7 +196,7 @@ export default function DashboardPage() {
           dueDate: targetDate,
           daysRemaining: diff,
           kind: "exam",
-          badgeLabel: "Đề thi soạn",
+          badgeLabel: "Đề thi",
           isPersonal: true,
           href: paperId && quizBank[paperId] ? `/exams?open=${paperId}` : "/exams",
         });
@@ -174,7 +211,7 @@ export default function DashboardPage() {
           dueDate: targetDate,
           daysRemaining: diff,
           kind: ev.category === "exam" ? "exam" : "note",
-          badgeLabel: ev.category === "exam" ? "Đề thi soạn" : "Bài soạn",
+          badgeLabel: ev.category === "exam" ? "Đề thi" : "Bài soạn",
           isPersonal: true,
           href: "/timeline",
         });
@@ -185,14 +222,14 @@ export default function DashboardPage() {
           dueDate: targetDate,
           daysRemaining: diff,
           kind: "event",
-          badgeLabel: "Họp đánh đề",
+          badgeLabel: "Họp sửa đề",
           isPersonal: false,
           href: "/timeline",
         });
       }
     }
 
-    // 4. Group sessions -> Họp đánh đề
+    // 4. Group sessions -> Họp sửa đề
     for (const ses of visibleSessions) {
       const targetDate = ses.scheduledAt.slice(0, 10);
       if (!targetDate) continue;
@@ -204,7 +241,7 @@ export default function DashboardPage() {
         dueDate: targetDate,
         daysRemaining: diff,
         kind: "event",
-        badgeLabel: "Họp đánh đề",
+        badgeLabel: "Họp sửa đề",
         isPersonal: false,
         href: "/timeline",
       });
@@ -213,8 +250,8 @@ export default function DashboardPage() {
     personal.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     group.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     return {
-      personalDeadlines: personal.slice(0, 12),
-      groupMeetings: group.slice(0, 8),
+      personalDeadlines: personal.slice(0, 16),
+      groupMeetings: group.slice(0, 10),
     };
   }, [
     myTopics,
@@ -405,12 +442,12 @@ export default function DashboardPage() {
         )}
       </section>
 
-      {/* Block 1B: Group Meetings (Chỉ gồm Họp đánh đề) */}
+      {/* Block 1B: Group Meetings (Buổi họp sửa đề — đồng bộ từ deadline bài soạn) */}
       <section className="glass-card p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white sm:text-base">
             <Users className="h-4 w-4 text-sky-500" />
-            Lịch họp nhóm · Họp đánh đề
+            Buổi họp sửa đề (cả nhóm)
             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {groupMeetings.length}
             </span>
@@ -426,7 +463,7 @@ export default function DashboardPage() {
 
         {groupMeetings.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-400 dark:border-slate-800">
-            Chưa có lịch Họp đánh đề nào của nhóm trong thời gian tới.
+            Chưa có buổi họp sửa đề nào. Hãy đặt deadline bài soạn trong mục Tài liệu để tự động đồng bộ.
           </p>
         ) : (
           <div
@@ -456,7 +493,7 @@ export default function DashboardPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:bg-sky-900/60 dark:text-sky-200">
-                        Họp đánh đề
+                        Họp sửa đề
                       </span>
                       <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {formatDateVN(item.dueDate)}

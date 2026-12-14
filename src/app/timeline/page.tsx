@@ -188,6 +188,14 @@ export default function TimelinePage() {
   };
 
   const openEditEvent = (ev: TimelineEvent) => {
+    if (ev.id.startsWith("te_auto_exam_dl_")) {
+      router.push("/exams");
+      return;
+    }
+    if (ev.id.startsWith("te_auto_group_meeting_")) {
+      router.push("/syllabus");
+      return;
+    }
     setEditingEvent(ev);
     setEvTitle(ev.title);
     setEvCategory(ev.category);
@@ -401,28 +409,36 @@ export default function TimelinePage() {
               Còn {diff} ngày
             </span>
           )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openEditEvent(ev);
-            }}
-            title="Sửa sự kiện"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDeleteEvent(ev.id);
-            }}
-            title="Xóa sự kiện"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          {ev.id.startsWith("te_auto_") ? (
+            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              Tự đồng bộ
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openEditEvent(ev);
+                }}
+                title="Sửa sự kiện"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteEvent(ev.id);
+                }}
+                title="Xóa sự kiện"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
     );

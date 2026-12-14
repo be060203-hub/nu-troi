@@ -319,51 +319,7 @@ export function createSeedState(): AppState {
       },
     ],
 
-    sessions: [
-      {
-        id: "ses_1",
-        sprintId: "sp_1",
-        title: "Họp cuối tuần 1: Bình đề NTĐM & VRT (chuẩn bị hỏi Thầy Khoa)",
-        scheduledAt: addDaysISO(today, 3) + "T20:00:00",
-        hostId: "m1",
-        agenda:
-          "1. Tự đánh trước đề NTĐM & VRT ở nhà.\n2. Chỉ tranh luận các câu khó/lệch đáp án.\n3. Chốt danh sách câu cần hỏi Thầy Khoa khi đi lâm sàng BV 115.",
-        meetingNotes: "",
-        track: "ngoai",
-      },
-      {
-        id: "ses_2",
-        sprintId: "sp_2",
-        title: "Họp cuối tuần 2: Giải đề K Đại-Trực tràng & CT Bụng Lange Q&A",
-        scheduledAt: addDaysISO(today, 10) + "T20:00:00",
-        hostId: "m2",
-        agenda:
-          "1. Thống nhất xử trí thủng ruột trên u đại tràng đoạn di động vs cố định.\n2. So đáp án các câu Lange Q&A với đáp án file Thầy Hưng.",
-        meetingNotes: "",
-        track: "ngoai",
-      },
-      {
-        id: "ses_3",
-        sprintId: "sp_4",
-        title: "Họp tuần 4: Chấm chéo 1 đề Toán XSTK bấm giờ 120 phút",
-        scheduledAt: addDaysISO(today, 24) + "T19:30:00",
-        hostId: "m1",
-        agenda:
-          "Mỗi người làm 1 đề tự luận xong đổi bài chấm chéo để phát hiện lỗi trình bày thống kê và lỗi kết luận khoảng tin cậy OR.",
-        meetingNotes: "",
-        track: "ngoai",
-      },
-      {
-        id: "ses_noi_1",
-        sprintId: "sp_noi_1",
-        title: "Họp Khối Nội tuần 1: Bình đề HCMV & Suy tim PNT",
-        scheduledAt: addDaysISO(today, 3) + "T20:30:00",
-        hostId: "m3",
-        agenda: "Thống nhất phác đồ xử trí HCMV cấp & Suy tim phân suất tống máu giảm.",
-        meetingNotes: "",
-        track: "noi",
-      },
-    ],
+    sessions: [],
 
     clinicQuestions: [
       {

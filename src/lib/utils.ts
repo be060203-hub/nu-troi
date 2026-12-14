@@ -495,7 +495,7 @@ export const TIMELINE_EVENT_META: Record<
   { label: string; badgeClass: string; barClass: string }
 > = {
   exam: {
-    label: "Đề thi soạn",
+    label: "Đề thi",
     badgeClass:
       "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
     barClass: "bg-rose-500",
@@ -507,7 +507,7 @@ export const TIMELINE_EVENT_META: Record<
     barClass: "bg-slate-500",
   },
   meeting: {
-    label: "Họp đánh đề",
+    label: "Họp sửa đề",
     badgeClass:
       "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800",
     barClass: "bg-sky-500",
@@ -614,6 +614,7 @@ export function isPersonalTimelineEvent(ev: {
   return (
     ev.id.startsWith("te_dl_exam_") ||
     ev.id.startsWith("te_dl_note_") ||
+    ev.id.startsWith("te_auto_exam_dl_") ||
     ev.id.startsWith("te_personal_") ||
     (ev.note || "").trimStart().startsWith(PERSONAL_EVENT_PREFIX)
   );

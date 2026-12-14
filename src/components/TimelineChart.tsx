@@ -51,9 +51,9 @@ const LAYER_OPTIONS: Array<{
   label: string;
   colorClass: string;
 }> = [
-  { key: "meetings", label: "Họp đánh đề", colorClass: "bg-sky-500" },
+  { key: "meetings", label: "Họp sửa đề", colorClass: "bg-sky-500" },
   { key: "study", label: "Bài soạn", colorClass: "bg-teal-500" },
-  { key: "exam", label: "Đề thi soạn", colorClass: "bg-rose-500" },
+  { key: "exam", label: "Đề thi", colorClass: "bg-rose-500" },
 ];
 
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -255,6 +255,7 @@ export function TimelineChart({
 
       if (filters.meetings) {
         for (const ep of visibleExamPapers) {
+          if (ep.examScope === "topic") continue;
           if (
             ep.reviewDate === dateISO &&
             !state.timelineEvents.some(

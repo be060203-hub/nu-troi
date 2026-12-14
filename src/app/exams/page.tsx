@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shuffle,
   Square,
   Trash2,
   UserCheck,
@@ -31,11 +32,13 @@ import { TopicExamComposerModal } from "@/components/TopicExamComposerModal";
 import {
   loadQuizAttempt,
   type QuizBankItem,
+  type QuizOptionKey,
   type QuizQuestion,
 } from "@/types/quiz";
 import { StatusSelect } from "@/components/StatusBadge";
 import type { ExamPaper, ExamScope, Topic } from "@/types";
 import {
+  addDaysISO,
   cn,
   daysBetween,
   formatDateVN,
@@ -75,6 +78,67 @@ interface ExamsViewState {
 }
 
 const GENERAL_KEY = "__general_exams__";
+const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function shouldKeepOptionOrder(options: Record<QuizOptionKey, string>): boolean {
+  const combined = OPTION_KEYS.map((k) => normalizeVN(options[k] || "")).join(" | ");
+  return (
+    combined.includes("tat ca deu dung") ||
+    combined.includes("tat ca deu sai") ||
+    combined.includes("ca a va b") ||
+    combined.includes("a va b deu") ||
+    combined.includes("a, b, c deu") ||
+    combined.includes("cac cau tren deu")
+  );
+}
+
+function shuffleQuestionOptions(q: QuizQuestion): QuizQuestion {
+  const activeKeys = OPTION_KEYS.filter(
+    (k) => typeof q.options?.[k] === "string" && q.options[k].trim().length > 0
+  );
+  if (activeKeys.length < 2 || shouldKeepOptionOrder(q.options)) {
+    return { ...q, options: { ...q.options } };
+  }
+
+  const shuffledOldKeys = shuffleArray(activeKeys);
+  const newOptions: Record<QuizOptionKey, string> = {
+    A: q.options.A || "",
+    B: q.options.B || "",
+    C: q.options.C || "",
+    D: q.options.D || "",
+  };
+  const oldToNew = new Map<QuizOptionKey, QuizOptionKey>();
+
+  activeKeys.forEach((slotKey, idx) => {
+    const oldKey = shuffledOldKeys[idx];
+    newOptions[slotKey] = q.options[oldKey];
+    oldToNew.set(oldKey, slotKey);
+  });
+
+  const remapKey = (k: QuizOptionKey | null | undefined): QuizOptionKey | null => {
+    if (!k) return null;
+    return oldToNew.get(k) || k;
+  };
+
+  return {
+    ...q,
+    options: newOptions,
+    correctAnswer: remapKey(q.correctAnswer),
+    originalCorrectAnswer:
+      q.originalCorrectAnswer !== undefined
+        ? remapKey(q.originalCorrectAnswer)
+        : undefined,
+  };
+}
 
 function ExamsPageContent() {
   const searchParams = useSearchParams();
@@ -469,10 +533,15 @@ function ExamsPageContent() {
     return flat;
   }, [filteredTopicSections, topicSortMode, topicCustomOrderIds]);
 
+  const getSyncedTopicExamDeadline = (topicId: string): string | null => {
+    const noteDeadline = getStudyNoteDeadline(topicId);
+    return noteDeadline ? addDaysISO(noteDeadline, -2) : null;
+  };
+
   const deadlineGroupedTopics = useMemo(
     () =>
       groupItemsByDeadline(flatSortedTopics, (item) =>
-        getStudyNoteDeadline(item.topic.id)
+        getSyncedTopicExamDeadline(item.topic.id)
       ),
     [flatSortedTopics, getStudyNoteDeadline]
   );
@@ -561,6 +630,84 @@ function ExamsPageContent() {
       importedAt: new Date().toISOString(),
       questions: merged,
     });
+  };
+
+  const createShuffledDeadlineExam = (
+    groupDateISO: string | null,
+    topicsInGroup: Topic[]
+  ) => {
+    const collected: QuizQuestion[] = [];
+    const includedTopicTitles: string[] = [];
+
+    for (const topic of topicsInGroup) {
+      const papers = papersByTopicId.get(topic.id) || [];
+      let addedFromTopic = 0;
+      for (const p of papers) {
+        const qz = quizBank[p.id];
+        if (!qz || qz.questions.length === 0) continue;
+        for (const q of qz.questions) {
+          collected.push({
+            ...q,
+            sectionLabel: topic.title,
+          });
+          addedFromTopic += 1;
+        }
+      }
+      if (addedFromTopic > 0) {
+        includedTopicTitles.push(topic.title);
+      }
+    }
+
+    if (collected.length === 0) {
+      window.alert(
+        "Các bài trong mốc deadline này chưa có câu hỏi nào. Hãy bấm '+ Nạp đề' ở từng bài trước khi tổng hợp & xáo trộn."
+      );
+      return;
+    }
+
+    const shuffledQuestions = shuffleArray(collected).map((q, idx) => {
+      const shuffledOptQ = shuffleQuestionOptions(q);
+      return {
+        ...shuffledOptQ,
+        id: `dl_shuf_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        number: idx + 1,
+      };
+    });
+
+    const subjectLabel = activeTopicSubject?.name
+      ? ` — ${activeTopicSubject.name}`
+      : "";
+    const deadlineLabel = groupDateISO
+      ? `Deadline ${formatDateVN(groupDateISO)}`
+      : "Chưa đặt deadline";
+    const examTitle = `Đề tổng hợp ${deadlineLabel}${subjectLabel} (${shuffledQuestions.length} câu)`;
+
+    const created = addExamPaper({
+      title: examTitle,
+      subjectId: activeTopicSubject?.id || null,
+      examScope: "full",
+      topicId: null,
+      topicLabel: `Tổng hợp ${includedTopicTitles.length} bài`,
+      year: new Date().getFullYear(),
+      fileUrl: "",
+      reviewDate: groupDateISO,
+      reviewTime: null,
+      status: "in_progress",
+      notes: `Tổng hợp & xáo trộn từ ${includedTopicTitles.length} bài: ${includedTopicTitles.join(", ")}`,
+      track: activeTrack,
+    });
+
+    const savedQuiz: QuizBankItem = {
+      examPaperId: created.id,
+      title: examTitle,
+      subjectId: activeTopicSubject?.id || null,
+      importedAt: new Date().toISOString(),
+      questions: shuffledQuestions,
+    };
+
+    saveQuizToBank(savedQuiz, 350);
+    setActiveQuizIsEphemeral(false);
+    setActiveQuiz(savedQuiz);
   };
 
   const isSubjectOpen = (key: string, paperCount: number) => {
@@ -822,7 +969,8 @@ function ExamsPageContent() {
     const assignee = note?.assigneeId
       ? state.members.find((m) => m.id === note.assigneeId) || null
       : null;
-    const topicDeadline = getStudyNoteDeadline(topic.id);
+    const noteDeadline = getStudyNoteDeadline(topic.id);
+    const topicDeadline = noteDeadline ? addDaysISO(noteDeadline, -2) : null;
     const isCustom = topicSortMode === "custom";
     const isDragOver =
       isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
@@ -1020,7 +1168,7 @@ function ExamsPageContent() {
               </select>
             </div>
 
-            {/* Compact Deadline Icon + dd/mm (synced with Tài liệu & Lịch) */}
+            {/* Compact Deadline Icon + dd/mm (synced -2 ngày từ deadline bài soạn) */}
             <div className="inline-flex items-center">
               <label
                 className={cn(
@@ -1032,9 +1180,9 @@ function ExamsPageContent() {
                     : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                 )}
                 title={
-                  topicDeadline
-                    ? `Deadline: ${formatDateVN(topicDeadline)} (đồng bộ Đề cương, Đề thi & Lịch — bấm để đổi)`
-                    : "Đặt deadline bài học (đồng bộ Đề cương, Đề thi & Lịch)"
+                  topicDeadline && noteDeadline
+                    ? `Deadline đề thi: ${formatDateVN(topicDeadline)} (tự trừ 2 ngày từ deadline bài soạn ${formatDateVN(noteDeadline)} — bấm để đổi)`
+                    : "Đặt deadline đề thi (tự đồng bộ +2 ngày sang deadline bài soạn & buổi họp sửa đề)"
                 }
               >
                 <CalendarClock className="h-3.5 w-3.5 shrink-0" />
@@ -1047,9 +1195,12 @@ function ExamsPageContent() {
                   type="date"
                   value={topicDeadline || ""}
                   onChange={(e) =>
-                    setStudyNoteDeadline(topic.id, e.target.value || null)
+                    setStudyNoteDeadline(
+                      topic.id,
+                      e.target.value ? addDaysISO(e.target.value, 2) : null
+                    )
                   }
-                  aria-label="Đặt deadline bài học"
+                  aria-label="Đặt deadline đề thi"
                   className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 />
               </label>
@@ -1715,9 +1866,16 @@ function ExamsPageContent() {
                     const grpAvailableIds = group.items
                       .filter((it) => getTopicStats(it.topic.id).totalQuestions > 0)
                       .map((it) => it.topic.id);
+                    const grpTotalQuestions = group.items.reduce(
+                      (sum, it) => sum + getTopicStats(it.topic.id).totalQuestions,
+                      0
+                    );
                     const allGrpChecked =
                       grpAvailableIds.length > 0 &&
                       grpAvailableIds.every((id) => checkedTopicSet.has(id));
+                    const meetingDateISO = group.dateISO
+                      ? addDaysISO(group.dateISO, 2)
+                      : null;
 
                     return (
                       <div key={group.dateISO || "undated"}>
@@ -1735,12 +1893,20 @@ function ExamsPageContent() {
                             />
                             <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                               {group.dateISO
-                                ? `Deadline: ${formatDateVN(group.dateISO)}`
+                                ? `Deadline đề thi: ${formatDateVN(group.dateISO)}`
                                 : "Chưa đặt deadline"}
                             </span>
                             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                               ({group.items.length} bài)
                             </span>
+                            {meetingDateISO && (
+                              <span
+                                className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                                title="Deadline đề thi tự trừ 2 ngày so với deadline bài soạn / buổi họp sửa đề"
+                              >
+                                Họp sửa đề: {formatDateVN(meetingDateISO)}
+                              </span>
+                            )}
                             {diff !== null && (
                               <span
                                 className={cn(
@@ -1760,25 +1926,55 @@ function ExamsPageContent() {
                               </span>
                             )}
                           </div>
-                          {grpAvailableIds.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCheckedTopicIds((prev) => {
-                                  const next = new Set(prev);
-                                  if (allGrpChecked) {
-                                    grpAvailableIds.forEach((id) => next.delete(id));
-                                  } else {
-                                    grpAvailableIds.forEach((id) => next.add(id));
-                                  }
-                                  return Array.from(next);
-                                });
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                            >
-                              {allGrpChecked ? "Bỏ chọn mốc này" : "Chọn cả mốc này"}
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {group.dateISO && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  createShuffledDeadlineExam(
+                                    group.dateISO,
+                                    group.items.map((it) => it.topic)
+                                  )
+                                }
+                                title={
+                                  grpTotalQuestions > 0
+                                    ? `Gộp toàn bộ ${grpTotalQuestions} câu từ ${grpAvailableIds.length} bài trong mốc deadline này, xáo trộn câu hỏi & đáp án thành 1 bộ đề hoàn chỉnh`
+                                    : "Nạp đề cho ít nhất 1 bài trong mốc deadline này để tạo đề tổng hợp & xáo trộn"
+                                }
+                                className={cn(
+                                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                                  grpTotalQuestions > 0
+                                    ? "bg-emerald-600 text-white shadow-xs hover:bg-emerald-700"
+                                    : "border border-emerald-500/40 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                )}
+                              >
+                                <Shuffle className="h-3 w-3" />
+                                Tạo đề tổng hợp &amp; xáo trộn
+                                <span className="rounded-full bg-black/15 px-1.5 py-0 text-[10px] font-bold">
+                                  {grpTotalQuestions} câu
+                                </span>
+                              </button>
+                            )}
+                            {grpAvailableIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCheckedTopicIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (allGrpChecked) {
+                                      grpAvailableIds.forEach((id) => next.delete(id));
+                                    } else {
+                                      grpAvailableIds.forEach((id) => next.add(id));
+                                    }
+                                    return Array.from(next);
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              >
+                                {allGrpChecked ? "Bỏ chọn mốc này" : "Chọn cả mốc này"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                           {group.items.map((item) =>
