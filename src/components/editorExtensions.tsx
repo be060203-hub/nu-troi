@@ -136,7 +136,23 @@ export const BlockEnterBehaviorExtension = Extension.create({
           const name = node.type.name;
           if (name === "listItem" || name === "taskItem") {
             if (d === $from.depth - 1 && $from.index(d) === 0) {
-              return editor.commands.liftListItem(name);
+              const lifted = editor.commands.liftListItem(name);
+              if (lifted) {
+                const { state: nextState } = editor;
+                const { $from: nextFrom } = nextState.selection;
+                const stillInList =
+                  editor.isActive("listItem") || editor.isActive("taskItem");
+                if (
+                  !stillInList &&
+                  nextFrom.parent.type.name === "paragraph" &&
+                  nextFrom.parent.content.size === 0 &&
+                  nextState.storedMarks &&
+                  nextState.storedMarks.length > 0
+                ) {
+                  editor.view.dispatch(nextState.tr.setStoredMarks([]));
+                }
+              }
+              return lifted;
             }
             return false;
           }
