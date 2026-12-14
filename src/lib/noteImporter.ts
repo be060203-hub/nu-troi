@@ -799,19 +799,10 @@ export function markdownToHtml(md: string): string {
       }
     }
 
-    // Regular paragraph
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== "" &&
-      !/^(#{1,4}\s+|>\s?|[-*+]\s+|\d+\.\s+|(-{3,}|\*{3,}|_{3,})$|\||\$\$|\\\[|<(callout|aside|details|image)\b)/i.test(
-        lines[i].trim()
-      )
-    ) {
-      paraLines.push(lines[i].trim());
-      i += 1;
-    }
-    htmlParts.push(`<p>${inlineMarkdownToHtml(paraLines.join(" "))}</p>`);
+    // Regular paragraph: emit each non-empty line as its own separate <p> block
+    // so every imported paragraph/sub-point can be selected & dragged independently
+    htmlParts.push(`<p>${inlineMarkdownToHtml(trimmed)}</p>`);
+    i += 1;
   }
 
   return htmlParts.join("");
@@ -1278,7 +1269,11 @@ function normalizeTextDelimitersInDom(doc: Document) {
   });
 }
 
-export function sanitizePastedHtml(rawHtml: string): string {
+export function sanitizePastedHtml(
+  rawHtml: string,
+  options?: { splitBr?: boolean }
+): string {
+  const shouldSplitBr = options?.splitBr !== false;
   if (!rawHtml || !rawHtml.trim()) return "";
   if (typeof window === "undefined" || typeof DOMParser === "undefined") {
     return rawHtml;
@@ -1568,14 +1563,40 @@ export function sanitizePastedHtml(rawHtml: string): string {
     }
   }
 
-  // 6. Convert remaining $...$, $$...$$, \(...\), \[...\] in text nodes
+  // 6. Split <p> containing <br> into separate <p> blocks on import/paste so every line is its own block
+  if (shouldSplitBr) {
+    Array.from(doc.body.querySelectorAll("p")).forEach((p) => {
+      if (p.closest("pre, code")) return;
+      if (!p.querySelector("br")) return;
+      const rawParts = p.innerHTML.split(/<br\s*\/?>/i);
+      if (rawParts.length <= 1) return;
+      const styleAttr = p.getAttribute("style");
+      const frag = doc.createDocumentFragment();
+      for (const part of rawParts) {
+        const nextP = doc.createElement("p");
+        if (styleAttr) nextP.setAttribute("style", styleAttr);
+        nextP.innerHTML = part.trim();
+        if (
+          nextP.textContent?.trim() ||
+          nextP.querySelector("img, [data-math-inline], [data-math-block]")
+        ) {
+          frag.appendChild(nextP);
+        }
+      }
+      if (frag.childNodes.length > 0) {
+        p.replaceWith(frag);
+      }
+    });
+  }
+
+  // 7. Convert remaining $...$, $$...$$, \(...\), \[...\] in text nodes
   normalizeTextDelimitersInDom(doc);
 
   return doc.body.innerHTML.trim();
 }
 
 export function normalizeNoteHtml(rawHtml: string): string {
-  return sanitizePastedHtml(rawHtml);
+  return sanitizePastedHtml(rawHtml, { splitBr: false });
 }
 
 function dataUrlToFile(dataUrl: string, filename: string): File {

@@ -167,6 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   })();
 
   const trackShort = activeTrack === "noi" ? "Nội" : "Ngoại";
+  const isTopicPage = pathname.startsWith("/topics");
 
   return (
     <AuthGate>
@@ -176,7 +177,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             className={cn(
               "mx-auto flex h-12 lg:h-14 items-center justify-between gap-2 px-2.5 sm:gap-3 sm:px-4",
-              mobileMode ? "max-w-[480px]" : "max-w-[1160px]"
+              mobileMode
+                ? "max-w-[480px]"
+                : isTopicPage
+                ? "max-w-[1440px] lg:px-6 xl:px-10"
+                : "max-w-[1160px]"
             )}
           >
             {/* Brand */}
@@ -467,6 +472,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             "mx-auto w-full flex-1",
             mobileMode
               ? "max-w-[480px] px-2.5 py-3 pb-16"
+              : isTopicPage
+              ? "max-w-[1440px] px-2 py-2.5 pb-16 sm:px-4 sm:py-4 lg:px-6 xl:px-10 lg:py-5 lg:pb-10"
               : "max-w-[1160px] px-2 py-2.5 pb-16 sm:px-3.5 sm:py-4 lg:px-4 lg:py-5 lg:pb-10"
           )}
         >

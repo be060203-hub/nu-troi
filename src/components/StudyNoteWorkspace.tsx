@@ -239,8 +239,12 @@ export function StudyNoteWorkspace({
   const [addingSection, setAddingSection] = useState(false);
   const [newSectionTitle, setNewSectionTitle] = useState("");
 
-  // Document Outline & Focus Reading Mode & Template Menu
+  // Document Outline (Notion-style right hover rail) & Focus Reading Mode & Template Menu
   const [outlineOpen, setOutlineOpen] = useState(true);
+  const [tocHovered, setTocHovered] = useState(false);
+  const [tocPinned, setTocPinned] = useState(false);
+  const [activeOutlineId, setActiveOutlineId] = useState<string | null>(null);
+  const tocLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
 
@@ -408,8 +412,94 @@ export function StudyNoteWorkspace({
     }));
   }, [sections]);
 
+  const flatOutlineEntries = useMemo(() => {
+    const entries: Array<{
+      id: string;
+      sectionId: string;
+      level: 0 | 1 | 2 | 3;
+      text: string;
+      hasContent: boolean;
+    }> = [];
+    for (const item of outlineItems) {
+      entries.push({
+        id: `sec-${item.sectionId}`,
+        sectionId: item.sectionId,
+        level: 0,
+        text: item.title,
+        hasContent: item.hasContent,
+      });
+      for (const h of item.headings) {
+        entries.push({
+          id: h.id,
+          sectionId: item.sectionId,
+          level: h.level,
+          text: h.text,
+          hasContent: true,
+        });
+      }
+    }
+    return entries;
+  }, [outlineItems]);
+
+  // Scroll-spy to highlight current section/heading on the Notion-style right TOC rail
+  useEffect(() => {
+    if (!outlineOpen || focusMode || flatOutlineEntries.length === 0) return;
+    let rafId: number | null = null;
+    const updateActive = () => {
+      rafId = null;
+      let currentId: string | null = flatOutlineEntries[0]?.id ?? null;
+      for (const entry of flatOutlineEntries) {
+        const el = document.getElementById(entry.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= 150) {
+          currentId = entry.id;
+        } else {
+          break;
+        }
+      }
+      setActiveOutlineId((prev) => (prev === currentId ? prev : currentId));
+    };
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(updateActive);
+    };
+    updateActive();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [outlineOpen, focusMode, flatOutlineEntries, expandedIds]);
+
+  useEffect(() => {
+    return () => {
+      if (tocLeaveTimerRef.current) {
+        clearTimeout(tocLeaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTocMouseEnter = () => {
+    if (tocLeaveTimerRef.current) {
+      clearTimeout(tocLeaveTimerRef.current);
+      tocLeaveTimerRef.current = null;
+    }
+    setTocHovered(true);
+  };
+
+  const handleTocMouseLeave = () => {
+    if (tocLeaveTimerRef.current) {
+      clearTimeout(tocLeaveTimerRef.current);
+    }
+    tocLeaveTimerRef.current = setTimeout(() => {
+      setTocHovered(false);
+    }, 150);
+  };
+
   const scrollToOutlineTarget = (sectionId: string, elementId: string) => {
     setExpandedIds((prev) => ({ ...prev, [sectionId]: true }));
+    setActiveOutlineId(elementId);
     setTimeout(() => {
       const el = document.getElementById(elementId);
       if (el) {
@@ -878,12 +968,19 @@ export function StudyNoteWorkspace({
                     </div>
                   )}
                 </div>
-                <Tooltip label={outlineOpen ? "Ẩn mục lục bài giảng" : "Hiện mục lục bài giảng"}>
+                <Tooltip label={outlineOpen ? "Ẩn thanh mục lục bên phải" : "Hiện thanh mục lục bên phải (rê chuột để mở)"}>
                   <button
                     type="button"
                     onClick={() => {
                       setFocusMode(false);
-                      setOutlineOpen((v) => !v);
+                      setOutlineOpen((v) => {
+                        const next = !v;
+                        if (!next) {
+                          setTocPinned(false);
+                          setTocHovered(false);
+                        }
+                        return next;
+                      });
                     }}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition",
@@ -1014,75 +1111,13 @@ export function StudyNoteWorkspace({
           Không tìm thấy mục nào khớp với &ldquo;{searchQuery}&rdquo;.
         </div>
       ) : (
-        /* Document Outline + Toggle Sections */
+        /* Full-width Toggle Sections (Notion-style right TOC floats on viewport edge) */
         <div
           className={cn(
-            "grid grid-cols-1 gap-4 items-start",
-            outlineOpen && !focusMode && "xl:grid-cols-[230px_1fr]"
+            "w-full space-y-3",
+            focusMode && "mx-auto max-w-4xl"
           )}
         >
-          {outlineOpen && !focusMode && (
-            <aside className="glass-card relative z-[5] xl:sticky xl:top-16 rounded-2xl border border-slate-200/90 bg-white/85 p-2.5 sm:p-3 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95">
-              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-sky-300/15">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-sky-200">
-                  <ListTree className="h-3.5 w-3.5 text-surgical-600 dark:text-sky-400" />
-                  Mục lục bài giảng
-                </span>
-                <span className="font-mono text-[10px] text-slate-400">
-                  {sections.length} mục
-                </span>
-              </div>
-              <nav className="max-h-[34vh] xl:max-h-[70vh] space-y-1 overflow-y-auto pr-1 text-xs">
-                {outlineItems.map((item) => (
-                  <div key={item.sectionId} className="space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        scrollToOutlineTarget(
-                          item.sectionId,
-                          `sec-${item.sectionId}`
-                        )
-                      }
-                      className={cn(
-                        "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition hover:bg-surgical-50 hover:text-surgical-700 dark:hover:bg-sky-500/20 dark:hover:text-sky-200",
-                        item.hasContent
-                          ? "text-slate-800 dark:text-slate-100"
-                          : "text-slate-400 dark:text-slate-500"
-                      )}
-                    >
-                      <span className="truncate">{item.title}</span>
-                    </button>
-                    {item.headings.length > 0 && (
-                      <div className="ml-2.5 space-y-0.5 border-l border-slate-200 pl-2 dark:border-sky-300/20">
-                        {item.headings.map((h) => (
-                          <button
-                            key={h.id}
-                            type="button"
-                            onClick={() =>
-                              scrollToOutlineTarget(item.sectionId, h.id)
-                            }
-                            className={cn(
-                              "block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-surgical-700 dark:text-slate-300/85 dark:hover:bg-sky-500/15 dark:hover:text-sky-200",
-                              h.level === 3 && "pl-3 text-[10.5px]"
-                            )}
-                          >
-                            {h.text}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </nav>
-            </aside>
-          )}
-
-          <div
-            className={cn(
-              "space-y-3",
-              focusMode && "mx-auto w-full max-w-3xl"
-            )}
-          >
             {filteredSections.map((sec, idx) => {
             const isExpanded = normalizedQuery
               ? true
@@ -1468,7 +1503,7 @@ export function StudyNoteWorkspace({
                           startEditing(sec);
                         }}
                         title="Click đúp để chỉnh sửa nhanh"
-                        className="cursor-text"
+                        className="cursor-text px-2 py-1 sm:px-6 lg:px-14 xl:px-20"
                       >
                         <RichNoteRenderer
                           html={sec.contentHtml}
@@ -1510,9 +1545,144 @@ export function StudyNoteWorkspace({
               </div>
             );
           })}
-          </div>
         </div>
       )}
+
+      {/* Notion-style Floating Right-Edge Table of Contents (Hover to reveal) */}
+      {sections.length > 0 &&
+        outlineOpen &&
+        !focusMode &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            onMouseEnter={handleTocMouseEnter}
+            onMouseLeave={handleTocMouseLeave}
+            className="fixed right-2 sm:right-3 top-1/2 z-[45] -translate-y-1/2 flex items-center"
+          >
+            {/* Expanded Floating TOC Panel */}
+            {(tocHovered || tocPinned) && (
+              <aside className="mr-1.5 flex max-h-[72vh] w-[min(290px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-2xl backdrop-blur-md transition-all dark:border-sky-300/20 dark:bg-[#13233d]/95">
+                <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 dark:border-sky-300/15">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-sky-200">
+                    <ListTree className="h-3.5 w-3.5 text-surgical-600 dark:text-sky-400" />
+                    Mục lục
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {sections.length} mục
+                    </span>
+                    {tocPinned && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTocPinned(false);
+                          setTocHovered(false);
+                        }}
+                        title="Đóng mục lục"
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <nav className="flex-1 space-y-1 overflow-y-auto p-2 text-xs">
+                  {outlineItems.map((item) => {
+                    const secTargetId = `sec-${item.sectionId}`;
+                    const isSecActive = activeOutlineId === secTargetId;
+                    return (
+                      <div key={item.sectionId} className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            scrollToOutlineTarget(item.sectionId, secTargetId);
+                            setTocPinned(false);
+                          }}
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition",
+                            isSecActive
+                              ? "bg-surgical-50 text-surgical-700 dark:bg-sky-500/20 dark:text-sky-200"
+                              : item.hasContent
+                              ? "text-slate-800 hover:bg-slate-100/90 hover:text-surgical-700 dark:text-slate-100 dark:hover:bg-sky-500/15 dark:hover:text-sky-200"
+                              : "text-slate-400 hover:bg-slate-100/70 dark:text-slate-500 dark:hover:bg-slate-800/70"
+                          )}
+                        >
+                          <span className="truncate">{item.title}</span>
+                        </button>
+                        {item.headings.length > 0 && (
+                          <div className="ml-2.5 space-y-0.5 border-l border-slate-200/90 pl-2 dark:border-sky-300/20">
+                            {item.headings.map((h) => {
+                              const isHeadingActive = activeOutlineId === h.id;
+                              return (
+                                <button
+                                  key={h.id}
+                                  type="button"
+                                  onClick={() => {
+                                    scrollToOutlineTarget(item.sectionId, h.id);
+                                    setTocPinned(false);
+                                  }}
+                                  className={cn(
+                                    "block w-full truncate rounded-md px-1.5 py-0.5 text-left text-[11px] transition",
+                                    h.level === 3 && "pl-3 text-[10.5px]",
+                                    isHeadingActive
+                                      ? "bg-surgical-50 font-semibold text-surgical-700 dark:bg-sky-500/20 dark:text-sky-200"
+                                      : "text-slate-500 hover:bg-slate-100 hover:text-surgical-700 dark:text-slate-300/85 dark:hover:bg-sky-500/15 dark:hover:text-sky-200"
+                                  )}
+                                >
+                                  {h.text}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+              </aside>
+            )}
+
+            {/* Notion-style Minimalist Tick Rail */}
+            <button
+              type="button"
+              onClick={() => setTocPinned((v) => !v)}
+              aria-label="Mục lục bài giảng"
+              title="Rê chuột hoặc bấm để mở Mục lục"
+              className="group flex flex-col items-end gap-[7px] rounded-xl px-1.5 py-3 transition hover:bg-slate-200/50 dark:hover:bg-slate-800/60"
+            >
+              {flatOutlineEntries.slice(0, 36).map((entry) => {
+                const isActive = activeOutlineId === entry.id;
+                const widthClass =
+                  entry.level === 0
+                    ? isActive
+                      ? "w-5"
+                      : "w-4"
+                    : entry.level <= 2
+                    ? isActive
+                      ? "w-3.5"
+                      : "w-2.5"
+                    : isActive
+                    ? "w-3"
+                    : "w-2";
+                return (
+                  <span
+                    key={entry.id}
+                    className={cn(
+                      "block h-[2px] rounded-full transition-all duration-150",
+                      widthClass,
+                      isActive
+                        ? "bg-surgical-600 dark:bg-sky-400"
+                        : entry.level === 0
+                        ? "bg-slate-400/75 group-hover:bg-slate-500 dark:bg-slate-400/65 dark:group-hover:bg-slate-300"
+                        : "bg-slate-300/80 group-hover:bg-slate-400 dark:bg-slate-500/55 dark:group-hover:bg-slate-400"
+                    )}
+                  />
+                );
+              })}
+            </button>
+          </div>,
+          document.body
+        )}
 
       {/* Floating Ctrl+F Search Bar for Study Note (Portaled to body) */}
       {findBarOpen &&

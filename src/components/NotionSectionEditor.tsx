@@ -722,8 +722,13 @@ export function NotionSectionEditor({
         }
       }
 
-      // Descend into toggleBlock and callout so their inner blocks are also draggable
-      return name === "toggleBlock" || name === "callout" || name === "blockquote";
+      // Descend into toggleBlock, callout, blockquote, and nested list items so sub-items are individually draggable
+      return (
+        name === "toggleBlock" ||
+        name === "callout" ||
+        name === "blockquote" ||
+        ((name === "listItem" || name === "taskItem") && node.childCount > 1)
+      );
     });
 
     return result;
@@ -1357,7 +1362,7 @@ export function NotionSectionEditor({
     editorProps: {
       attributes: {
         class: cn(
-          "min-h-[180px] pr-2 sm:pr-3.5 py-2.5 sm:py-3 focus:outline-none",
+          "min-h-[180px] py-3 sm:py-4 focus:outline-none",
           RICH_NOTE_PROSE_CLASS
         ),
       },
@@ -2330,7 +2335,7 @@ export function NotionSectionEditor({
     [computePointerDropTarget, executeMultiDropAction]
   );
 
-  // Notion-style Marquee Lasso selection when dragging in the left gutter margin
+  // Notion-style Marquee Lasso selection when dragging in EITHER left or right margin
   const handleGutterMarqueeStart = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 || isPointerDraggingRef.current) return;
@@ -2346,11 +2351,19 @@ export function NotionSectionEditor({
       const container = editorContainerRef.current;
       if (!container) return;
       const containerRect = container.getBoundingClientRect();
-      const relX = e.clientX - containerRect.left;
+      const pmEl = container.querySelector(".ProseMirror") as HTMLElement | null;
+      const pmRect = pmEl ? pmEl.getBoundingClientRect() : null;
 
-      // Never trigger gutter marquee when clicking inside a table cell or editor content area
+      // Never trigger gutter marquee when clicking inside a table cell or inside the editor text column
       const insideTable = Boolean(targetEl.closest("table, td, th"));
-      if (insideTable || relX > 24) {
+      const inLeftMargin = pmRect
+        ? e.clientX < pmRect.left + 4
+        : e.clientX - containerRect.left <= 32;
+      const inRightMargin = pmRect
+        ? e.clientX > pmRect.right - 4
+        : containerRect.right - e.clientX <= 32;
+
+      if (insideTable || (!inLeftMargin && !inRightMargin)) {
         // Mark pointer-selecting so BubbleMenu waits until mouse release instead of re-rendering mid-drag
         isPointerSelectingRef.current = true;
         if (bubbleOpenRef.current) {
@@ -2396,8 +2409,24 @@ export function NotionSectionEditor({
         const blocks = collectDraggableBlocks();
         const hitPositions: number[] = [];
         for (const b of blocks) {
-          // Prefer top-level / direct blocks intersecting the vertical marquee sweep
-          if (b.rect.bottom >= minY && b.rect.top <= maxY) {
+          // For list items with nested sub-lists, test the item's own first-line rect
+          // so marquee-selecting only sub-items does not accidentally capture the parent item
+          let checkTop = b.rect.top;
+          let checkBottom = b.rect.bottom;
+          if (
+            (b.nodeName === "listItem" || b.nodeName === "taskItem") &&
+            b.dom.querySelector("ul, ol")
+          ) {
+            const firstChildEl = b.dom.firstElementChild as HTMLElement | null;
+            if (firstChildEl) {
+              const firstRect = firstChildEl.getBoundingClientRect();
+              if (firstRect.height > 0) {
+                checkTop = firstRect.top;
+                checkBottom = firstRect.bottom;
+              }
+            }
+          }
+          if (checkBottom >= minY && checkTop <= maxY) {
             // Skip child blocks if their ancestor is already hit
             const end = b.pos + b.size;
             const nestedInHit = hitPositions.some((hp) => {
@@ -4135,7 +4164,7 @@ export function NotionSectionEditor({
             setBlockHandle(null);
           }
         }}
-        className="relative z-10 pl-6 sm:pl-8 lg:pl-10"
+        className="relative z-10 pl-7 pr-4 sm:pl-12 sm:pr-12 lg:pl-20 lg:pr-20 xl:pl-24 xl:pr-24"
       >
         {/* Multi-Block Selection Blue Highlight Overlays */}
         {selectedBlockOverlays.map((ov) => (
