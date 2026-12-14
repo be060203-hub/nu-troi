@@ -126,6 +126,9 @@ function UnifiedDocumentsContent() {
   const [customOrderIds, setCustomOrderIds] = useState<string[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
+  const [bookCustomOrderIds, setBookCustomOrderIds] = useState<string[]>([]);
+  const [draggedBookId, setDraggedBookId] = useState<string | null>(null);
+  const [dragOverBookId, setDragOverBookId] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   // Restore saved view state on mount or track change
@@ -184,6 +187,9 @@ function UnifiedDocumentsContent() {
   const customOrderScopeKey = activeSubject
     ? `topics:${activeTrack}:${activeSubject.id}`
     : "";
+  const bookOrderScopeKey = activeSubject
+    ? `books:${activeTrack}:${activeSubject.id}`
+    : "";
 
   useEffect(() => {
     if (!customOrderScopeKey) {
@@ -192,6 +198,14 @@ function UnifiedDocumentsContent() {
     }
     setCustomOrderIds(loadCustomOrder(customOrderScopeKey));
   }, [customOrderScopeKey]);
+
+  useEffect(() => {
+    if (!bookOrderScopeKey) {
+      setBookCustomOrderIds([]);
+      return;
+    }
+    setBookCustomOrderIds(loadCustomOrder(bookOrderScopeKey));
+  }, [bookOrderScopeKey]);
 
   // Map resourceId -> Resource
   const resourceMap = useMemo(
@@ -292,21 +306,36 @@ function UnifiedDocumentsContent() {
   };
 
   // Column 2 data: Books & textbooks for active subject
-  const subjectBooks = useMemo(() => {
+  const orderedSubjectBooks = useMemo(() => {
     if (!activeSubject) return [];
-    return visibleResources.filter((r) => {
+    const base = visibleResources.filter((r) => {
       if (r.subjectId !== activeSubject.id) return false;
       // Exclude slide-only items already attached to a specific topic
       if (r.resourceType === "slide" && linkedSlideIds.has(r.id)) return false;
-      if (normQ) {
-        return (
-          normalizeVN(r.title).includes(normQ) ||
-          normalizeVN(r.sourceLabel).includes(normQ)
-        );
-      }
       return true;
     });
-  }, [activeSubject, visibleResources, linkedSlideIds, normQ]);
+    return applyCustomOrder(base, bookCustomOrderIds);
+  }, [activeSubject, visibleResources, linkedSlideIds, bookCustomOrderIds]);
+
+  const allSubjectBookIdsInOrder = useMemo(
+    () => orderedSubjectBooks.map((b) => b.id),
+    [orderedSubjectBooks]
+  );
+
+  const persistCustomBookOrder = (nextIds: string[]) => {
+    if (!bookOrderScopeKey) return;
+    setBookCustomOrderIds(nextIds);
+    saveCustomOrder(bookOrderScopeKey, nextIds);
+  };
+
+  const subjectBooks = useMemo(() => {
+    if (!normQ) return orderedSubjectBooks;
+    return orderedSubjectBooks.filter(
+      (r) =>
+        normalizeVN(r.title).includes(normQ) ||
+        normalizeVN(r.sourceLabel).includes(normQ)
+    );
+  }, [orderedSubjectBooks, normQ]);
 
   // --- Modals ---
   // 1. Add/Edit Topic Modal
@@ -1285,30 +1314,106 @@ function UnifiedDocumentsContent() {
               </p>
             ) : (
               <div className="space-y-2">
-                {subjectBooks.map((book) => (
+                {subjectBooks.map((book, idx) => {
+                  const isBookDragOver =
+                    dragOverBookId === book.id && draggedBookId !== book.id;
+                  return (
                   <div
                     key={book.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggedBookId(book.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", book.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggedBookId || draggedBookId === book.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragOverBookId !== book.id) setDragOverBookId(book.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverBookId === book.id) setDragOverBookId(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!draggedBookId) return;
+                      e.preventDefault();
+                      const next = moveItemInOrder(
+                        allSubjectBookIdsInOrder,
+                        draggedBookId,
+                        book.id
+                      );
+                      persistCustomBookOrder(next);
+                      setDraggedBookId(null);
+                      setDragOverBookId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedBookId(null);
+                      setDragOverBookId(null);
+                    }}
                     title={book.title}
-                    className="group relative flex items-start justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/50"
+                    className={cn(
+                      "group relative flex items-start justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/50",
+                      draggedBookId === book.id && "opacity-45",
+                      isBookDragOver && "border-t-2 border-t-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30"
+                    )}
                   >
-                    <div className="min-w-0 flex-1">
-                      <p
-                        title={book.title}
-                        className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100"
-                      >
-                        {isPrivateMaterialUrl(book.driveUrl) && (
-                          <Lock className="mr-1 inline h-3 w-3 text-emerald-500" />
-                        )}
-                        {book.title}
-                      </p>
-                      {book.sourceLabel && (
-                        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {book.sourceLabel}
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <div className="flex shrink-0 flex-col items-center gap-0.5 pt-0.5">
+                        <span
+                          title="Kéo thả để đổi thứ tự sách"
+                          className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="flex items-center gap-0.5 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              persistCustomBookOrder(
+                                shiftItemInOrder(allSubjectBookIdsInOrder, book.id, -1)
+                              )
+                            }
+                            title="Đưa sách lên"
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          >
+                            <ArrowUp className="h-2.5 w-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx >= subjectBooks.length - 1}
+                            onClick={() =>
+                              persistCustomBookOrder(
+                                shiftItemInOrder(allSubjectBookIdsInOrder, book.id, 1)
+                              )
+                            }
+                            title="Đưa sách xuống"
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          >
+                            <ArrowDown className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          title={book.title}
+                          className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100"
+                        >
+                          {isPrivateMaterialUrl(book.driveUrl) && (
+                            <Lock className="mr-1 inline h-3 w-3 text-emerald-500" />
+                          )}
+                          {book.title}
                         </p>
-                      )}
-                      {/* Hover floating full-title tooltip */}
-                      <div className="pointer-events-none invisible absolute left-2 right-2 -top-2 z-30 -translate-y-full rounded-lg border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-medium text-white shadow-xl opacity-0 transition group-hover:visible group-hover:opacity-100">
-                        {book.title}
+                        {book.sourceLabel && (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            {book.sourceLabel}
+                          </p>
+                        )}
+                        {/* Hover floating full-title tooltip */}
+                        <div className="pointer-events-none invisible absolute left-2 right-2 -top-2 z-30 -translate-y-full rounded-lg border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-medium text-white shadow-xl opacity-0 transition group-hover:visible group-hover:opacity-100">
+                          {book.title}
+                        </div>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1 pt-0.5">
@@ -1349,7 +1454,8 @@ function UnifiedDocumentsContent() {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
