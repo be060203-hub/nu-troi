@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Edit3,
   FileCheck2,
   FileText,
   GripVertical,
@@ -39,7 +40,7 @@ import {
   type QuizQuestion,
 } from "@/types/quiz";
 import { StatusSelect } from "@/components/StatusBadge";
-import type { ExamPaper, ExamScope, Topic } from "@/types";
+import type { ExamPaper, ExamPaperStatus, ExamScope, Topic } from "@/types";
 import {
   addDaysISO,
   cn,
@@ -162,6 +163,7 @@ function ExamsPageContent() {
     saveQuizToBank,
     removeQuizFromBank,
     addExamPaper,
+    updateExamPaper,
     deleteExamPaper,
     getExamDeadline,
     setExamDeadline,
@@ -267,6 +269,67 @@ function ExamsPageContent() {
     dateISO: string | null;
     topics: Topic[];
   } | null>(null);
+
+  // Edit Exam Paper Modal state
+  const [editingPaper, setEditingPaper] = useState<ExamPaper | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editSubjectId, setEditSubjectId] = useState("");
+  const [editYear, setEditYear] = useState("");
+  const [editDeadline, setEditDeadline] = useState("");
+  const [editTopicLabel, setEditTopicLabel] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editStatus, setEditStatus] = useState<ExamPaperStatus>("in_progress");
+  const [editFileUrl, setEditFileUrl] = useState("");
+
+  const openEditPaperModal = (paper: ExamPaper) => {
+    setEditingPaper(paper);
+    setEditTitle(paper.title);
+    setEditSubjectId(paper.subjectId || "");
+    setEditYear(paper.year ? String(paper.year) : "");
+    setEditDeadline(getExamDeadline(paper.id) || paper.reviewDate || "");
+    setEditTopicLabel(paper.topicLabel || "");
+    setEditNotes(paper.notes || "");
+    setEditStatus(paper.status || "in_progress");
+    setEditFileUrl(paper.fileUrl || "");
+  };
+
+  const handleSaveEditPaper = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPaper || !editTitle.trim()) return;
+    const trimmedTitle = editTitle.trim();
+    const nextSubjectId = editSubjectId || null;
+    const parsedYear = editYear.trim()
+      ? Number.parseInt(editYear.trim(), 10) || null
+      : null;
+    const nextDeadline = editDeadline.trim() || null;
+
+    updateExamPaper({
+      ...editingPaper,
+      title: trimmedTitle,
+      subjectId: nextSubjectId,
+      year: parsedYear,
+      reviewDate: nextDeadline,
+      topicLabel: editTopicLabel.trim() || null,
+      notes: editNotes.trim(),
+      status: editStatus,
+      fileUrl: editFileUrl.trim(),
+    });
+    setExamDeadline(editingPaper.id, nextDeadline);
+
+    const existingQuiz = quizBank[editingPaper.id];
+    if (
+      existingQuiz &&
+      (existingQuiz.title !== trimmedTitle ||
+        existingQuiz.subjectId !== nextSubjectId)
+    ) {
+      saveQuizToBank({
+        ...existingQuiz,
+        title: trimmedTitle,
+        subjectId: nextSubjectId,
+      });
+    }
+    setEditingPaper(null);
+  };
 
   const [activeQuiz, setActiveQuiz] = useState<QuizBankItem | null>(null);
   const [activeQuizIsEphemeral, setActiveQuizIsEphemeral] = useState(false);
@@ -400,7 +463,14 @@ function ExamsPageContent() {
         if (!q) return true;
         return (
           normalizeVN(p.title).includes(q) ||
-          String(p.year || "").includes(q)
+          normalizeVN(p.notes || "").includes(q) ||
+          normalizeVN(p.topicLabel || "").includes(q) ||
+          String(p.year || "").includes(q) ||
+          Boolean(
+            quiz?.questions.some((qq) =>
+              normalizeVN(qq.sectionLabel || "").includes(q)
+            )
+          )
         );
       });
 
@@ -747,7 +817,7 @@ function ExamsPageContent() {
       reviewDate: groupDateISO,
       reviewTime: null,
       status: "in_progress",
-      notes: `Tổng hợp từ ${includedTopicTitles.length} bài: ${includedTopicTitles.join(", ")}`,
+      notes: `Bài gồm: ${includedTopicTitles.join(", ")}`,
       track: activeTrack,
     });
 
@@ -766,6 +836,7 @@ function ExamsPageContent() {
 
   const importDeadlineMarkdownExam = (
     groupDateISO: string | null,
+    topicsInGroup: Topic[],
     opts: {
       title: string;
       questions: QuizQuestion[];
@@ -782,18 +853,27 @@ function ExamsPageContent() {
       ? opts.title
       : `${opts.title} (${finalQuestions.length} câu)`;
 
+    const topicNames = topicsInGroup.map((t) => t.title).filter(Boolean);
+    const notesText =
+      topicNames.length > 0
+        ? `Bài gồm: ${topicNames.join(", ")}`
+        : "Đề tổng hợp import từ file .md theo mốc deadline";
+
     const created = addExamPaper({
       title: examTitle,
       subjectId: activeTopicSubject?.id || null,
       examScope: "full",
       topicId: null,
-      topicLabel: "Tổng hợp theo deadline (.md)",
+      topicLabel:
+        topicNames.length > 0
+          ? `Tổng hợp ${topicNames.length} bài`
+          : "Tổng hợp theo deadline (.md)",
       year: opts.year || new Date().getFullYear(),
       fileUrl: "",
       reviewDate: groupDateISO,
       reviewTime: null,
       status: "in_progress",
-      notes: "Đề tổng hợp import từ file .md theo mốc deadline",
+      notes: notesText,
       track: activeTrack,
     });
 
@@ -928,14 +1008,31 @@ function ExamsPageContent() {
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h4
-                className={cn(
-                  "truncate font-bold text-slate-900 dark:text-slate-100",
-                  opts?.compact ? "text-xs" : "text-sm"
-                )}
-              >
-                {paper.title}
-              </h4>
+              {quiz ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveQuizIsEphemeral(false);
+                    setActiveQuiz(quiz);
+                  }}
+                  title="Bấm trực tiếp vào tên đề để mở làm bài"
+                  className={cn(
+                    "truncate text-left font-bold text-slate-900 transition hover:text-emerald-600 hover:underline dark:text-slate-100 dark:hover:text-emerald-400",
+                    opts?.compact ? "text-xs" : "text-sm"
+                  )}
+                >
+                  {paper.title}
+                </button>
+              ) : (
+                <h4
+                  className={cn(
+                    "truncate font-bold text-slate-900 dark:text-slate-100",
+                    opts?.compact ? "text-xs" : "text-sm"
+                  )}
+                >
+                  {paper.title}
+                </h4>
+              )}
               {opts?.showSubjectBadge && sub && (
                 <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {sub.name}
@@ -957,6 +1054,14 @@ function ExamsPageContent() {
                 </span>
               )}
             </div>
+            {(paper.notes?.trim() || paper.topicLabel?.trim()) && (
+              <p
+                className="mt-0.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400"
+                title={paper.notes || paper.topicLabel || ""}
+              >
+                {paper.notes?.trim() || paper.topicLabel}
+              </p>
+            )}
           </div>
         </div>
 
@@ -1008,17 +1113,6 @@ function ExamsPageContent() {
             <>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveQuizIsEphemeral(false);
-                  setActiveQuiz(quiz);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-              >
-                <Play className="h-3.5 w-3.5" />
-                Làm đề
-              </button>
-              <button
-                type="button"
                 onClick={() =>
                   exportQuizToMarkdown(quiz, {
                     subjectName: sub?.name || activeTopicSubject?.name || "",
@@ -1052,6 +1146,15 @@ function ExamsPageContent() {
               Nạp đề (.md / thủ công)
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => openEditPaperModal(paper)}
+            title="Sửa tên đề & thông tin đề thi"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"
@@ -1591,7 +1694,7 @@ function ExamsPageContent() {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm tên đề thi hoặc năm..."
+                  placeholder="Tìm tên đề thi, tên bài học hoặc năm..."
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
@@ -2269,18 +2372,31 @@ function ExamsPageContent() {
         getProgressStatus={(tid) => getProgress(activeMember.id, tid).status}
         onLaunchCustomQuiz={({ quiz, saveToBank, subjectId }) => {
           if (saveToBank) {
+            const topicLabels = Array.from(
+              new Set(
+                quiz.questions
+                  .map((q) => q.sectionLabel?.trim())
+                  .filter((v): v is string => Boolean(v))
+              )
+            );
             const created = addExamPaper({
               title: quiz.title,
               subjectId,
               examScope: "full",
               topicId: null,
-              topicLabel: "Tổng hợp theo bài",
+              topicLabel:
+                topicLabels.length > 0
+                  ? `Tổng hợp ${topicLabels.length} bài`
+                  : "Tổng hợp theo bài",
               year: new Date().getFullYear(),
               fileUrl: "",
               reviewDate: null,
               reviewTime: null,
               status: "in_progress",
-              notes: "Đề tổng hợp tùy chọn theo bài học",
+              notes:
+                topicLabels.length > 0
+                  ? `Bài gồm: ${topicLabels.join(", ")}`
+                  : "Đề tổng hợp tùy chọn theo bài học",
               track: activeTrack,
             });
             const savedQuiz: QuizBankItem = {
@@ -2316,10 +2432,164 @@ function ExamsPageContent() {
         onImportMarkdownExam={(opts) =>
           importDeadlineMarkdownExam(
             deadlineCompositeModal?.dateISO ?? null,
+            deadlineCompositeModal?.topics || [],
             opts
           )
         }
       />
+
+      {/* Edit Exam Paper Metadata Modal */}
+      {editingPaper && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+                <Edit3 className="h-4 w-4 text-sky-500" />
+                Sửa thông tin đề thi
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingPaper(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditPaper} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Tên đề thi *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                    Môn học
+                  </label>
+                  <select
+                    value={editSubjectId}
+                    onChange={(e) => setEditSubjectId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  >
+                    <option value="">Đề chung / Tổng hợp</option>
+                    {displayedSubjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                    Năm thi
+                  </label>
+                  <input
+                    type="number"
+                    value={editYear}
+                    onChange={(e) => setEditYear(e.target.value)}
+                    placeholder="2026"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                    Deadline
+                  </label>
+                  <input
+                    type="date"
+                    value={editDeadline}
+                    onChange={(e) => setEditDeadline(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                    Trạng thái
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as ExamPaperStatus)
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  >
+                    <option value="upcoming">Sắp tới</option>
+                    <option value="in_progress">Đang làm</option>
+                    <option value="reviewed">Đã ôn xong</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Nhãn / Phạm vi ngắn
+                </label>
+                <input
+                  type="text"
+                  value={editTopicLabel}
+                  onChange={(e) => setEditTopicLabel(e.target.value)}
+                  placeholder="VD: Tổng hợp 5 bài, Ca 1, Đề thi thử..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Tên các bài học bên dưới / Ghi chú (hiển thị &amp; dùng để search)
+                </label>
+                <textarea
+                  rows={3}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="VD: Bài gồm: Đái tháo đường thai kỳ, Rối loạn tăng huyết áp thai kỳ..."
+                  className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Link file gốc (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={editFileUrl}
+                  onChange={(e) => setEditFileUrl(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPaper(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-sky-600 px-4 py-2 font-semibold text-white shadow-xs hover:bg-sky-700"
+                >
+                  Lưu thay đổi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Study & Annotate Runner */}
       {activeQuiz && (
