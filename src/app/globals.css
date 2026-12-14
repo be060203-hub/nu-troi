@@ -747,6 +747,8 @@
 /* Resizable Table Handles & Cell Selection (ProseMirror / Tiptap) */
 .ProseMirror .tableWrapper {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
   margin: 0.75rem 0;
 }
 
@@ -758,7 +760,25 @@
 .ProseMirror th,
 .ProseMirror td {
   position: relative;
-  min-width: 60px;
+  min-width: 72px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+@media (max-width: 900px) {
+  .notion-note-prose table,
+  .ProseMirror table {
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+
+  .notion-note-prose th,
+  .notion-note-prose td,
+  .ProseMirror th,
+  .ProseMirror td {
+    padding: 0.35rem 0.45rem;
+    min-width: 64px;
+  }
 }
 
 .ProseMirror .column-resize-handle {

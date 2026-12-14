@@ -175,7 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-[45] border-b border-white/10 bg-surgical-900/95 text-white shadow-sm backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95">
           <div
             className={cn(
-              "mx-auto flex h-14 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4",
+              "mx-auto flex h-12 lg:h-14 items-center justify-between gap-2 px-2.5 sm:gap-3 sm:px-4",
               mobileMode ? "max-w-[480px]" : "max-w-[1160px]"
             )}
           >
@@ -466,8 +466,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className={cn(
             "mx-auto w-full flex-1",
             mobileMode
-              ? "max-w-[480px] px-3 py-3.5 pb-24"
-              : "max-w-[1160px] px-3 py-4 pb-24 sm:px-4 sm:py-5 lg:pb-10"
+              ? "max-w-[480px] px-2.5 py-3 pb-16"
+              : "max-w-[1160px] px-2 py-2.5 pb-16 sm:px-3.5 sm:py-4 lg:px-4 lg:py-5 lg:pb-10"
           )}
         >
           {children}
@@ -476,7 +476,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile Bottom Nav — 4 primary tabs */}
         <nav
           className={cn(
-            "fixed inset-x-0 bottom-0 z-30 items-center justify-around border-t border-slate-200 bg-white/95 py-2 backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95",
+            "fixed inset-x-0 bottom-0 z-30 items-center justify-around border-t border-slate-200 bg-white/95 py-1 backdrop-blur-md dark:border-sky-300/15 dark:bg-[#0c1729]/95",
             mobileMode ? "flex" : "flex lg:hidden"
           )}
         >
@@ -488,7 +488,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold",
+                  "flex flex-col items-center gap-0.5 px-3 py-0.5 text-[10px] font-semibold",
                   active
                     ? "text-surgical-700 dark:text-sky-300"
                     : "text-slate-500 dark:text-slate-400"

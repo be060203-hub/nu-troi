@@ -643,11 +643,11 @@ export function StudyNoteWorkspace({
       {/* Top Toolbar */}
       <div
         className={cn(
-          "glass-card relative overflow-visible rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95",
+          "glass-card relative overflow-visible rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 sm:p-3.5 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95",
           templateMenuOpen ? "z-[35]" : "z-20"
         )}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={cn(
@@ -928,7 +928,7 @@ export function StudyNoteWorkspace({
           )}
         >
           {outlineOpen && !focusMode && (
-            <aside className="glass-card relative z-[5] xl:sticky xl:top-16 rounded-2xl border border-slate-200/90 bg-white/85 p-3 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95">
+            <aside className="glass-card relative z-[5] xl:sticky xl:top-16 rounded-2xl border border-slate-200/90 bg-white/85 p-2.5 sm:p-3 shadow-sm dark:border-sky-300/20 dark:bg-[#152540]/95">
               <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-sky-300/15">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-sky-200">
                   <ListTree className="h-3.5 w-3.5 text-surgical-600 dark:text-sky-400" />
@@ -938,7 +938,7 @@ export function StudyNoteWorkspace({
                   {sections.length} mục
                 </span>
               </div>
-              <nav className="max-h-[70vh] space-y-1 overflow-y-auto pr-1 text-xs">
+              <nav className="max-h-[34vh] xl:max-h-[70vh] space-y-1 overflow-y-auto pr-1 text-xs">
                 {outlineItems.map((item) => (
                   <div key={item.sectionId} className="space-y-0.5">
                     <button
@@ -1017,7 +1017,7 @@ export function StudyNoteWorkspace({
                 )}
               >
                 {/* Toggle Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl bg-slate-50/70 px-3.5 py-2.5 dark:bg-[#1b3052]/80">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-t-2xl bg-slate-50/70 px-2.5 py-2 sm:px-3.5 sm:py-2.5 dark:bg-[#1b3052]/80">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <Tooltip label={isExpanded ? "Thu gọn mục" : "Mở rộng mục"}>
                       <button
@@ -1123,7 +1123,7 @@ export function StudyNoteWorkspace({
                         )}
                       >
                         <History className="h-3 w-3" />
-                        Lịch sử sửa ({revisions.length})
+                        <span className="hidden md:inline">Lịch sử sửa </span>({revisions.length})
                       </button>
                     </Tooltip>
 
@@ -1133,14 +1133,15 @@ export function StudyNoteWorkspace({
                         onClick={() => startEditing(sec)}
                         className="inline-flex items-center gap-1 rounded-lg bg-surgical-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-surgical-700"
                       >
-                        <Pencil className="h-3 w-3" /> Chỉnh sửa
+                        <Pencil className="h-3 w-3" />
+                        <span>Sửa<span className="hidden md:inline"> bài</span></span>
                       </button>
                     ) : (
                       <>
                         {saveBadge !== "idle" && (
                           <span
                             className={cn(
-                              "hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                              "hidden md:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
                               saveBadge === "saving"
                                 ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
                                 : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
@@ -1159,7 +1160,8 @@ export function StudyNoteWorkspace({
                             onClick={() => saveEditing(sec, false)}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
-                            <Save className="h-3 w-3" /> Lưu mục này
+                            <Save className="h-3 w-3" />
+                            <span>Lưu<span className="hidden md:inline"> mục này</span></span>
                           </button>
                         </Tooltip>
                         <button
@@ -1353,7 +1355,7 @@ export function StudyNoteWorkspace({
 
                 {/* Body */}
                 {isExpanded && (
-                  <div className="border-t border-slate-100 p-3.5 dark:border-slate-800/80">
+                  <div className="border-t border-slate-100 p-2 sm:p-3.5 dark:border-slate-800/80">
                     {isEditing ? (
                       <NotionSectionEditor
                         initialHtml={initialDraftHtml}

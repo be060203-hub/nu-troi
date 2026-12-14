@@ -256,7 +256,7 @@ export function NotionSectionEditor({
   const [caseMenuOpen, setCaseMenuOpen] = useState(false);
   const [symbolMenuOpen, setSymbolMenuOpen] = useState(false);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
-  const [cellBgMenuOpen, setCellBgMenuOpen] = useState(false);
+  const [tableMenuOpen, setTableMenuOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState("");
   const [mathMode, setMathMode] = useState<"inline" | "block">("inline");
   const [mathLatexInput, setMathLatexInput] = useState("");
@@ -329,6 +329,7 @@ export function NotionSectionEditor({
   } | null>(null);
   const dropTargetRef = useRef<DropTarget | null>(null);
   const isPointerDraggingRef = useRef(false);
+  const isPointerSelectingRef = useRef(false);
   const suppressNextGripClickRef = useRef(false);
 
   // Find & Replace state (Ctrl+F / Ctrl+H)
@@ -373,7 +374,7 @@ export function NotionSectionEditor({
     setCaseMenuOpen(false);
     setSymbolMenuOpen(false);
     setLinkMenuOpen(false);
-    setCellBgMenuOpen(false);
+    setTableMenuOpen(false);
     setBlockMenuOpen(false);
   }, []);
 
@@ -465,8 +466,19 @@ export function NotionSectionEditor({
     }
 
     // 2. Floating selection toolbar check
+    // Suppress BubbleMenu during active pointer drag so mid-drag re-renders never disrupt text selection,
+    // and hide text BubbleMenu when ProseMirror CellSelection (multi-cell box) is active.
+    const isCellSelection = "$anchorCell" in selection;
+    if (isPointerSelectingRef.current) {
+      if (bubbleOpenRef.current) {
+        setBubbleOpen(false);
+      }
+      return;
+    }
+
     if (
       !empty &&
+      !isCellSelection &&
       !ed.isActive("image") &&
       !ed.isActive("mathInline") &&
       !ed.isActive("mathBlock")
@@ -476,11 +488,20 @@ export function NotionSectionEditor({
         const end = view.coordsAtPos(to);
         const midX = (start.left + end.left) / 2;
         const topY = Math.min(start.top, end.top);
+        const bottomY = Math.max(start.bottom, end.bottom);
+        const menuWidth = Math.min(350, window.innerWidth - 16);
         const clampedLeft = Math.min(
-          window.innerWidth - 370,
-          Math.max(12, midX - 180)
+          window.innerWidth - menuWidth - 8,
+          Math.max(8, midX - menuWidth / 2)
         );
-        const clampedTop = Math.max(8, topY - 48);
+        const toolbarBottom =
+          toolbarRef.current?.getBoundingClientRect().bottom ?? 56;
+        const minSafeTop = Math.max(8, toolbarBottom + 8);
+        const preferredTop = topY - 48;
+        const clampedTop =
+          preferredTop >= minSafeTop
+            ? preferredTop
+            : Math.min(window.innerHeight - 54, Math.max(minSafeTop, bottomY + 10));
         if (
           Math.abs(clampedTop - lastBubblePosRef.current.top) >= 2 ||
           Math.abs(clampedLeft - lastBubblePosRef.current.left) >= 2
@@ -1275,7 +1296,7 @@ export function NotionSectionEditor({
     editorProps: {
       attributes: {
         class: cn(
-          "min-h-[180px] pr-3.5 py-3 focus:outline-none",
+          "min-h-[180px] pr-2 sm:pr-3.5 py-2.5 sm:py-3 focus:outline-none",
           RICH_NOTE_PROSE_CLASS
         ),
       },
@@ -1559,6 +1580,23 @@ export function NotionSectionEditor({
     };
   }, [slashOpen, bubbleOpen, updateSlashAndBubble]);
 
+  // Re-show BubbleMenu cleanly after pointer drag-selection ends
+  useEffect(() => {
+    const handlePointerEnd = () => {
+      if (!isPointerSelectingRef.current) return;
+      isPointerSelectingRef.current = false;
+      requestAnimationFrame(() => {
+        updateSlashAndBubble();
+      });
+    };
+    window.addEventListener("pointerup", handlePointerEnd, true);
+    window.addEventListener("pointercancel", handlePointerEnd, true);
+    return () => {
+      window.removeEventListener("pointerup", handlePointerEnd, true);
+      window.removeEventListener("pointercancel", handlePointerEnd, true);
+    };
+  }, [updateSlashAndBubble]);
+
   // Close toolbar dropdowns and block menu when clicking outside
   useEffect(() => {
     const handleDocMouseDown = (e: MouseEvent) => {
@@ -1582,7 +1620,7 @@ export function NotionSectionEditor({
         setCaseMenuOpen(false);
         setSymbolMenuOpen(false);
         setLinkMenuOpen(false);
-        setCellBgMenuOpen(false);
+        setTableMenuOpen(false);
       }
       if (
         editorContainerRef.current &&
@@ -2204,8 +2242,14 @@ export function NotionSectionEditor({
       const containerRect = container.getBoundingClientRect();
       const relX = e.clientX - containerRect.left;
 
-      // Only start marquee lasso if pointer down is in the left gutter (0..38px)
-      if (relX > 38) {
+      // Never trigger gutter marquee when clicking inside a table cell or editor content area
+      const insideTable = Boolean(targetEl.closest("table, td, th"));
+      if (insideTable || relX > 24) {
+        // Mark pointer-selecting so BubbleMenu waits until mouse release instead of re-rendering mid-drag
+        isPointerSelectingRef.current = true;
+        if (bubbleOpenRef.current) {
+          setBubbleOpen(false);
+        }
         if (selectedBlockPositionsRef.current.length > 0) {
           setSelectedBlockPositions([]);
           selectionAnchorPosRef.current = null;
@@ -2917,7 +2961,7 @@ export function NotionSectionEditor({
 
   const btnClass = (active?: boolean) =>
     cn(
-      "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors",
+      "inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors",
       active
         ? "bg-surgical-600 text-white shadow-sm"
         : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -2940,9 +2984,9 @@ export function NotionSectionEditor({
       {/* Sticky Top Toolbar + Find/Replace Container */}
       <div
         ref={toolbarRef}
-        className="sticky top-[56px] z-30 rounded-t-xl border-b border-slate-200 bg-slate-50/95 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
+        className="sticky top-[48px] lg:top-[56px] z-30 rounded-t-xl border-b border-slate-200 bg-slate-50/95 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
       >
-      <div className="flex flex-wrap items-center gap-1 overflow-visible px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 overflow-visible px-1.5 sm:px-2.5 py-1 sm:py-1.5">
         <Tooltip label="Tiêu đề lớn (H2)">
           <button
             type="button"
@@ -3260,7 +3304,7 @@ export function NotionSectionEditor({
             className={btnClass(editor.isActive("toggleBlock"))}
           >
             <ListCollapse className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Toggle</span>
+            <span className="hidden md:inline">Toggle</span>
           </button>
         </Tooltip>
 
@@ -3277,7 +3321,7 @@ export function NotionSectionEditor({
               className={btnClass(mathMenuOpen)}
             >
               <Sigma className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">LaTeX</span>
+              <span className="hidden md:inline">LaTeX</span>
             </button>
           </Tooltip>
           {mathMenuOpen && (
@@ -3422,109 +3466,133 @@ export function NotionSectionEditor({
 
         <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
-        {/* Table controls */}
-        <Tooltip label="Chèn bảng 3×3">
-          <button
-            type="button"
-            onClick={() =>
-              editor
-                .chain()
-                .focus()
-                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                .run()
+        {/* Table controls (zero layout shift: table actions live in a compact popover) */}
+        <div className="relative">
+          <Tooltip
+            label={
+              editor.isActive("table")
+                ? "Tùy chỉnh bảng (thêm/xóa dòng, cột, gộp ô, màu ô)"
+                : "Chèn bảng 3×3"
             }
-            className={btnClass(editor.isActive("table"))}
           >
-            <Table2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Bảng</span>
-          </button>
-        </Tooltip>
-        {editor.isActive("table") && (
-          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
-            <Tooltip label="Thêm dòng bên trên">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().addRowBefore().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                +Dòng trên
-              </button>
-            </Tooltip>
-            <Tooltip label="Thêm dòng bên dưới">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().addRowAfter().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                +Dòng dưới
-              </button>
-            </Tooltip>
-            <Tooltip label="Thêm cột bên trái">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().addColumnBefore().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                +Cột trái
-              </button>
-            </Tooltip>
-            <Tooltip label="Thêm cột bên phải">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().addColumnAfter().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                +Cột phải
-              </button>
-            </Tooltip>
-            <Tooltip label="Gộp các ô đang chọn">
-              <button
-                type="button"
-                disabled={!editor.can().mergeCells()}
-                onClick={() => editor.chain().focus().mergeCells().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                Gộp ô
-              </button>
-            </Tooltip>
-            <Tooltip label="Tách ô đã gộp">
-              <button
-                type="button"
-                disabled={!editor.can().splitCell()}
-                onClick={() => editor.chain().focus().splitCell().run()}
-                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                Tách ô
-              </button>
-            </Tooltip>
-            <div className="relative">
-              <Tooltip label="Màu nền ô bảng">
+            <button
+              type="button"
+              onClick={() => {
+                if (!editor.isActive("table")) {
+                  closeAllMenus();
+                  editor
+                    .chain()
+                    .focus()
+                    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                    .run();
+                } else {
+                  const next = !tableMenuOpen;
+                  closeAllMenus();
+                  setTableMenuOpen(next);
+                }
+              }}
+              className={btnClass(editor.isActive("table") || tableMenuOpen)}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Bảng</span>
+              {editor.isActive("table") && (
+                <ChevronDown className="h-3 w-3 opacity-80" />
+              )}
+            </button>
+          </Tooltip>
+          {tableMenuOpen && editor.isActive("table") && (
+            <div className="absolute left-0 top-full z-40 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-2 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Chỉnh sửa bảng
+              </p>
+              <div className="grid grid-cols-2 gap-1">
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
-                    const next = !cellBgMenuOpen;
-                    closeAllMenus();
-                    setCellBgMenuOpen(next);
+                    editor.chain().focus().addRowBefore().run();
+                    setTableMenuOpen(false);
                   }}
-                  className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
-                  Màu ô
+                  + Dòng trên
                 </button>
-              </Tooltip>
-              {cellBgMenuOpen && (
-                <div className="absolute left-0 top-full z-40 mt-1 flex w-44 flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().addRowAfter().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  + Dòng dưới
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().addColumnBefore().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  + Cột trái
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().addColumnAfter().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  + Cột phải
+                </button>
+                <button
+                  type="button"
+                  disabled={!editor.can().mergeCells()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().mergeCells().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-35 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Gộp ô
+                </button>
+                <button
+                  type="button"
+                  disabled={!editor.can().splitCell()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().splitCell().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-35 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Tách ô
+                </button>
+              </div>
+              <div className="mt-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <p className="mb-1 px-0.5 text-[10px] font-semibold text-slate-400">
+                  Màu nền ô
+                </p>
+                <div className="flex flex-wrap gap-1.5">
                   {TABLE_CELL_BG_COLORS.map((c) => (
                     <button
                       key={c.label}
                       type="button"
                       title={c.label}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         editor
                           .chain()
                           .focus()
                           .setCellAttribute("backgroundColor", c.value || null)
                           .run();
-                        setCellBgMenuOpen(false);
+                        setTableMenuOpen(false);
                       }}
                       className="flex h-5 w-5 items-center justify-center rounded-md border border-slate-300 text-[9px] font-bold text-slate-500 transition hover:scale-110 dark:border-slate-600"
                       style={{ backgroundColor: c.value || "transparent" }}
@@ -3533,37 +3601,47 @@ export function NotionSectionEditor({
                     </button>
                   ))}
                 </div>
-              )}
+              </div>
+              <div className="mt-2 flex items-center gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().deleteRow().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="flex-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  - Dòng
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().deleteColumn().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="flex-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  - Cột
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor.chain().focus().deleteTable().run();
+                    setTableMenuOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  title="Xóa toàn bộ bảng"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Xóa
+                </button>
+              </div>
             </div>
-            <Tooltip label="Xóa dòng hiện tại">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().deleteRow().run()}
-                className="rounded px-1.5 py-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-              >
-                -Dòng
-              </button>
-            </Tooltip>
-            <Tooltip label="Xóa cột hiện tại">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().deleteColumn().run()}
-                className="rounded px-1.5 py-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-              >
-                -Cột
-              </button>
-            </Tooltip>
-            <Tooltip label="Xóa toàn bộ bảng">
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().deleteTable().run()}
-                className="rounded p-0.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </Tooltip>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Callout */}
         <div className="relative">
@@ -3578,7 +3656,7 @@ export function NotionSectionEditor({
               className={btnClass(editor.isActive("callout"))}
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Callout</span>
+              <span className="hidden md:inline">Callout</span>
             </button>
           </Tooltip>
           {calloutMenuOpen && (
@@ -3693,7 +3771,7 @@ export function NotionSectionEditor({
               className={btnClass(imageMenuOpen)}
             >
               <ImagePlus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">
+              <span className="hidden md:inline">
                 {uploadingImg ? "Đang tải..." : "Ảnh"}
               </span>
             </button>
@@ -3943,7 +4021,7 @@ export function NotionSectionEditor({
             setBlockHandle(null);
           }
         }}
-        className="relative z-10 pl-9 sm:pl-10"
+        className="relative z-10 pl-6 sm:pl-8 lg:pl-10"
       >
         {/* Multi-Block Selection Blue Highlight Overlays */}
         {selectedBlockOverlays.map((ov) => (
@@ -4377,7 +4455,7 @@ export function NotionSectionEditor({
           <div
             style={{ top: bubblePos.top, left: bubblePos.left }}
             onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-[115] flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 px-1.5 py-1 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
+            className="fixed z-[115] flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 px-1.5 py-1 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
           >
           {/* Multi-Block Drag Pill when text highlight spans 2+ blocks */}
           {textSpannedBlockPositions.length >= 2 && (
