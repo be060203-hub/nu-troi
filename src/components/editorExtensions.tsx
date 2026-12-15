@@ -166,6 +166,54 @@ export const BlockEnterBehaviorExtension = Extension.create({
             break;
           }
         }
+
+        // Once completely outdented into a plain paragraph (no bullet/indent left),
+        // pressing Backspace at offset 0 jumps/merges back up into the last bullet above.
+        if ($from.parent.type.name === "paragraph" && $from.depth >= 1) {
+          const parentDepth = $from.depth - 1;
+          const parent = $from.node(parentDepth);
+          const indexInParent = $from.index(parentDepth);
+          if (indexInParent > 0) {
+            const prevSibling = parent.child(indexInParent - 1);
+            if (
+              prevSibling.type.name === "bulletList" ||
+              prevSibling.type.name === "orderedList" ||
+              prevSibling.type.name === "taskList"
+            ) {
+              const curFrom = $from.before($from.depth);
+              const curTo = $from.after($from.depth);
+              const prevPos = curFrom - prevSibling.nodeSize;
+              let walkNode: typeof prevSibling | null = prevSibling;
+              let walkPos = prevPos;
+              while (walkNode && !walkNode.isTextblock && walkNode.childCount > 0) {
+                let offset = 1;
+                for (let i = 0; i < walkNode.childCount - 1; i += 1) {
+                  offset += walkNode.child(i).nodeSize;
+                }
+                walkPos += offset;
+                walkNode = walkNode.lastChild;
+              }
+              if (walkNode && walkNode.isTextblock) {
+                const targetEndPos = walkPos + 1 + walkNode.content.size;
+                const curContent = $from.parent.content;
+                const tr = state.tr.delete(curFrom, curTo);
+                if (curContent.size > 0) {
+                  tr.insert(targetEndPos, curContent);
+                }
+                const TextSel = selection.constructor as unknown as {
+                  near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+                };
+                tr.setSelection(
+                  TextSel.near(
+                    tr.doc.resolve(Math.min(targetEndPos, tr.doc.content.size))
+                  )
+                );
+                editor.view.dispatch(tr.scrollIntoView());
+                return true;
+              }
+            }
+          }
+        }
         return false;
       },
       Enter: ({ editor }) => {
@@ -175,6 +223,41 @@ export const BlockEnterBehaviorExtension = Extension.create({
         const { $from } = selection;
         if ($from.parent.type.name === "codeBlock") return false;
         if ($from.parent.type.name === "toggleSummary") return false;
+
+        // Inside an empty bullet / task item: pressing Enter creates another bullet/task
+        // below (double bullet) rather than auto-exiting the list; Backspace handles outdenting.
+        if (
+          $from.parent.type.name === "paragraph" &&
+          $from.parent.content.size === 0 &&
+          $from.depth >= 2
+        ) {
+          const itemDepth = $from.depth - 1;
+          const itemNode = $from.node(itemDepth);
+          const itemName = itemNode.type.name;
+          if (
+            (itemName === "listItem" || itemName === "taskItem") &&
+            $from.index(itemDepth) === 0
+          ) {
+            const afterItemPos = $from.after(itemDepth);
+            const newItemType = state.schema.nodes[itemName];
+            const paraType = state.schema.nodes.paragraph;
+            if (newItemType && paraType) {
+              const newItem = newItemType.create(
+                itemName === "taskItem" ? { checked: false } : null,
+                [paraType.create()]
+              );
+              const tr = state.tr.insert(afterItemPos, newItem);
+              const TextSel = selection.constructor as unknown as {
+                near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
+              };
+              const nextSelPos = Math.min(afterItemPos + 2, tr.doc.content.size);
+              tr.setSelection(TextSel.near(tr.doc.resolve(nextSelPos)));
+              tr.setStoredMarks([]);
+              editor.view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+          }
+        }
 
         // Exit callout or blockquote to a brand-new clean paragraph when pressing Enter
         // at the end of its last block (Shift+Enter stays inside the same block).
