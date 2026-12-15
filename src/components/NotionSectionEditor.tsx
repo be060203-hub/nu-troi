@@ -2407,12 +2407,20 @@ export function NotionSectionEditor({
         });
 
         const blocks = collectDraggableBlocks();
-        const hitPositions: number[] = [];
+        const yMatched: Array<{
+          b: DraggableBlockInfo;
+          checkLeft: number;
+          checkRight: number;
+          checkTop: number;
+          checkBottom: number;
+        }> = [];
         for (const b of blocks) {
           // For list items with nested sub-lists, test the item's own first-line rect
           // so marquee-selecting only sub-items does not accidentally capture the parent item
           let checkTop = b.rect.top;
           let checkBottom = b.rect.bottom;
+          let checkLeft = b.rect.left;
+          let checkRight = b.rect.right;
           if (
             (b.nodeName === "listItem" || b.nodeName === "taskItem") &&
             b.dom.querySelector("ul, ol")
@@ -2423,18 +2431,54 @@ export function NotionSectionEditor({
               if (firstRect.height > 0) {
                 checkTop = firstRect.top;
                 checkBottom = firstRect.bottom;
+                checkLeft = firstRect.left;
+                checkRight = firstRect.right;
               }
             }
           }
           if (checkBottom >= minY && checkTop <= maxY) {
-            // Skip child blocks if their ancestor is already hit
-            const end = b.pos + b.size;
-            const nestedInHit = hitPositions.some((hp) => {
-              const hn = editorRef.current?.state.doc.nodeAt(hp);
-              return hn && b.pos > hp && end <= hp + hn.nodeSize;
-            });
-            if (!nestedInHit) hitPositions.push(b.pos);
+            yMatched.push({ b, checkLeft, checkRight, checkTop, checkBottom });
           }
+        }
+
+        // Require horizontal intersection with the marquee box so dragging on one side
+        // (e.g. only over the right column) never selects blocks on the opposite side.
+        const xIntersecting = yMatched.filter(
+          (m) => m.checkRight >= minX && m.checkLeft <= maxX
+        );
+        const candidates =
+          xIntersecting.length > 0
+            ? xIntersecting
+            : yMatched.filter((m) => {
+                // If user dragged purely in the left or right margin without entering any block,
+                // only keep blocks on that same side (exclude opposite-side columns).
+                if (inRightMargin) {
+                  return !yMatched.some(
+                    (other) =>
+                      other !== m &&
+                      other.checkBottom >= m.checkTop &&
+                      other.checkTop <= m.checkBottom &&
+                      other.checkLeft > m.checkRight - 4
+                  );
+                }
+                return !yMatched.some(
+                  (other) =>
+                    other !== m &&
+                    other.checkBottom >= m.checkTop &&
+                    other.checkTop <= m.checkBottom &&
+                    other.checkRight < m.checkLeft + 4
+                );
+              });
+
+        const hitPositions: number[] = [];
+        for (const { b } of candidates) {
+          // Skip child blocks if their ancestor is already hit
+          const end = b.pos + b.size;
+          const nestedInHit = hitPositions.some((hp) => {
+            const hn = editorRef.current?.state.doc.nodeAt(hp);
+            return hn && b.pos > hp && end <= hp + hn.nodeSize;
+          });
+          if (!nestedInHit) hitPositions.push(b.pos);
         }
         setSelectedBlockPositions(hitPositions);
       };
