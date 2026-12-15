@@ -10,8 +10,8 @@ import {
   LogOut,
   Mail,
   RefreshCw,
-  Stethoscope,
 } from "lucide-react";
+import logoHlh from "@/assets/logo-hlh.png";
 import { useStore } from "@/context/StoreContext";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
@@ -73,9 +73,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         {/* Royal Navy ECG Header */}
         <header className="ecg-banner relative overflow-hidden border-b border-white/15 px-4 py-5 text-white">
           <div className="mx-auto flex max-w-md items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-white/80 bg-white/10 shadow-sm">
-              <Stethoscope className="h-5 w-5 text-white" />
-            </div>
+            <img
+              src={logoHlh.src}
+              alt="Hắc Long Hội"
+              className="h-11 w-11 shrink-0 object-contain invert"
+            />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-200">
                 ĐHYK PHẠM NGỌC THẠCH · ÔN THI BSNT 2026

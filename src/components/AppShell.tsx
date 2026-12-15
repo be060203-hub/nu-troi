@@ -20,10 +20,10 @@ import {
   Search,
   Settings,
   Smartphone,
-  Stethoscope,
   Sun,
   Undo2,
 } from "lucide-react";
+import logoHlh from "@/assets/logo-hlh.png";
 import { useStore } from "@/context/StoreContext";
 import { cn } from "@/lib/utils";
 import { AuthGate } from "./AuthGate";
@@ -190,9 +190,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href="/"
                 className="flex items-center gap-2 hover:opacity-90"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/25 dark:bg-surgical-500/20 dark:ring-surgical-400/35">
-                  <Stethoscope className="h-4 w-4 text-white dark:text-surgical-300" />
-                </div>
+                <img
+                  src={logoHlh.src}
+                  alt="Hắc Long Hội"
+                  className="h-8 w-8 shrink-0 object-contain invert"
+                />
                 <span className="font-cond text-base font-extrabold tracking-tight text-white sm:text-lg">
                   {state.settings.groupName}
                 </span>
