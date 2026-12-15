@@ -2819,6 +2819,8 @@ export function NotionSectionEditor({
     const slice = state.doc.slice(from, to);
     const blocks: Array<Record<string, unknown>> = [];
     let pendingInline: Array<Record<string, unknown>> = [];
+    let pendingListType: "bulletList" | "taskList" | null = null;
+    let pendingListItems: Array<Record<string, unknown>> = [];
 
     const flushInline = () => {
       if (pendingInline.length > 0) {
@@ -2827,19 +2829,33 @@ export function NotionSectionEditor({
       }
     };
 
+    const flushList = () => {
+      if (pendingListType && pendingListItems.length > 0) {
+        blocks.push({ type: pendingListType, content: pendingListItems });
+      }
+      pendingListType = null;
+      pendingListItems = [];
+    };
+
     const pushNode = (node: typeof slice.content.firstChild) => {
       if (!node) return;
       const name = node.type.name;
       if (node.isInline) {
+        flushList();
         pendingInline.push(node.toJSON());
         return;
       }
       flushInline();
       if (name === "listItem") {
-        blocks.push({ type: "bulletList", content: [node.toJSON()] });
+        if (pendingListType && pendingListType !== "bulletList") flushList();
+        pendingListType = "bulletList";
+        pendingListItems.push(node.toJSON());
       } else if (name === "taskItem") {
-        blocks.push({ type: "taskList", content: [node.toJSON()] });
+        if (pendingListType && pendingListType !== "taskList") flushList();
+        pendingListType = "taskList";
+        pendingListItems.push(node.toJSON());
       } else if (name === "tableRow") {
+        flushList();
         blocks.push({ type: "table", content: [node.toJSON()] });
       } else if (
         name === "tableCell" ||
@@ -2847,19 +2863,23 @@ export function NotionSectionEditor({
         name === "columnItem" ||
         name === "toggleContent"
       ) {
+        flushList();
         node.content.forEach((child) => pushNode(child));
       } else if (name === "toggleSummary") {
+        flushList();
         blocks.push({
           type: "paragraph",
           content: node.content.size > 0 ? node.content.toJSON() : [],
         });
       } else if (node.isBlock) {
+        flushList();
         blocks.push(node.toJSON());
       }
     };
 
     slice.content.forEach((node) => pushNode(node));
     flushInline();
+    flushList();
 
     if (blocks.length === 0) {
       const text = state.doc.textBetween(from, to, "\n").trim();
@@ -2914,8 +2934,107 @@ export function NotionSectionEditor({
   };
 
   const insertCallout = (kind: "info" | "warning" | "danger" | "tip") => {
-    const { selection } = editor.state;
+    const { state, view } = editor;
+    const { selection, doc, schema, tr } = state;
+    const { from, to, empty, $from, $to } = selection;
     const selectedBlocks = extractSelectedBlocksJson();
+
+    if (!empty && selectedBlocks && selectedBlocks.length > 0 && schema.nodes.callout) {
+      try {
+        const calloutNode = schema.nodeFromJSON({
+          type: "callout",
+          attrs: { type: kind },
+          content: selectedBlocks,
+        });
+
+        // Case 1: Selection is inside a list (1 item or multiple items) -> split list cleanly around the callout
+        let listDepth = -1;
+        for (let d = $from.depth; d >= 1; d -= 1) {
+          const n = $from.node(d);
+          if (
+            n.type.name === "bulletList" ||
+            n.type.name === "orderedList" ||
+            n.type.name === "taskList"
+          ) {
+            listDepth = d;
+          }
+        }
+
+        if (
+          listDepth >= 1 &&
+          $to.depth >= listDepth &&
+          $from.before(listDepth) === $to.before(listDepth)
+        ) {
+          const listPos = $from.before(listDepth);
+          const listNode = $from.node(listDepth);
+          const startIdx = $from.index(listDepth);
+          const endIdx = $to.index(listDepth);
+          const coversFullBlocks =
+            endIdx > startIdx ||
+            ($from.parentOffset === 0 &&
+              $to.parentOffset === $to.parent.content.size);
+
+          if (coversFullBlocks) {
+            const replacement: typeof listNode[] = [];
+            if (startIdx > 0) {
+              const beforeItems = [];
+              for (let i = 0; i < startIdx; i += 1) {
+                beforeItems.push(listNode.child(i));
+              }
+              replacement.push(listNode.type.create(listNode.attrs, beforeItems));
+            }
+            replacement.push(calloutNode);
+            if (endIdx < listNode.childCount - 1) {
+              const afterItems = [];
+              for (let i = endIdx + 1; i < listNode.childCount; i += 1) {
+                afterItems.push(listNode.child(i));
+              }
+              replacement.push(listNode.type.create(listNode.attrs, afterItems));
+            }
+            tr.replaceWith(listPos, listPos + listNode.nodeSize, replacement);
+            view.dispatch(tr.scrollIntoView());
+            setCalloutMenuOpen(false);
+            return;
+          }
+        }
+
+        // Case 2: Selection spans whole block(s) or multiple blocks in a block container
+        let containerDepth = $from.sharedDepth(to);
+        while (
+          containerDepth > 0 &&
+          !doc
+            .resolve(from)
+            .node(containerDepth)
+            .type.contentMatch.matchType(schema.nodes.callout)
+        ) {
+          containerDepth -= 1;
+        }
+        const firstBlockPos = $from.before(containerDepth + 1);
+        const lastBlockStart = $to.before(containerDepth + 1);
+        const lastBlockEnd = $to.after(containerDepth + 1);
+        const isMultiBlock = firstBlockPos < lastBlockStart;
+        const isFullSingleBlock =
+          $from.parentOffset === 0 &&
+          $to.parentOffset === $to.parent.content.size;
+
+        if (isMultiBlock || isFullSingleBlock) {
+          tr.replaceWith(firstBlockPos, lastBlockEnd, calloutNode);
+          view.dispatch(tr.scrollIntoView());
+          setCalloutMenuOpen(false);
+          return;
+        }
+
+        // Case 3: Partial inline phrase inside a single block -> extract into callout below
+        tr.delete(from, to);
+        const mappedAfter = tr.mapping.map(lastBlockEnd);
+        tr.insert(mappedAfter, calloutNode);
+        view.dispatch(tr.scrollIntoView());
+        setCalloutMenuOpen(false);
+        return;
+      } catch (err) {
+        console.warn("Callout wrap fallback:", err);
+      }
+    }
 
     if (selectedBlocks) {
       editor
@@ -2931,7 +3050,6 @@ export function NotionSectionEditor({
       return;
     }
 
-    const { $from } = selection;
     const currentHasText = $from.parent.textContent.trim().length > 0;
     if (
       currentHasText &&
@@ -3191,95 +3309,9 @@ export function NotionSectionEditor({
 
         <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
-        <Tooltip label="In đậm" shortcut="Ctrl+B">
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleBold().run()}
-            className={btnClass(editor.isActive("bold"))}
-          >
-            <Bold className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip label="In nghiêng" shortcut="Ctrl+I">
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={btnClass(editor.isActive("italic"))}
-          >
-            <Italic className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip label="Gạch chân" shortcut="Ctrl+U">
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleUnderline().run()}
-            className={btnClass(editor.isActive("underline"))}
-          >
-            <UnderlineIcon className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-
-        {/* Word-style Change Case (Aa ▾) */}
-        <div className="relative">
-          <Tooltip label="Đổi kiểu chữ HOA / thường (như Word)">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !caseMenuOpen;
-                closeAllMenus();
-                setCaseMenuOpen(next);
-              }}
-              className={btnClass(caseMenuOpen)}
-            >
-              <span className="font-semibold leading-none tracking-tight">Aa</span>
-              <ChevronDown className="h-3 w-3 opacity-75" />
-            </button>
-          </Tooltip>
-          {caseMenuOpen && (
-            <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-              <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Đổi chữ HOA / thường
-              </p>
-              {CASE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyTextCase(opt.mode)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                >
-                  <span className="font-medium">
-                    <span className="underline decoration-slate-400 underline-offset-2">
-                      {opt.lead}
-                    </span>
-                    {opt.rest}
-                  </span>
-                  <span className="text-[10px] text-slate-400">{opt.desc}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Link */}
-        <div className="relative">
-          <Tooltip label="Chèn / sửa liên kết" shortcut="Ctrl+K">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !linkMenuOpen;
-                closeAllMenus();
-                setLinkUrlInput(
-                  String(editor.getAttributes("link").href || "")
-                );
-                setLinkMenuOpen(next);
-              }}
-              className={btnClass(editor.isActive("link") || linkMenuOpen)}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          {linkMenuOpen && (
+        {/* Link popover anchored for Ctrl+K when cursor has no text selected */}
+        {linkMenuOpen && (
+          <div className="relative">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -3320,142 +3352,8 @@ export function NotionSectionEditor({
                 </button>
               )}
             </form>
-          )}
-        </div>
-
-        {/* Text Color */}
-        <div className="relative">
-          <Tooltip label="Đổi màu chữ">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !colorMenuOpen;
-                closeAllMenus();
-                setColorMenuOpen(next);
-              }}
-              className={btnClass(colorMenuOpen)}
-            >
-              <Palette className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          {colorMenuOpen && (
-            <div className="absolute left-0 top-full z-40 mt-1.5 flex w-48 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-              {CLINICAL_TEXT_COLORS.map((c) => (
-                <Tooltip key={c.label} label={c.label} side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!c.value) {
-                        editor.chain().focus().unsetColor().run();
-                      } else {
-                        editor.chain().focus().setColor(c.value).run();
-                      }
-                      setColorMenuOpen(false);
-                    }}
-                    className="h-5 w-5 rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600"
-                    style={{ backgroundColor: c.value || "#1e293b" }}
-                  />
-                </Tooltip>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Highlight */}
-        <div className="relative">
-          <Tooltip label="Tô sáng (Highlight)">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !highlightMenuOpen;
-                closeAllMenus();
-                setHighlightMenuOpen(next);
-              }}
-              className={btnClass(editor.isActive("highlight"))}
-            >
-              <Highlighter className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          {highlightMenuOpen && (
-            <div className="absolute left-0 top-full z-40 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-              <div className="grid grid-cols-5 gap-1.5">
-                {HIGHLIGHT_PALETTE.map((c) => (
-                  <Tooltip key={c.value} label={c.label} side="bottom">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        editor
-                          .chain()
-                          .focus()
-                          .toggleHighlight({ color: c.value })
-                          .run();
-                        setHighlightMenuOpen(false);
-                      }}
-                      className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-300 text-[10px] font-bold text-slate-900 transition hover:scale-105"
-                      style={{ backgroundColor: c.value }}
-                    >
-                      A
-                    </button>
-                  </Tooltip>
-                ))}
-                <Tooltip label="Bỏ highlight" side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      editor.chain().focus().unsetHighlight().run();
-                      setHighlightMenuOpen(false);
-                    }}
-                    className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-200 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </Tooltip>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-
-        {/* Text Alignment */}
-        <Tooltip label="Căn trái">
-          <button
-            type="button"
-            onClick={() => setTextAlignSafe("left")}
-            className={btnClass(isTextAlignActive("left"))}
-          >
-            <AlignLeft className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip label="Căn giữa">
-          <button
-            type="button"
-            onClick={() => setTextAlignSafe("center")}
-            className={btnClass(isTextAlignActive("center"))}
-          >
-            <AlignCenter className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip label="Căn phải">
-          <button
-            type="button"
-            onClick={() => setTextAlignSafe("right")}
-            className={btnClass(isTextAlignActive("right"))}
-          >
-            <AlignRight className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip label="Căn đều">
-          <button
-            type="button"
-            onClick={() => setTextAlignSafe("justify")}
-            className={btnClass(isTextAlignActive("justify"))}
-          >
-            <AlignJustify className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-
-        <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+          </div>
+        )}
 
         <Tooltip label="Danh sách gạch đầu dòng">
           <button
@@ -4864,6 +4762,15 @@ export function NotionSectionEditor({
               className={btnClass(isTextAlignActive("right"))}
             >
               <AlignRight className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Căn đều">
+            <button
+              type="button"
+              onClick={() => setTextAlignSafe("justify")}
+              className={btnClass(isTextAlignActive("justify"))}
+            >
+              <AlignJustify className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
 
