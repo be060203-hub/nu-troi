@@ -57,6 +57,7 @@ import {
   normalizeSyncPrefs,
   parseExamImport,
   parseSyllabusImport,
+  stripLeadingTopicNumber,
   SUBJECT_PRESETS,
 } from "@/lib/utils";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
@@ -380,6 +381,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [mobileMode, setMobileMode] = useState(false);
   const ngoaiY6SeedCleanedRef = useRef(false);
   const legacySeedSessionsCleanedRef = useRef(false);
+  const topicNumbersCleanedRef = useRef(false);
   const undoStackRef = useRef<AppState[]>([]);
   const redoStackRef = useRef<AppState[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -469,7 +471,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             const mergedTopics = [
               ...parsed.topics,
               ...seed.topics.filter((t) => !existingTopIds.has(t.id)),
-            ].filter((t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id));
+            ]
+              .filter((t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id))
+              .map((t) => ({ ...t, title: stripLeadingTopicNumber(t.title) }));
             setState({
               ...seed,
               ...parsed,
@@ -621,12 +625,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const ngoaiTopicsToDelete = cloud.topics.filter((t) =>
             REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id)
           );
-          const cleanedCloudTopics =
+          const filteredCloudTopics =
             ngoaiTopicsToDelete.length > 0
               ? cloud.topics.filter(
                   (t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id)
                 )
               : cloud.topics;
+
+          const topicsWithLeadingNumber = filteredCloudTopics.filter(
+            (t) => stripLeadingTopicNumber(t.title) !== t.title
+          );
+          const cleanedCloudTopics =
+            topicsWithLeadingNumber.length > 0
+              ? filteredCloudTopics.map((t) => ({
+                  ...t,
+                  title: stripLeadingTopicNumber(t.title),
+                }))
+              : filteredCloudTopics;
 
           const legacySeedSessionsToDelete = cloud.sessions.filter((s) =>
             LEGACY_SEED_SESSION_IDS.has(s.id)
@@ -687,6 +702,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 }
               } catch {
                 // Non-blocking: topics & sections are already filtered locally
+              }
+            })();
+          }
+
+          // Auto-strip leading numbers from existing cloud topic titles once per session
+          if (
+            !topicNumbersCleanedRef.current &&
+            topicsWithLeadingNumber.length > 0
+          ) {
+            topicNumbersCleanedRef.current = true;
+            void (async () => {
+              try {
+                for (const t of topicsWithLeadingNumber) {
+                  await updateTopicRow(client, t.id, {
+                    title: stripLeadingTopicNumber(t.title),
+                  });
+                }
+              } catch {
+                // Non-blocking: titles are already stripped locally
               }
             })();
           }

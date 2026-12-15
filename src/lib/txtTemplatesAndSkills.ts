@@ -132,10 +132,10 @@ Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
 Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
-export const SYLLABUS_TOPICS_MD_TEMPLATE = `1. Áp xe gan | high | BV Bình Dân
-2. Viêm túi mật do sỏi | high | BV Gia Định
-3. Nhiễm trùng đường mật cấp | high | TG18
-4. Ung thư đại tràng | medium | BM Ngoại PNT
+export const SYLLABUS_TOPICS_MD_TEMPLATE = `Áp xe gan | high | BV Bình Dân
+Viêm túi mật do sỏi | high | BV Gia Định
+Nhiễm trùng đường mật cấp | high | TG18
+Ung thư đại tràng | medium | BM Ngoại PNT
 `;
 
 export const SYLLABUS_TOPICS_TXT_TEMPLATE = SYLLABUS_TOPICS_MD_TEMPLATE;

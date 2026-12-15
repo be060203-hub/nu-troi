@@ -1500,7 +1500,7 @@ function UnifiedDocumentsContent() {
                   autoFocus
                   value={tTitle}
                   onChange={(e) => setTTitle(e.target.value)}
-                  placeholder="VD: 11. Tắc ruột cơ học"
+                  placeholder="VD: Tắc ruột cơ học"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
@@ -1754,7 +1754,7 @@ function UnifiedDocumentsContent() {
                 required
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
-                placeholder={`Mỗi dòng 1 bài (Tên bài | high/medium/low | Ghi chú):\n1. Áp xe gan | high | BV Bình Dân\n2. Viêm túi mật do sỏi | high | TG18`}
+                placeholder={`Mỗi dòng 1 bài (Tên bài | high/medium/low | Ghi chú):\nÁp xe gan | high | BV Bình Dân\nViêm túi mật do sỏi | high | TG18`}
                 className="w-full rounded-xl border border-slate-200 bg-white p-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
 

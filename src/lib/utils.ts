@@ -143,6 +143,11 @@ export function toDrivePreviewUrl(url: string): {
   return { canEmbed: false, embedUrl: trimmed, isFolder: false };
 }
 
+export function stripLeadingTopicNumber(title: string): string {
+  const cleaned = title.replace(/^\s*\d+\.\s+/, "").trim();
+  return cleaned || title.trim();
+}
+
 export function parseSyllabusImport(
   rawText: string
 ): Array<{ title: string; priority: TopicPriority; lecturerTag?: string }> {
@@ -153,7 +158,7 @@ export function parseSyllabusImport(
     .map((line) => {
       // Format supported: "Tên bài | high/medium/low | Thầy/Cô - BV"
       const parts = line.split(/[|,;\t]/).map((p) => p.trim());
-      const title = parts[0] || line;
+      const title = stripLeadingTopicNumber(parts[0] || line);
       const rawPrio = (parts[1] || "").toLowerCase();
       let priority: TopicPriority = "medium";
       if (rawPrio === "high" || rawPrio === "cao" || rawPrio === "hy") {
