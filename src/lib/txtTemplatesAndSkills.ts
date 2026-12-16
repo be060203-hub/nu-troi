@@ -197,7 +197,7 @@ Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiế
 - **Đối chiếu trực tiếp Giáo trình & Slide**: Mỗi câu hỏi phải có lời giải độc lập, súc tích, chỉ rõ vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
 - **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để khi làm bài trên web Nụ Trối có thể mở gọn trên góc trái tựa đề và bấm thẳng vào đối chiếu đề gốc.
 - **Ghi rõ 2 loại nguồn dưới mỗi câu hỏi**:
-  - \`Nguồn đề:\` Vị trí câu hỏi + **tên đề gốc khớp với danh sách trên cùng** (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`) để web tự động gắn link Drive đối chiếu nhanh ngay trên từng câu.
+  - \`Nguồn đề:\` Chỉ ghi số câu (kèm số trang nếu có) và tên đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`), **không cần gắn link Drive dưới từng câu**.
   - \`Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, trang hoặc số slide đối chiếu.
 - **Không lộ đáp án trong phương án**: Loại bỏ mọi ghi chú gợi ý, dấu sao hoặc đánh dấu đáp án ngay trong nội dung A/B/C/D.
 
@@ -212,7 +212,7 @@ ${EXAM_QUIZ_MD_TEMPLATE.trim()}
 2. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
 3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`A.\`, \`B.\`, \`C.\`, \`D.\` (không gộp nhiều phương án lên cùng 1 dòng).
 4. Dòng đáp án đúng phải đúng cú pháp \`Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
-5. Mỗi câu có đủ \`Đáp án:\`, \`Giải thích:\`, \`Nguồn đề:\` (tên đề khớp với mục \`Nguồn đề tổng hợp\`), \`Nguồn tài liệu:\`.
+5. Mỗi câu có đủ \`Đáp án:\`, \`Giải thích:\`, \`Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`Nguồn tài liệu:\`.
 
 ## 4. Quy cách xuất file
 - Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** trên web Nụ Trối.

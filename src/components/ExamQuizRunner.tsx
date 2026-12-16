@@ -374,35 +374,6 @@ export function ExamQuizRunner({
     [displayedSources]
   );
 
-  const findMatchingSourceExam = useCallback(
-    (questionSource: string): QuizSourceExam | null => {
-      if (!questionSource?.trim()) return null;
-      const list = quiz.sourceExams || [];
-      if (list.length === 0) return null;
-      const qFullNorm = normalizeExamMatchKey(questionSource);
-      const qExamNorm = normalizeExamMatchKey(
-        extractExamNameFromQuestionSource(questionSource)
-      );
-      let best: QuizSourceExam | null = null;
-      let bestLen = 0;
-      for (const src of list) {
-        const url = src.url?.trim();
-        if (!url) continue;
-        const srcNorm = normalizeExamMatchKey(src.name);
-        if (!srcNorm) continue;
-        const matched =
-          qFullNorm.includes(srcNorm) ||
-          (qExamNorm.length >= 4 && srcNorm.includes(qExamNorm));
-        if (matched && srcNorm.length > bestLen) {
-          best = src;
-          bestLen = srcNorm.length;
-        }
-      }
-      return best;
-    },
-    [quiz.sourceExams]
-  );
-
   const startEditingSources = () => {
     setSourceDrafts(
       displayedSources.length > 0
@@ -1767,28 +1738,11 @@ export function ExamQuizRunner({
                             <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
                               Câu {q.number}
                             </span>
-                            {q.questionSource && (() => {
-                              const matchedSrc = findMatchingSourceExam(q.questionSource);
-                              if (matchedSrc?.url) {
-                                return (
-                                  <a
-                                    href={matchedSrc.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={`Mở đề gốc trên Google Drive: ${matchedSrc.name}`}
-                                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition hover:border-sky-400 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
-                                  >
-                                    <span>{q.questionSource}</span>
-                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
-                                  </a>
-                                );
-                              }
-                              return (
-                                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                                  {q.questionSource}
-                                </span>
-                              );
-                            })()}
+                            {q.questionSource && (
+                              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {q.questionSource}
+                              </span>
+                            )}
                             {q.editedAt && (
                               <span
                                 className="rounded-md bg-blue-50 dark:bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-sky-300"
