@@ -339,8 +339,10 @@ export function ExamQuizRunner({
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [selectedLesson, setSelectedLesson] = useState<string>("all");
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   // Open note editors
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
@@ -436,6 +438,7 @@ export function ExamQuizRunner({
     setEditDraft(null);
     setSourcesOpen(false);
     setEditingSources(false);
+    setSelectedLesson("all");
   }, [initialQuiz.examPaperId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-persist attempt changes
@@ -584,10 +587,25 @@ export function ExamQuizRunner({
     return groups;
   }, [quiz.questions]);
 
+  const activeLessonIdx = useMemo(() => {
+    if (selectedLesson === "all") return -1;
+    return lessonGroups.findIndex((g) => g.label === selectedLesson);
+  }, [lessonGroups, selectedLesson]);
+
+  const handleSelectLesson = (label: string) => {
+    setSelectedLesson(label);
+    setActiveMatchIdx(0);
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
     const qNorm = normalizeVN(qLower);
     return quiz.questions.filter((q) => {
+      if (selectedLesson !== "all") {
+        const qLesson = q.sectionLabel?.trim() || "Phần chung";
+        if (qLesson !== selectedLesson) return false;
+      }
       if (filterMode === "noted" && !(attempt.notes?.[q.id] || "").trim()) {
         return false;
       }
@@ -615,17 +633,18 @@ export function ExamQuizRunner({
         q.explanation,
         q.referenceSource,
         q.questionSource || "",
+        q.sectionLabel || "",
         noteText,
       ]
         .join(" ")
         .toLowerCase();
       return haystack.includes(qLower) || (qNorm.length > 0 && normalizeVN(haystack).includes(qNorm));
     });
-  }, [quiz.questions, searchQuery, filterMode, attempt]);
+  }, [quiz.questions, searchQuery, filterMode, selectedLesson, attempt]);
 
   useEffect(() => {
     setActiveMatchIdx(0);
-  }, [searchQuery, filterMode]);
+  }, [searchQuery, filterMode, selectedLesson]);
 
   const jumpToFilteredMatch = (nextIdx: number) => {
     if (filteredQuestions.length === 0) return;
@@ -924,7 +943,20 @@ export function ExamQuizRunner({
     }, 60);
   };
 
-  const scrollToQuestion = (qId: string) => {
+  const scrollToQuestion = (qId: string, lessonLabel?: string) => {
+    if (
+      lessonLabel &&
+      selectedLesson !== "all" &&
+      selectedLesson !== lessonLabel
+    ) {
+      setSelectedLesson(lessonLabel);
+      setTimeout(() => {
+        document
+          .getElementById(`mcq-card-${qId}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+      return;
+    }
     document
       .getElementById(`mcq-card-${qId}`)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1429,7 +1461,80 @@ export function ExamQuizRunner({
       {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
         {/* Scrollable Question Cards */}
-        <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
+        <main ref={mainScrollRef} className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
+          {/* Lesson Selector Bar (mobile/tablet picker + active lesson banner) */}
+          {lessonGroups.length > 0 && (
+            <div className="rounded-2xl border border-indigo-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-indigo-500/30 dark:bg-[#152540]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="shrink-0 rounded-md bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200">
+                    Mục lục ({lessonGroups.length} bài)
+                  </span>
+                  <select
+                    value={selectedLesson}
+                    onChange={(e) => handleSelectLesson(e.target.value)}
+                    className="min-w-0 flex-1 truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 dark:border-sky-300/20 dark:bg-[#101e34] dark:text-slate-100"
+                  >
+                    <option value="all">
+                      Tất cả bài học ({quiz.questions.length} câu)
+                    </option>
+                    {lessonGroups.map((grp) => {
+                      const done = grp.questions.filter(
+                        (q) => Boolean(attempt.selectedAnswers[q.id])
+                      ).length;
+                      return (
+                        <option key={grp.label} value={grp.label}>
+                          {grp.label} ({done}/{grp.questions.length} câu)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {selectedLesson !== "all" && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activeLessonIdx <= 0}
+                      onClick={() => {
+                        if (activeLessonIdx > 0) {
+                          handleSelectLesson(lessonGroups[activeLessonIdx - 1].label);
+                        }
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200"
+                    >
+                      ← Bài trước
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        activeLessonIdx < 0 ||
+                        activeLessonIdx >= lessonGroups.length - 1
+                      }
+                      onClick={() => {
+                        if (
+                          activeLessonIdx >= 0 &&
+                          activeLessonIdx < lessonGroups.length - 1
+                        ) {
+                          handleSelectLesson(lessonGroups[activeLessonIdx + 1].label);
+                        }
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200"
+                    >
+                      Bài tiếp →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectLesson("all")}
+                      className="rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-200"
+                    >
+                      Tất cả
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {filteredQuestions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 dark:border-slate-700 dark:bg-slate-900 text-center text-sm text-slate-500 dark:text-slate-400">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
@@ -1977,6 +2082,53 @@ export function ExamQuizRunner({
             })
           )}
 
+          {/* Bottom Prev/Next Lesson Navigation when studying a specific lesson */}
+          {selectedLesson !== "all" && activeLessonIdx >= 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-white px-4 py-3 dark:border-indigo-500/30 dark:bg-[#152540]">
+              <button
+                type="button"
+                disabled={activeLessonIdx <= 0}
+                onClick={() => {
+                  if (activeLessonIdx > 0) {
+                    handleSelectLesson(lessonGroups[activeLessonIdx - 1].label);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200"
+              >
+                ←{" "}
+                <span className="max-w-[200px] truncate">
+                  {activeLessonIdx > 0
+                    ? lessonGroups[activeLessonIdx - 1].label
+                    : "Đầu danh sách"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectLesson("all")}
+                className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-200"
+              >
+                Xem tất cả ({quiz.questions.length} câu)
+              </button>
+              <button
+                type="button"
+                disabled={activeLessonIdx >= lessonGroups.length - 1}
+                onClick={() => {
+                  if (activeLessonIdx < lessonGroups.length - 1) {
+                    handleSelectLesson(lessonGroups[activeLessonIdx + 1].label);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+              >
+                <span className="max-w-[200px] truncate">
+                  {activeLessonIdx < lessonGroups.length - 1
+                    ? lessonGroups[activeLessonIdx + 1].label
+                    : "Hết danh sách"}
+                </span>{" "}
+                →
+              </button>
+            </div>
+          )}
+
           {/* Quick Add Question button at the bottom */}
           <button
             type="button"
@@ -1989,77 +2141,109 @@ export function ExamQuizRunner({
         </main>
 
         {/* Right Sticky Quick Jump Palette */}
-        <aside className="hidden w-60 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-sky-300/20 dark:bg-[#152540] lg:flex">
+        <aside className="hidden w-64 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-sky-300/20 dark:bg-[#152540] lg:flex">
           <div className="border-b border-slate-100 px-3.5 py-2.5 dark:border-sky-300/15">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
               {lessonGroups.length > 0
-                ? `Mục lục đề thi (${quiz.questions.length} câu · ${lessonGroups.length} bài)`
+                ? `Mục lục đề thi (${lessonGroups.length} bài)`
                 : `Danh sách câu (${quiz.questions.length})`}
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-400">
               {lessonGroups.length > 0
-                ? "Bấm tên bài hoặc số câu để nhảy nhanh"
+                ? "Bấm tên bài để học riêng bài đó, hoặc bấm số câu"
                 : "Bấm số câu để nhảy nhanh"}
             </p>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3">
             {lessonGroups.length > 0 ? (
-              <div className="space-y-3">
-                {lessonGroups.map((grp) => (
-                  <div key={grp.label} className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (grp.questions[0]) scrollToQuestion(grp.questions[0].id);
-                      }}
-                      title={`Nhảy tới ${grp.label}`}
-                      className="flex w-full items-center justify-between gap-1.5 rounded-lg bg-indigo-50/80 px-2 py-1 text-left text-[11px] font-bold text-indigo-800 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
-                    >
-                      <span className="truncate">{grp.label}</span>
-                      <span className="shrink-0 text-[10px] font-semibold opacity-75">
-                        {grp.questions.length}
-                      </span>
-                    </button>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {grp.questions.map((q) => {
-                        const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
-                        const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
-                        const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
-                        const isEdited = Boolean(q.editedAt);
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectLesson("all")}
+                  className={`flex w-full items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-bold transition ${
+                    selectedLesson === "all"
+                      ? "border-indigo-500 bg-indigo-600 text-white shadow-2xs"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:bg-[#223b63]"
+                  }`}
+                >
+                  <span>Tất cả bài học</span>
+                  <span className="shrink-0 text-[10px] font-semibold opacity-90">
+                    {stats.marked}/{quiz.questions.length}
+                  </span>
+                </button>
 
-                        return (
-                          <button
-                            key={q.id}
-                            type="button"
-                            onClick={() => scrollToQuestion(q.id)}
-                            title={`Câu ${q.number}${
-                              hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
-                            }${hasNote ? " · Có note" : ""}${
-                              isEdited ? " · Đã sửa" : ""
-                            }`}
-                            className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
-                              hasMarked
-                                ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
-                                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
-                            }`}
-                          >
-                            {q.number}
-                            {isFlagged && (
-                              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-orange-500" />
-                            )}
-                            {isEdited && !isFlagged && (
-                              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-blue-500" />
-                            )}
-                            {hasNote && (
-                              <span className="absolute -bottom-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-amber-600" />
-                            )}
-                          </button>
-                        );
-                      })}
+                {lessonGroups.map((grp) => {
+                  const isActiveLesson = selectedLesson === grp.label;
+                  const doneInLesson = grp.questions.filter((q) =>
+                    Boolean(attempt.selectedAnswers[q.id])
+                  ).length;
+                  const showGrid = isActiveLesson || lessonGroups.length <= 6;
+
+                  return (
+                    <div key={grp.label} className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectLesson(isActiveLesson ? "all" : grp.label)
+                        }
+                        title={`${grp.label} (${doneInLesson}/${grp.questions.length} câu đã chọn) — bấm để lọc riêng bài này`}
+                        className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                          isActiveLesson
+                            ? "bg-indigo-600 text-white shadow-2xs"
+                            : "bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+                        }`}
+                      >
+                        <span className="truncate">{grp.label}</span>
+                        <span className="shrink-0 text-[10px] font-semibold opacity-85">
+                          {doneInLesson > 0
+                            ? `${doneInLesson}/${grp.questions.length}`
+                            : grp.questions.length}
+                        </span>
+                      </button>
+
+                      {showGrid && (
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {grp.questions.map((q) => {
+                            const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
+                            const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
+                            const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
+                            const isEdited = Boolean(q.editedAt);
+
+                            return (
+                              <button
+                                key={q.id}
+                                type="button"
+                                onClick={() => scrollToQuestion(q.id, grp.label)}
+                                title={`Câu ${q.number}${
+                                  hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
+                                }${hasNote ? " · Có note" : ""}${
+                                  isEdited ? " · Đã sửa" : ""
+                                }`}
+                                className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
+                                  hasMarked
+                                    ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
+                                    : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
+                                }`}
+                              >
+                                {q.number}
+                                {isFlagged && (
+                                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-orange-500" />
+                                )}
+                                {isEdited && !isFlagged && (
+                                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-blue-500" />
+                                )}
+                                {hasNote && (
+                                  <span className="absolute -bottom-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-amber-600" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="grid grid-cols-5 gap-1.5">

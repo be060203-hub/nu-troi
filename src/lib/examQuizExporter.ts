@@ -253,7 +253,13 @@ export function exportQuizToMarkdown(
 
   lines.push("", "## Phần câu hỏi", "");
 
+  let lastSection = "";
   quiz.questions.forEach((q, idx) => {
+    const sec = q.sectionLabel?.trim() || "";
+    if (sec && sec !== lastSection) {
+      lastSection = sec;
+      lines.push(`## ${sec}`, "");
+    }
     const num = q.number || idx + 1;
     lines.push(`### Câu ${num}. ${q.stem || ""}`.trim());
     for (const key of OPTION_KEYS) {
