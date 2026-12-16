@@ -520,11 +520,9 @@ export function ExamQuizRunner({
       // Let native text undo work while actively typing inside an input/textarea
       if (isTextInput) return;
 
-      if (!isAdmin && (key === "c" || key === "x" || key === "a") && !e.altKey) {
+      if (!isAdmin && key === "a" && !e.altKey) {
         e.preventDefault();
-        if (key === "c" || key === "x") {
-          showToast("Chỉ Admin mới có quyền sao chép đề thi");
-        }
+        showToast("Chỉ Admin mới có quyền chọn tất cả (Ctrl+A)");
         return;
       }
 
@@ -1431,28 +1429,7 @@ export function ExamQuizRunner({
       {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
         {/* Scrollable Question Cards */}
-        <main
-          onCopy={(e) => {
-            if (isAdmin) return;
-            const target = e.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-            e.preventDefault();
-            showToast("Chỉ Admin mới có quyền sao chép đề thi");
-          }}
-          onCut={(e) => {
-            if (isAdmin) return;
-            const target = e.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-            e.preventDefault();
-          }}
-          onContextMenu={(e) => {
-            if (isAdmin) return;
-            const target = e.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-            e.preventDefault();
-          }}
-          className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20"
-        >
+        <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
           {filteredQuestions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 dark:border-slate-700 dark:bg-slate-900 text-center text-sm text-slate-500 dark:text-slate-400">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.

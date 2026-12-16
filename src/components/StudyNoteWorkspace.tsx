@@ -389,10 +389,9 @@ export function StudyNoteWorkspace({
 
   useEffect(() => {
     if (isAdmin) return;
-    const onBlockCopyKey = (e: KeyboardEvent) => {
+    const onBlockSelectAllKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (key !== "c" && key !== "x" && key !== "a") return;
+      if (e.key.toLowerCase() !== "a") return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -405,8 +404,8 @@ export function StudyNoteWorkspace({
       }
       e.preventDefault();
     };
-    window.addEventListener("keydown", onBlockCopyKey);
-    return () => window.removeEventListener("keydown", onBlockCopyKey);
+    window.addEventListener("keydown", onBlockSelectAllKey);
+    return () => window.removeEventListener("keydown", onBlockSelectAllKey);
   }, [isAdmin]);
 
   const activeMember = useMemo(() => {
@@ -1542,20 +1541,8 @@ export function StudyNoteWorkspace({
                           }
                           startEditing(sec);
                         }}
-                        onCopy={(e) => {
-                          if (!isAdmin) e.preventDefault();
-                        }}
-                        onCut={(e) => {
-                          if (!isAdmin) e.preventDefault();
-                        }}
-                        onContextMenu={(e) => {
-                          if (!isAdmin) e.preventDefault();
-                        }}
                         title="Click đúp để chỉnh sửa nhanh"
-                        className={cn(
-                          "cursor-text px-2 py-1 sm:px-6 lg:px-14 xl:px-20",
-                          !isAdmin && "select-none"
-                        )}
+                        className="cursor-text px-2 py-1 sm:px-6 lg:px-14 xl:px-20"
                       >
                         <RichNoteRenderer
                           html={sec.contentHtml}
