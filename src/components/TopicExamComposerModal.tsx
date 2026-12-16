@@ -13,7 +13,12 @@ import {
   X,
 } from "lucide-react";
 import type { ExamPaper, ProgressStatus, Section, Subject, Topic } from "@/types";
-import type { QuizBankItem, QuizQuestion } from "@/types/quiz";
+import {
+  mergeQuizSourceExams,
+  type QuizBankItem,
+  type QuizQuestion,
+  type QuizSourceExam,
+} from "@/types/quiz";
 import {
   cn,
   normalizeVN,
@@ -80,6 +85,19 @@ export function TopicExamComposerModal({
       if (!quiz || !quiz.questions.length) continue;
       const existing = map.get(paper.topicId) || [];
       map.set(paper.topicId, [...existing, ...quiz.questions]);
+    }
+    return map;
+  }, [examPapers, quizBank]);
+
+  // Map topicId -> all QuizSourceExams from examPapers linked to that topic
+  const topicSourceExamsMap = useMemo(() => {
+    const map = new Map<string, QuizSourceExam[]>();
+    for (const paper of examPapers) {
+      if (paper.examScope !== "topic" || !paper.topicId) continue;
+      const quiz = quizBank[paper.id];
+      if (!quiz?.sourceExams?.length) continue;
+      const existing = map.get(paper.topicId) || [];
+      map.set(paper.topicId, mergeQuizSourceExams([existing, quiz.sourceExams]));
     }
     return map;
   }, [examPapers, quizBank]);
@@ -240,12 +258,17 @@ export function TopicExamComposerModal({
         ? `Ôn bài: ${topicMap.get(selectedIds[0])?.title || "Tùy chọn"} (${numbered.length} câu)`
         : `Đề tổng hợp ${selectedIds.length} bài (${numbered.length} câu)`;
 
+    const mergedSourceExams = mergeQuizSourceExams(
+      selectedIds.map((tid) => topicSourceExamsMap.get(tid))
+    );
+
     const quiz: QuizBankItem = {
       examPaperId: saveToBank
         ? `ep_mix_${Date.now()}`
         : `ep_custom_mix_${Date.now()}`,
       title: customTitle.trim() || defaultTitle,
       subjectId: inferredSubjectId,
+      ...(mergedSourceExams.length > 0 ? { sourceExams: mergedSourceExams } : {}),
       importedAt: new Date().toISOString(),
       questions: numbered,
     };

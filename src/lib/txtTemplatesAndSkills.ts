@@ -108,6 +108,9 @@ export const EXAM_QUIZ_MD_TEMPLATE = `# Thông tin đề thi
 - Loại đề: Full
 - Năm: 2025
 - Khối: Ngoại
+- Nguồn đề tổng hợp:
+  - [Đề Y20B Ca 1](https://drive.google.com/file/d/1example_de_y20b_ca1/view)
+  - [Đề SDH Y20 Ngoại Tổng Quát](https://drive.google.com/file/d/1example_de_sdh_y20/view)
 
 ## Phần câu hỏi
 
@@ -182,7 +185,7 @@ ${STUDY_NOTE_MD_TEMPLATE.trim()}
 
 export const AI_SKILL_DE_THI_MD = `---
 name: soan-de-thi-nu-troi
-description: Tổng hợp, biên soạn và giải chi tiết đề thi trắc nghiệm y khoa chuẩn định dạng Markdown (.md) để import trực tiếp vào web Nụ Trối.
+description: Tổng hợp, biên soạn và giải chi tiết đề thi trắc nghiệm y khoa chuẩn định dạng Markdown (.md) kèm danh sách nguồn đề + link Google Drive để import trực tiếp vào web Nụ Trối.
 ---
 
 # Quy tắc soạn đề thi chuẩn Import Web Nụ Trối (.md)
@@ -192,8 +195,9 @@ Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiế
 ## 1. Nguyên tắc học thuật & chất lượng
 - **Bám sát đề gốc & không tự chế kiến thức**: Nếu tổng hợp từ đề cũ, giữ nguyên ý hỏi của đề gốc; không dùng lại đáp án chưa kiểm chứng trong đề cũ.
 - **Đối chiếu trực tiếp Giáo trình & Slide**: Mỗi câu hỏi phải có lời giải độc lập, súc tích, chỉ rõ vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
-- **Ghi rõ 2 loại nguồn**:
-  - \`Nguồn đề:\` Vị trí câu hỏi trong đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B\`).
+- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để khi làm bài trên web Nụ Trối có thể mở gọn trên góc trái tựa đề và bấm thẳng vào đối chiếu đề gốc.
+- **Ghi rõ 2 loại nguồn dưới mỗi câu hỏi**:
+  - \`Nguồn đề:\` Vị trí câu hỏi + **tên đề gốc khớp với danh sách trên cùng** (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`) để web tự động gắn link Drive đối chiếu nhanh ngay trên từng câu.
   - \`Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, trang hoặc số slide đối chiếu.
 - **Không lộ đáp án trong phương án**: Loại bỏ mọi ghi chú gợi ý, dấu sao hoặc đánh dấu đáp án ngay trong nội dung A/B/C/D.
 
@@ -204,10 +208,11 @@ ${EXAM_QUIZ_MD_TEMPLATE.trim()}
 \`\`\`
 
 ## 3. Quy tắc kiểm tra trước khi xuất
-1. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
-2. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`A.\`, \`B.\`, \`C.\`, \`D.\`.
-3. Dòng đáp án đúng phải đúng cú pháp \`Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
-4. Không gộp nhiều phương án lên cùng 1 dòng.
+1. Dưới \`# Thông tin đề thi\` có mục \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\`.
+2. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
+3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`A.\`, \`B.\`, \`C.\`, \`D.\` (không gộp nhiều phương án lên cùng 1 dòng).
+4. Dòng đáp án đúng phải đúng cú pháp \`Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
+5. Mỗi câu có đủ \`Đáp án:\`, \`Giải thích:\`, \`Nguồn đề:\` (tên đề khớp với mục \`Nguồn đề tổng hợp\`), \`Nguồn tài liệu:\`.
 
 ## 4. Quy cách xuất file
 - Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** trên web Nụ Trối.

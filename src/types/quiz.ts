@@ -21,13 +21,41 @@ export interface QuizQuestion {
   originalCorrectAnswer?: QuizOptionKey | null;
 }
 
+export interface QuizSourceExam {
+  name: string;
+  url?: string;
+}
+
 export interface QuizBankItem {
   examPaperId: string;
   title: string;
   subjectId: string | null;
   sourceDocUrl?: string;
+  sourceExams?: QuizSourceExam[];
   importedAt: string;
   questions: QuizQuestion[];
+}
+
+export function mergeQuizSourceExams(
+  lists: Array<QuizSourceExam[] | undefined>
+): QuizSourceExam[] {
+  const byKey = new Map<string, QuizSourceExam>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const name = (item?.name || "").trim();
+      const url = (item?.url || "").trim();
+      if (!name && !url) continue;
+      const key = (name || url).toLowerCase();
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, { name: name || url, ...(url ? { url } : {}) });
+      } else if (!existing.url && url) {
+        byKey.set(key, { ...existing, url });
+      }
+    }
+  }
+  return Array.from(byKey.values());
 }
 
 export interface QuizAttempt {

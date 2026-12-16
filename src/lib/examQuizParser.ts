@@ -1,5 +1,5 @@
 import type { ExamScope, StudyTrack } from "@/types";
-import type { QuizOptionKey, QuizQuestion } from "@/types/quiz";
+import type { QuizOptionKey, QuizQuestion, QuizSourceExam } from "@/types/quiz";
 
 export interface ParsedExamMetadata {
   title: string;
@@ -7,6 +7,7 @@ export interface ParsedExamMetadata {
   examScope: ExamScope;
   year: number | null;
   track: StudyTrack | null;
+  sourceExams: QuizSourceExam[];
 }
 
 export interface ParsedQuizDocument {
@@ -21,6 +22,9 @@ export const SAMPLE_GOOGLE_DOC_TEMPLATE = `# Thông tin đề thi
 - Loại đề: Full
 - Năm: 2025
 - Khối: Ngoại
+- Nguồn đề tổng hợp:
+  - [Đề Y20B Ca 1](https://drive.google.com/file/d/1example_de_y20b_ca1/view)
+  - [Đề SDH Y20 Ngoại Tổng Quát](https://drive.google.com/file/d/1example_de_sdh_y20/view)
 
 ## Phần câu hỏi
 
@@ -76,6 +80,40 @@ function detectSubjectId(raw: string): string | null {
   return null;
 }
 
+function parseSourceExamEntry(raw: string): QuizSourceExam | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "")
+    .trim();
+  if (!cleaned) return null;
+
+  // Markdown link: [Tên đề](https://...) (supports nested brackets like [[ĐÂM BANG 2.0] ...](url))
+  const mdLinkMatch = cleaned.match(/^\[(.+)\]\((https?:\/\/[^\s)]+)\)(.*)$/i);
+  if (mdLinkMatch) {
+    const name = mdLinkMatch[1].trim();
+    const url = mdLinkMatch[2].trim();
+    if (name || url) return { name: name || url, url };
+  }
+
+  // Pipe / dash / colon + URL: "Tên đề | https://..." or "Tên đề - https://..." or "Tên đề: https://..."
+  const urlMatch = cleaned.match(/(https?:\/\/[^\s)>]+)/i);
+  if (urlMatch && typeof urlMatch.index === "number") {
+    const url = urlMatch[1].replace(/[.,;]+$/, "").trim();
+    const before = cleaned
+      .slice(0, urlMatch.index)
+      .replace(/[\s|:\-–—(]+$/, "")
+      .replace(/^\[|\]$/g, "")
+      .trim();
+    return {
+      name: before || url,
+      url,
+    };
+  }
+
+  // Plain exam name without URL
+  return { name: cleaned };
+}
+
 function parseMetadata(text: string): ParsedExamMetadata {
   const meta: ParsedExamMetadata = {
     title: "",
@@ -83,39 +121,111 @@ function parseMetadata(text: string): ParsedExamMetadata {
     examScope: "full",
     year: null,
     track: null,
+    sourceExams: [],
   };
 
-  const titleMatch = text.match(/^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de)\s*[:：]\s*(.+)$/im);
+  // Restrict metadata parsing to header section before "## Phần câu hỏi" or first "Câu 1."
+  const splitMatch = text.match(
+    /^(?:#{1,3}\s*(?:PHẦN CÂU HỎI|PHAN CAU HOI)\b|(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*1\s*[.:：)\-])/im
+  );
+  const headerText =
+    splitMatch && typeof splitMatch.index === "number"
+      ? text.slice(0, splitMatch.index)
+      : text.slice(0, 4000);
+
+  const titleMatch = headerText.match(/^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de)\s*[:：]\s*(.+)$/im);
   if (titleMatch) meta.title = titleMatch[1].trim();
 
-  const subjectMatch = text.match(/^(?:[-*]\s+)?(?:Môn|Mon|Môn học|Mon hoc)\s*[:：]\s*(.+)$/im);
+  const subjectMatch = headerText.match(/^(?:[-*]\s+)?(?:Môn|Mon|Môn học|Mon hoc)\s*[:：]\s*(.+)$/im);
   if (subjectMatch) meta.subjectId = detectSubjectId(subjectMatch[1]);
 
-  const scopeMatch = text.match(/^(?:[-*]\s+)?(?:Loại đề|Loai de|Phạm vi|Pham vi)\s*[:：]\s*(.+)$/im);
+  const scopeMatch = headerText.match(/^(?:[-*]\s+)?(?:Loại đề|Loai de|Phạm vi|Pham vi)\s*[:：]\s*(.+)$/im);
   if (scopeMatch) {
     const val = scopeMatch[1].toLowerCase();
     meta.examScope = val.includes("bài") || val.includes("bai") || val.includes("topic") ? "topic" : "full";
   }
 
-  const yearMatch = text.match(/^(?:[-*]\s+)?(?:Năm|Nam|Năm thi|Nam thi)\s*[:：]\s*(\d{4})/im);
+  const yearMatch = headerText.match(/^(?:[-*]\s+)?(?:Năm|Nam|Năm thi|Nam thi)\s*[:：]\s*(\d{4})/im);
   if (yearMatch) meta.year = Number.parseInt(yearMatch[1], 10);
 
-  const trackMatch = text.match(/^(?:[-*]\s+)?(?:Khối|Khoi|Khối thi|Khoi thi)\s*[:：]\s*(.+)$/im);
+  const trackMatch = headerText.match(/^(?:[-*]\s+)?(?:Khối|Khoi|Khối thi|Khoi thi)\s*[:：]\s*(.+)$/im);
   if (trackMatch) {
     const v = trackMatch[1].toLowerCase();
     if (v.includes("nội") || v.includes("noi")) meta.track = "noi";
     else if (v.includes("ngoại") || v.includes("ngoai")) meta.track = "ngoai";
   }
 
+  // Parse source exams list from "- Nguồn đề tổng hợp:" or "## Nguồn đề tổng hợp"
+  const headerLines = headerText.split("\n");
+  const seenKeys = new Set<string>();
+  const addSourceExam = (entry: QuizSourceExam | null) => {
+    if (!entry) return;
+    const key = (entry.name || entry.url || "").toLowerCase();
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    meta.sourceExams.push(entry);
+  };
+
+  let inSourcesBlock = false;
+  for (const rawLine of headerLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (inSourcesBlock) {
+        // Keep reading across blank lines only if we're in a ## heading section; otherwise end bullet block
+        continue;
+      }
+      continue;
+    }
+
+    // Standalone heading: "## Nguồn đề tổng hợp" / "## Link đề gốc" / "## Danh sách đề gốc"
+    if (
+      /^#{1,3}\s*(?:Nguồn đề tổng hợp|Nguon de tong hop|Nguồn đề gốc|Nguon de goc|Danh sách đề gốc|Danh sach de goc|Link đề gốc|Link de goc)\s*[:：]?\s*$/i.test(
+        trimmed
+      )
+    ) {
+      inSourcesBlock = true;
+      continue;
+    }
+
+    // Bullet key under "# Thông tin đề thi": "- Nguồn đề tổng hợp: ..."
+    const srcHeaderMatch = trimmed.match(
+      /^(?:[-*]\s+)?(?:Nguồn đề tổng hợp|Nguon de tong hop|Nguồn đề gốc|Nguon de goc|Danh sách đề gốc|Danh sach de goc|Link đề gốc|Link de goc)\s*[:：]\s*(.*)$/i
+    );
+    if (srcHeaderMatch) {
+      inSourcesBlock = true;
+      const inlineVal = srcHeaderMatch[1].trim();
+      if (inlineVal) {
+        for (const piece of inlineVal.split(/\s*;\s*/)) {
+          addSourceExam(parseSourceExamEntry(piece));
+        }
+      }
+      continue;
+    }
+
+    if (inSourcesBlock) {
+      // Stop if another top-level heading or another metadata key starts
+      if (
+        /^#{1,4}\s+/.test(trimmed) ||
+        /^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de|Môn|Mon|Môn học|Mon hoc|Loại đề|Loai de|Phạm vi|Pham vi|Năm|Nam|Năm thi|Nam thi|Khối|Khoi|Khối thi|Khoi thi)\s*[:：]/i.test(
+          trimmed
+        )
+      ) {
+        inSourcesBlock = false;
+        continue;
+      }
+      addSourceExam(parseSourceExamEntry(trimmed));
+    }
+  }
+
   if (!meta.title) {
-    const firstNonEmpty = text
+    const firstNonEmpty = headerText
       .split("\n")
       .map((l) => l.trim())
       .find(
         (l) =>
           l &&
           !l.startsWith("===") &&
-          !/^#*\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI)/i.test(l) &&
+          !/^#*\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI|NGUỒN ĐỀ TỔNG HỢP|NGUỒN ĐỀ GỐC|DANH SÁCH ĐỀ GỐC|LINK ĐỀ GỐC)/i.test(l) &&
           !/^#*\s*Câu\s+\d+/i.test(l)
       );
     if (firstNonEmpty && firstNonEmpty.length <= 160) {
@@ -241,7 +351,11 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
     }
 
     // Track section / TAB labels (ignore standard header headings)
-    if (/^#{1,3}\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI)\s*$/i.test(trimmed)) {
+    if (
+      /^#{1,3}\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI|NGUỒN ĐỀ TỔNG HỢP|NGUỒN ĐỀ GỐC|DANH SÁCH ĐỀ GỐC|LINK ĐỀ GỐC)\s*$/i.test(
+        trimmed
+      )
+    ) {
       continue;
     }
     if (

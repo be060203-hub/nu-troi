@@ -266,10 +266,15 @@ export function ExamQuizImportModal({
     }
 
     const examPaperId = targetPaper?.id || `ep_quiz_${Date.now()}`;
+    const parsedSourceExams =
+      mode === "txt" && parsed?.metadata.sourceExams?.length
+        ? parsed.metadata.sourceExams
+        : undefined;
     const quiz: QuizBankItem = {
       examPaperId,
       title: finalTitle,
       subjectId: finalSubject,
+      ...(parsedSourceExams ? { sourceExams: parsedSourceExams } : {}),
       importedAt: new Date().toISOString(),
       questions: finalQuestions,
     };
@@ -549,6 +554,15 @@ export function ExamQuizImportModal({
                     <span className="text-slate-500 dark:text-slate-400">
                       Có đáp án: <strong>{withAnswerCount}</strong> · Có giải
                       thích: <strong>{withExplanationCount}</strong>
+                      {parsed.metadata.sourceExams.length > 0 && (
+                        <>
+                          {" "}
+                          · Nguồn đề:{" "}
+                          <strong className="text-sky-700 dark:text-sky-300">
+                            {parsed.metadata.sourceExams.length}
+                          </strong>
+                        </>
+                      )}
                     </span>
                   </div>
                   {parsed.warnings.length > 0 && (

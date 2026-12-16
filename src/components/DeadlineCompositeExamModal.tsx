@@ -13,7 +13,12 @@ import {
   X,
 } from "lucide-react";
 import type { ExamPaper, Topic } from "@/types";
-import type { QuizBankItem, QuizQuestion } from "@/types/quiz";
+import {
+  mergeQuizSourceExams,
+  type QuizBankItem,
+  type QuizQuestion,
+  type QuizSourceExam,
+} from "@/types/quiz";
 import { parseQuizFromText } from "@/lib/examQuizParser";
 import {
   downloadSampleTxtTemplate,
@@ -46,6 +51,7 @@ interface DeadlineCompositeExamModalProps {
     title: string;
     questions: QuizQuestion[];
     year: number | null;
+    sourceExams?: QuizSourceExam[];
   }) => void;
 }
 
@@ -173,11 +179,15 @@ export function DeadlineCompositeExamModal({
         });
       }
     }
+    const mergedSourceExams = mergeQuizSourceExams(
+      quizzes.map((qz) => qz.sourceExams)
+    );
     exportQuizToMarkdown(
       {
         examPaperId: quizzes[0].examPaperId,
         title: topic.title,
         subjectId: quizzes[0].subjectId,
+        ...(mergedSourceExams.length > 0 ? { sourceExams: mergedSourceExams } : {}),
         importedAt: quizzes[0].importedAt,
         questions: mergedQuestions,
       },
@@ -210,6 +220,10 @@ export function DeadlineCompositeExamModal({
       title: finalTitle,
       questions: parsedImport.questions,
       year: parsedImport.metadata.year,
+      sourceExams:
+        parsedImport.metadata.sourceExams.length > 0
+          ? parsedImport.metadata.sourceExams
+          : undefined,
     });
     onClose();
   };

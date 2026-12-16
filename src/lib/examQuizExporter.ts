@@ -175,6 +175,22 @@ export function exportQuizToGoogleDoc(
     })
     .join("\n");
 
+  const sourceExamsHtml =
+    quiz.sourceExams && quiz.sourceExams.length > 0
+      ? `<div style="margin-bottom:14px;padding:8px 12px;background-color:#f1f5f9;border-left:4px solid #0284c7;font-size:10pt;">
+          <b>Nguồn đề tổng hợp (${quiz.sourceExams.length}):</b>
+          <ul style="margin:4px 0 0 18px;padding:0;">
+            ${quiz.sourceExams
+              .map((src) =>
+                src.url
+                  ? `<li><a href="${escapeHtml(src.url)}" style="color:#0369a1;">${escapeHtml(src.name)}</a></li>`
+                  : `<li>${escapeHtml(src.name)}</li>`
+              )
+              .join("")}
+          </ul>
+        </div>`
+      : "";
+
   const docHtml = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
@@ -194,6 +210,7 @@ export function exportQuizToGoogleDoc(
     Xuất từ Nụ Trối Study Hub · Ngày xuất: ${new Date().toLocaleDateString("vi-VN")} ·
     Tổng: ${total} câu · Đã highlight ans: ${markedCount} · Có ghi chú: ${notedCount} · Đã chỉnh sửa lời giải: ${editedCount}
   </div>
+  ${sourceExamsHtml}
   ${questionBlocks}
 </body>
 </html>`;
@@ -222,10 +239,19 @@ export function exportQuizToMarkdown(
     `- Môn: ${meta?.subjectName || ""}`,
     `- Loại đề: ${meta?.examScopeLabel || "Theo bài"}`,
     `- Năm: ${meta?.year || new Date().getFullYear()}`,
-    "",
-    "## Phần câu hỏi",
-    "",
   ];
+
+  if (quiz.sourceExams && quiz.sourceExams.length > 0) {
+    lines.push("- Nguồn đề tổng hợp:");
+    for (const src of quiz.sourceExams) {
+      const name = src.name.trim();
+      const url = src.url?.trim();
+      if (!name && !url) continue;
+      lines.push(url ? `  - [${name || url}](${url})` : `  - ${name}`);
+    }
+  }
+
+  lines.push("", "## Phần câu hỏi", "");
 
   quiz.questions.forEach((q, idx) => {
     const num = q.number || idx + 1;

@@ -44,6 +44,7 @@ import {
   saveQuizBankItem,
   type QuizBankItem,
   type QuizQuestion,
+  type QuizSourceExam,
 } from "@/types/quiz";
 import { createSeedState } from "@/data/seed";
 import {
@@ -1174,12 +1175,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (delayMs > 0) {
         await new Promise((r) => setTimeout(r, delayMs));
       }
+      const cloudQuestions =
+        item.sourceExams && item.sourceExams.length > 0 && item.questions.length > 0
+          ? item.questions.map((q, idx) =>
+              idx === 0
+                ? { ...q, _metaSourceExams: item.sourceExams }
+                : q
+            )
+          : item.questions;
+
       let res = await upsertExamQuizRow(client, {
         examPaperId: item.examPaperId,
         track: activeTrack,
         title: item.title,
         subjectId: item.subjectId,
-        questions: item.questions,
+        questions: cloudQuestions,
         updatedBy: activeMemberId,
       });
       if (res.error && res.error.toLowerCase().includes("foreign key")) {
@@ -1189,7 +1199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           track: activeTrack,
           title: item.title,
           subjectId: item.subjectId,
-          questions: item.questions,
+          questions: cloudQuestions,
           updatedBy: activeMemberId,
         });
       }
@@ -1234,14 +1244,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         : 0;
 
       if (!localItem || cloudTime > localTime) {
+        let extractedSourceExams: QuizSourceExam[] | undefined =
+          localItem?.sourceExams;
+        const cleanedQuestions: QuizQuestion[] = Array.isArray(row.questions)
+          ? (row.questions as Array<QuizQuestion & { _metaSourceExams?: QuizSourceExam[] }>).map(
+              (q, idx) => {
+                if (idx === 0 && Array.isArray(q._metaSourceExams)) {
+                  extractedSourceExams = q._metaSourceExams;
+                }
+                if ("_metaSourceExams" in q) {
+                  const copy = { ...q };
+                  delete copy._metaSourceExams;
+                  return copy;
+                }
+                return q;
+              }
+            )
+          : [];
+
         const item: QuizBankItem = {
           examPaperId: row.exam_paper_id,
           title: row.title,
           subjectId: row.subject_id,
+          ...(extractedSourceExams && extractedSourceExams.length > 0
+            ? { sourceExams: extractedSourceExams }
+            : {}),
           importedAt: row.updated_at || new Date().toISOString(),
-          questions: Array.isArray(row.questions)
-            ? (row.questions as QuizQuestion[])
-            : [],
+          questions: cleanedQuestions,
         };
         merged = saveQuizBankItem(item);
       }

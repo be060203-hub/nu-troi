@@ -7,11 +7,14 @@ import {
   ChevronDown,
   ChevronUp,
   Eraser,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Flag,
+  FolderOpen,
   Highlighter,
+  Link2,
   MessageCircleQuestion,
   Pencil,
   Plus,
@@ -47,6 +50,7 @@ import {
   type QuizBankItem,
   type QuizOptionKey,
   type QuizQuestion,
+  type QuizSourceExam,
   type SharedMemberQuizAttempt,
   type TextHighlight,
 } from "@/types/quiz";
@@ -129,6 +133,26 @@ interface QuestionEditDraft {
   explanation: string;
   referenceSource: string;
   questionSource: string;
+}
+
+function extractExamNameFromQuestionSource(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  // Strip leading "Câu 12 (Trang 2) - " or "Trang 3 - "
+  const stripped = trimmed
+    .replace(
+      /^(?:Câu\s*\d+(?:\s*\([^)]*\))?|Trang\s*\d+)\s*[-–—:|]\s*/i,
+      ""
+    )
+    .trim();
+  return stripped || trimmed;
+}
+
+function normalizeExamMatchKey(s: string): string {
+  return normalizeVN(s || "")
+    .replace(/\.(pdf|docx?|txt|md|pptx?|xlsx?)$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function deepCloneSnapshot(snap: HistorySnapshot): HistorySnapshot {
@@ -322,6 +346,96 @@ export function ExamQuizRunner({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<QuestionEditDraft | null>(null);
 
+  // Collapsible Source Exams panel (top-left header)
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [editingSources, setEditingSources] = useState(false);
+  const [sourceDrafts, setSourceDrafts] = useState<QuizSourceExam[]>([]);
+
+  // Display list: explicit quiz.sourceExams, or auto-inferred exam names from q.questionSource
+  const displayedSources = useMemo<QuizSourceExam[]>(() => {
+    if (quiz.sourceExams && quiz.sourceExams.length > 0) {
+      return quiz.sourceExams;
+    }
+    const seen = new Set<string>();
+    const inferred: QuizSourceExam[] = [];
+    for (const q of quiz.questions) {
+      const name = extractExamNameFromQuestionSource(q.questionSource || "");
+      if (!name) continue;
+      const key = normalizeExamMatchKey(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      inferred.push({ name });
+    }
+    return inferred;
+  }, [quiz.sourceExams, quiz.questions]);
+
+  const linkedSourceCount = useMemo(
+    () => displayedSources.filter((s) => Boolean(s.url?.trim())).length,
+    [displayedSources]
+  );
+
+  const findMatchingSourceExam = useCallback(
+    (questionSource: string): QuizSourceExam | null => {
+      if (!questionSource?.trim()) return null;
+      const list = quiz.sourceExams || [];
+      if (list.length === 0) return null;
+      const qFullNorm = normalizeExamMatchKey(questionSource);
+      const qExamNorm = normalizeExamMatchKey(
+        extractExamNameFromQuestionSource(questionSource)
+      );
+      let best: QuizSourceExam | null = null;
+      let bestLen = 0;
+      for (const src of list) {
+        const url = src.url?.trim();
+        if (!url) continue;
+        const srcNorm = normalizeExamMatchKey(src.name);
+        if (!srcNorm) continue;
+        const matched =
+          qFullNorm.includes(srcNorm) ||
+          (qExamNorm.length >= 4 && srcNorm.includes(qExamNorm));
+        if (matched && srcNorm.length > bestLen) {
+          best = src;
+          bestLen = srcNorm.length;
+        }
+      }
+      return best;
+    },
+    [quiz.sourceExams]
+  );
+
+  const startEditingSources = () => {
+    setSourceDrafts(
+      displayedSources.length > 0
+        ? displayedSources.map((s) => ({ name: s.name, url: s.url || "" }))
+        : [{ name: "", url: "" }]
+    );
+    setEditingSources(true);
+    setSourcesOpen(true);
+  };
+
+  const saveSourceEdits = () => {
+    const cleaned: QuizSourceExam[] = sourceDrafts
+      .map((s) => ({
+        name: s.name.trim(),
+        url: s.url?.trim() || undefined,
+      }))
+      .filter((s) => Boolean(s.name || s.url))
+      .map((s) => ({
+        name: s.name || s.url || "",
+        ...(s.url ? { url: s.url } : {}),
+      }));
+    pushUndoSnapshot(quiz, attempt);
+    const updatedQuiz: QuizBankItem = {
+      ...quiz,
+      sourceExams: cleaned.length > 0 ? cleaned : undefined,
+    };
+    setQuiz(updatedQuiz);
+    saveQuizBankItem(updatedQuiz);
+    onUpdateQuiz?.(updatedQuiz);
+    setEditingSources(false);
+    showToast(`Đã lưu ${cleaned.length} nguồn đề gốc`);
+  };
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -336,6 +450,8 @@ export function ExamQuizRunner({
     setRedoStack([]);
     setEditingId(null);
     setEditDraft(null);
+    setSourcesOpen(false);
+    setEditingSources(false);
   }, [initialQuiz.examPaperId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-persist attempt changes
@@ -862,7 +978,7 @@ export function ExamQuizRunner({
                 </span>
               )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               <span>{stats.total} câu</span>
               <span>•</span>
               <span>
@@ -880,6 +996,29 @@ export function ExamQuizRunner({
                   </span>
                 </>
               )}
+              <span>•</span>
+              <button
+                type="button"
+                onClick={() => setSourcesOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                  sourcesOpen
+                    ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
+                    : linkedSourceCount > 0
+                    ? "border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-300 hover:text-sky-700 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:border-sky-400/50 dark:hover:text-sky-200"
+                }`}
+                title="Bấm để mở/thu gọn danh sách toàn bộ nguồn đề gốc & link Google Drive"
+              >
+                <FolderOpen className="h-3 w-3" />
+                <span>
+                  Nguồn đề{displayedSources.length > 0 ? ` (${displayedSources.length})` : ""}
+                </span>
+                {sourcesOpen ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -972,6 +1111,284 @@ export function ExamQuizRunner({
             </button>
           </div>
         </div>
+
+        {/* Collapsible Source Exams Drawer */}
+        {sourcesOpen && (
+          <div className="mx-auto mt-2.5 max-w-6xl rounded-xl border border-sky-200/80 bg-sky-50/60 px-3.5 py-2.5 dark:border-sky-500/30 dark:bg-[#0f1e36]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-sky-900 dark:text-sky-200">
+                <Link2 className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>
+                  Nguồn đề tổng hợp ({displayedSources.length})
+                  {linkedSourceCount > 0 && (
+                    <span className="ml-1.5 font-normal text-sky-700 dark:text-sky-300">
+                      · {linkedSourceCount} có link Drive
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {editingSources ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSourceDrafts((prev) => [...prev, { name: "", url: "" }])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-[#192c4a] dark:text-sky-200"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Thêm đề
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingSources(false)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveSourceEdits}
+                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
+                    >
+                      <Save className="h-3 w-3" />
+                      Lưu nguồn
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startEditingSources}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-300/80 bg-white px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/35 dark:bg-[#192c4a] dark:text-sky-200 dark:hover:bg-sky-500/20"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {displayedSources.length > 0 ? "Sửa / Gắn link Drive" : "Thêm link đề gốc"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {editingSources ? (
+              <div className="mt-2 space-y-1.5">
+                {sourceDrafts.map((draft, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+                  >
+                    <input
+                      type="text"
+                      value={draft.name}
+                      onChange={(e) =>
+                        setSourceDrafts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, name: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Tên đề gốc (VD: [ĐÂM BANG 2.0] CK-GK Y6 Y2020)"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none dark:border-sky-300/20 dark:bg-[#152540] dark:text-slate-100"
+                    />
+                    <input
+                      type="url"
+                      value={draft.url || ""}
+                      onChange={(e) =>
+                        setSourceDrafts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, url: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Link Google Drive (https://drive.google.com/...)"
+                      className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none dark:border-sky-300/20 dark:bg-[#152540] dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSourceDrafts((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      title="Xóa dòng này"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : displayedSources.length === 0 ? (
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Chưa có danh sách nguồn đề. Bấm &ldquo;Thêm link đề gốc&rdquo; hoặc import file .md có mục <code>- Nguồn đề tổng hợp:</code>.
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {displayedSources.map((src, idx) =>
+                  src.url ? (
+                    <a
+                      key={`${src.name}-${idx}`}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 shadow-2xs transition hover:border-sky-400 hover:bg-sky-50 dark:border-sky-500/35 dark:bg-[#152540] dark:text-sky-200 dark:hover:border-sky-400 dark:hover:bg-sky-500/20"
+                      title={`Mở đề gốc trên Google Drive: ${src.url}`}
+                    >
+                      <Link2 className="h-3 w-3 shrink-0 text-sky-500 dark:text-sky-400" />
+                      <span>{src.name}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                    </a>
+                  ) : (
+                    <span
+                      key={`${src.name}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-[#152540] dark:text-slate-300"
+                      title="Chưa gắn link Drive — bấm 'Sửa / Gắn link Drive' để dán link"
+                    >
+                      <span>{src.name}</span>
+                      <span className="text-[10px] text-slate-400">(chưa có link)</span>
+                    </span>
+                  )
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Collapsible Source Exams Drawer */}
+        {sourcesOpen && (
+          <div className="mx-auto mt-2.5 max-w-6xl rounded-xl border border-sky-200/80 bg-sky-50/60 px-3.5 py-2.5 dark:border-sky-500/30 dark:bg-[#0f1e36]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-sky-900 dark:text-sky-200">
+                <Link2 className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>
+                  Nguồn đề tổng hợp ({displayedSources.length})
+                  {linkedSourceCount > 0 && (
+                    <span className="ml-1.5 font-normal text-sky-700 dark:text-sky-300">
+                      · {linkedSourceCount} có link Drive
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {editingSources ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSourceDrafts((prev) => [...prev, { name: "", url: "" }])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-[#192c4a] dark:text-sky-200"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Thêm đề
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingSources(false)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveSourceEdits}
+                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
+                    >
+                      <Save className="h-3 w-3" />
+                      Lưu nguồn
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startEditingSources}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-300/80 bg-white px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/35 dark:bg-[#192c4a] dark:text-sky-200 dark:hover:bg-sky-500/20"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {displayedSources.length > 0 ? "Sửa / Gắn link Drive" : "Thêm link đề gốc"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {editingSources ? (
+              <div className="mt-2 space-y-1.5">
+                {sourceDrafts.map((draft, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+                  >
+                    <input
+                      type="text"
+                      value={draft.name}
+                      onChange={(e) =>
+                        setSourceDrafts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, name: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Tên đề gốc (VD: [ĐÂM BANG 2.0] CK-GK Y6 Y2020)"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none dark:border-sky-300/20 dark:bg-[#152540] dark:text-slate-100"
+                    />
+                    <input
+                      type="url"
+                      value={draft.url || ""}
+                      onChange={(e) =>
+                        setSourceDrafts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, url: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Link Google Drive (https://drive.google.com/...)"
+                      className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none dark:border-sky-300/20 dark:bg-[#152540] dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSourceDrafts((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      title="Xóa dòng này"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : displayedSources.length === 0 ? (
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Chưa có danh sách nguồn đề. Bấm &ldquo;Thêm link đề gốc&rdquo; hoặc import file .md có mục <code>- Nguồn đề tổng hợp:</code>.
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {displayedSources.map((src, idx) =>
+                  src.url ? (
+                    <a
+                      key={`${src.name}-${idx}`}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 shadow-2xs transition hover:border-sky-400 hover:bg-sky-50 dark:border-sky-500/35 dark:bg-[#152540] dark:text-sky-200 dark:hover:border-sky-400 dark:hover:bg-sky-500/20"
+                      title={`Mở đề gốc trên Google Drive: ${src.url}`}
+                    >
+                      <Link2 className="h-3 w-3 shrink-0 text-sky-500 dark:text-sky-400" />
+                      <span>{src.name}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                    </a>
+                  ) : (
+                    <span
+                      key={`${src.name}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-[#152540] dark:text-slate-300"
+                      title="Chưa gắn link Drive — bấm 'Sửa / Gắn link Drive' để dán link"
+                    >
+                      <span>{src.name}</span>
+                      <span className="text-[10px] text-slate-400">(chưa có link)</span>
+                    </span>
+                  )
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Second row: Highlighter Controls + Search + Filters */}
         <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
@@ -1350,11 +1767,28 @@ export function ExamQuizRunner({
                             <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
                               Câu {q.number}
                             </span>
-                            {q.questionSource && (
-                              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                                {q.questionSource}
-                              </span>
-                            )}
+                            {q.questionSource && (() => {
+                              const matchedSrc = findMatchingSourceExam(q.questionSource);
+                              if (matchedSrc?.url) {
+                                return (
+                                  <a
+                                    href={matchedSrc.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Mở đề gốc trên Google Drive: ${matchedSrc.name}`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition hover:border-sky-400 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
+                                  >
+                                    <span>{q.questionSource}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
+                                  </a>
+                                );
+                              }
+                              return (
+                                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                  {q.questionSource}
+                                </span>
+                              );
+                            })()}
                             {q.editedAt && (
                               <span
                                 className="rounded-md bg-blue-50 dark:bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-sky-300"

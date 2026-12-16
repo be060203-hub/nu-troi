@@ -58,9 +58,11 @@ const DeadlineCompositeExamModal = dynamic(
 );
 import {
   loadQuizAttempt,
+  mergeQuizSourceExams,
   type QuizBankItem,
   type QuizOptionKey,
   type QuizQuestion,
+  type QuizSourceExam,
 } from "@/types/quiz";
 import { StatusSelect } from "@/components/StatusBadge";
 import type { ExamPaper, ExamPaperStatus, ExamScope, Topic } from "@/types";
@@ -748,11 +750,15 @@ function ExamsPageContent() {
         });
       }
     }
+    const mergedSourceExams = mergeQuizSourceExams(
+      readyQuizzes.map((qz) => qz.sourceExams)
+    );
     setActiveQuizIsEphemeral(true);
     setActiveQuiz({
       examPaperId: `ep_custom_topic_${topic.id}`,
       title: `Ôn bài: ${topic.title} (${merged.length} câu)`,
       subjectId: activeTopicSubject?.id || null,
+      ...(mergedSourceExams.length > 0 ? { sourceExams: mergedSourceExams } : {}),
       importedAt: new Date().toISOString(),
       questions: merged,
     });
@@ -787,11 +793,15 @@ function ExamsPageContent() {
         });
       }
     }
+    const mergedSourceExams = mergeQuizSourceExams(
+      readyPairs.map((pair) => pair.quiz.sourceExams)
+    );
     exportQuizToMarkdown(
       {
         examPaperId: readyPairs[0].quiz.examPaperId,
         title: topic.title,
         subjectId: activeTopicSubject?.id || null,
+        ...(mergedSourceExams.length > 0 ? { sourceExams: mergedSourceExams } : {}),
         importedAt: readyPairs[0].quiz.importedAt,
         questions: mergedQuestions,
       },
@@ -814,6 +824,7 @@ function ExamsPageContent() {
   ) => {
     const collected: QuizQuestion[] = [];
     const includedTopicTitles: string[] = [];
+    const collectedSourceLists: Array<QuizSourceExam[] | undefined> = [];
 
     for (const topic of opts.selectedTopics) {
       const papers = papersByTopicId.get(topic.id) || [];
@@ -821,6 +832,7 @@ function ExamsPageContent() {
       for (const p of papers) {
         const qz = quizBank[p.id];
         if (!qz || qz.questions.length === 0) continue;
+        if (qz.sourceExams?.length) collectedSourceLists.push(qz.sourceExams);
         for (const q of qz.questions) {
           collected.push({
             ...q,
@@ -870,10 +882,12 @@ function ExamsPageContent() {
       track: activeTrack,
     });
 
+    const mergedSourceExams = mergeQuizSourceExams(collectedSourceLists);
     const savedQuiz: QuizBankItem = {
       examPaperId: created.id,
       title: examTitle,
       subjectId: activeTopicSubject?.id || null,
+      ...(mergedSourceExams.length > 0 ? { sourceExams: mergedSourceExams } : {}),
       importedAt: new Date().toISOString(),
       questions: finalQuestions,
     };
@@ -890,6 +904,7 @@ function ExamsPageContent() {
       title: string;
       questions: QuizQuestion[];
       year: number | null;
+      sourceExams?: QuizSourceExam[];
     }
   ) => {
     const finalQuestions = opts.questions.map((q, idx) => ({
@@ -930,6 +945,7 @@ function ExamsPageContent() {
       examPaperId: created.id,
       title: examTitle,
       subjectId: activeTopicSubject?.id || null,
+      ...(opts.sourceExams?.length ? { sourceExams: opts.sourceExams } : {}),
       importedAt: new Date().toISOString(),
       questions: finalQuestions,
     };
