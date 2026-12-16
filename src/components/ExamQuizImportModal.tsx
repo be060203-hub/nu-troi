@@ -101,7 +101,9 @@ export function ExamQuizImportModal({
   const [subjectOverride, setSubjectOverride] = useState<string>(
     defaultSubjectId || "sub_ngoai"
   );
-  const [scopeOverride, setScopeOverride] = useState<ExamScope>(defaultExamScope);
+  const [subjectLayoutMode, setSubjectLayoutMode] = useState<
+    "standard" | "by_lesson"
+  >("standard");
   const [topicIdOverride, setTopicIdOverride] = useState<string>(
     defaultTopicId || ""
   );
@@ -111,6 +113,9 @@ export function ExamQuizImportModal({
   const [copiedSkill, setCopiedSkill] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const effectiveScope: ExamScope =
+    targetPaper?.examScope || defaultExamScope || "full";
+  const isTopicScopeMode = effectiveScope === "topic";
 
   useEffect(() => {
     if (!open) return;
@@ -126,7 +131,7 @@ export function ExamQuizImportModal({
           : "")
     );
     setSubjectOverride(targetPaper?.subjectId || defaultSubjectId || "sub_ngoai");
-    setScopeOverride(targetPaper?.examScope || defaultExamScope || "full");
+    setSubjectLayoutMode("standard");
     setTopicIdOverride(targetPaper?.topicId || defaultTopicId || "");
     setManualQuestions([createEmptyManualQuestion()]);
     setMode("txt");
@@ -168,6 +173,12 @@ export function ExamQuizImportModal({
         );
       }
       if (p.metadata.subjectId) setSubjectOverride(p.metadata.subjectId);
+      if (
+        !isTopicScopeMode &&
+        p.questions.some((q) => Boolean(q.sectionLabel?.trim()))
+      ) {
+        setSubjectLayoutMode("by_lesson");
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -257,14 +268,20 @@ export function ExamQuizImportModal({
     const finalSubject =
       subjectOverride === "none" ? null : subjectOverride || null;
     const selectedTopic =
-      scopeOverride === "topic" && topicIdOverride
+      isTopicScopeMode && topicIdOverride
         ? topics.find((t) => t.id === topicIdOverride) || null
         : null;
 
-    if (!targetPaper && scopeOverride === "topic" && !selectedTopic) {
+    if (!targetPaper && isTopicScopeMode && !selectedTopic) {
       setErrorMsg("Vui lòng chọn bài học trong Đề cương cho đề thi theo bài.");
       return;
     }
+
+    const lessonCount = new Set(
+      finalQuestions
+        .map((q) => q.sectionLabel?.trim())
+        .filter((v): v is string => Boolean(v))
+    ).size;
 
     const examPaperId = targetPaper?.id || `ep_quiz_${Date.now()}`;
     const parsedSourceExams =
@@ -287,9 +304,13 @@ export function ExamQuizImportModal({
         : {
             title: finalTitle,
             subjectId: finalSubject,
-            examScope: scopeOverride,
+            examScope: isTopicScopeMode ? "topic" : "full",
             topicId: selectedTopic ? selectedTopic.id : null,
-            topicLabel: selectedTopic ? selectedTopic.title : "",
+            topicLabel: selectedTopic
+              ? selectedTopic.title
+              : lessonCount > 0
+              ? `Sắp xếp theo ${lessonCount} bài học`
+              : "",
             year: inferredYear,
             fileUrl: "",
           },
@@ -324,7 +345,9 @@ export function ExamQuizImportModal({
               <FileText className="h-5 w-5 text-surgical-600" />
               {targetPaper
                 ? `Nạp lại đề cho: ${targetPaper.title}`
-                : "Thêm đề thi mới"}
+                : isTopicScopeMode
+                ? "Thêm đề thi theo bài (Đề cương)"
+                : "Thêm đề thi theo môn"}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Chuẩn Markdown (.md) thống nhất: chọn file .md theo mẫu hoặc nhập thủ công từng câu.
@@ -411,20 +434,20 @@ export function ExamQuizImportModal({
             </div>
           </div>
 
-          {/* Scope selector: Đề thi theo môn vs Đề thi theo bài (when creating new) */}
-          {!targetPaper && topics.length > 0 && (
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40 sm:grid-cols-3 sm:items-end">
-              <div>
+          {/* Scope / Layout selector (when creating new) */}
+          {!targetPaper && !isTopicScopeMode && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40 sm:grid-cols-3 sm:items-center">
+              <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Phân loại đề
+                  Cấu trúc đề thi trong môn
                 </label>
                 <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px] dark:bg-slate-900">
                   <button
                     type="button"
-                    onClick={() => setScopeOverride("full")}
+                    onClick={() => setSubjectLayoutMode("standard")}
                     className={cn(
-                      "rounded-md py-1.5 font-semibold transition",
-                      scopeOverride === "full"
+                      "rounded-md px-2 py-1.5 font-semibold transition",
+                      subjectLayoutMode === "standard"
                         ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
                         : "text-slate-600 dark:text-slate-400"
                     )}
@@ -433,39 +456,45 @@ export function ExamQuizImportModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setScopeOverride("topic")}
+                    onClick={() => setSubjectLayoutMode("by_lesson")}
                     className={cn(
-                      "rounded-md py-1.5 font-semibold transition",
-                      scopeOverride === "topic"
+                      "rounded-md px-2 py-1.5 font-semibold transition",
+                      subjectLayoutMode === "by_lesson"
                         ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
                         : "text-slate-600 dark:text-slate-400"
                     )}
                   >
-                    Theo bài
+                    Sắp xếp theo bài học
                   </button>
                 </div>
               </div>
 
-              {scopeOverride === "topic" && (
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Gắn vào bài học (đồng bộ Đề cương) *
-                  </label>
-                  <SearchableSelect
-                    value={topicIdOverride}
-                    onChange={(val) => {
-                      setTopicIdOverride(val);
-                      const picked = topics.find((t) => t.id === val);
-                      if (picked && !titleOverride.trim()) {
-                        setTitleOverride(`Đề bài: ${picked.title}`);
-                      }
-                    }}
-                    options={topicOptions}
-                    placeholder="Chọn bài học trong Đề cương..."
-                    searchPlaceholder="Gõ tên bài học..."
-                  />
-                </div>
-              )}
+              <div className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {subjectLayoutMode === "by_lesson"
+                  ? "Cả 1 môn trong 1 đề, tự chia mục lục theo từng bài (## Bài ...) để chọn bài làm liên tục."
+                  : "Đề cả môn liền mạch (không cần gắn vào từng bài trong Đề cương)."}
+              </div>
+            </div>
+          )}
+
+          {!targetPaper && isTopicScopeMode && topics.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Gắn vào bài học (đồng bộ Đề cương) *
+              </label>
+              <SearchableSelect
+                value={topicIdOverride}
+                onChange={(val) => {
+                  setTopicIdOverride(val);
+                  const picked = topics.find((t) => t.id === val);
+                  if (picked && !titleOverride.trim()) {
+                    setTitleOverride(`Đề bài: ${picked.title}`);
+                  }
+                }}
+                options={topicOptions}
+                placeholder="Chọn bài học trong Đề cương..."
+                searchPlaceholder="Gõ tên bài học..."
+              />
             </div>
           )}
 
@@ -500,20 +529,22 @@ export function ExamQuizImportModal({
                     <Download className="h-3.5 w-3.5" />
                     Tải mẫu (.md)
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadTextFile(
-                        "mau-de-nhieu-bai-nu-troi.md",
-                        SAMPLE_MULTI_LESSON_TEMPLATE
-                      )
-                    }
-                    title="Tải mẫu mới: 1 đề thi chia theo từng bài (hiển thị tên bài & mục lục theo bài)"
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700/60 dark:bg-slate-800 dark:text-emerald-300 dark:hover:bg-slate-700"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Mẫu nhiều bài (.md)
-                  </button>
+                  {!isTopicScopeMode && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadTextFile(
+                          "mau-de-nhieu-bai-nu-troi.md",
+                          SAMPLE_MULTI_LESSON_TEMPLATE
+                        )
+                      }
+                      title="Tải mẫu sắp xếp theo bài học: 1 đề thi chia mục lục theo từng bài"
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700/60 dark:bg-slate-800 dark:text-emerald-300 dark:hover:bg-slate-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Mẫu sắp xếp theo bài (.md)
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -549,20 +580,23 @@ export function ExamQuizImportModal({
                   >
                     Nạp thử mẫu 2 câu
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setRawText(SAMPLE_MULTI_LESSON_TEMPLATE);
-                      if (!titleOverride) {
-                        setTitleOverride("Đề thi Ngoại Tổng Quát theo nhiều bài (Mẫu Mới)");
-                      }
-                      setSubjectOverride("sub_ngoai");
-                    }}
-                    className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
-                  >
-                    Nạp thử mẫu nhiều bài
-                  </button>
+                  {!isTopicScopeMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setSubjectLayoutMode("by_lesson");
+                        setRawText(SAMPLE_MULTI_LESSON_TEMPLATE);
+                        if (!titleOverride) {
+                          setTitleOverride("Đề thi Ngoại Tổng Quát (Sắp xếp theo bài học)");
+                        }
+                        setSubjectOverride("sub_ngoai");
+                      }}
+                      className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                    >
+                      Nạp thử mẫu sắp xếp theo bài
+                    </button>
+                  )}
                 </div>
               </div>
 
