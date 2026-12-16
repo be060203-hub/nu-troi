@@ -103,12 +103,88 @@ export function isProgressCompleted(status: ProgressStatus): boolean {
   return status === "round_1" || status === "round_2" || status === "mastered";
 }
 
+export function sanitizeExternalUrl(rawUrl?: string | null): string | undefined {
+  if (!rawUrl || typeof rawUrl !== "string") return undefined;
+  let s = rawUrl
+    .replace(/[\uFEFF\u200B\u200C\u200D\u00A0]/g, "")
+    .trim();
+  if (!s) return undefined;
+
+  // Strip wrapping markdown angle brackets, quotes, or backticks
+  s = s.replace(/^[<"'`]+|[>"'`]+$/g, "").trim();
+  // Strip trailing sentence punctuation
+  s = s.replace(/[.,;]+$/, "").trim();
+  // Strip unmatched trailing ')'
+  while (s.endsWith(")")) {
+    const opens = (s.match(/\(/g) || []).length;
+    const closes = (s.match(/\)/g) || []).length;
+    if (closes > opens) {
+      s = s.slice(0, -1).trim();
+    } else {
+      break;
+    }
+  }
+  s = s.replace(/[.,;]+$/, "").trim();
+  if (!s) return undefined;
+
+  // Remove accidental line-breaks/spaces inside a URL
+  if (/^(?:https?:\/\/|www\.|(?:drive|docs|sheets|slides)\.google\.com)/i.test(s)) {
+    s = s.replace(/\s+/g, "");
+  }
+
+  // Add https:// if user/importer omitted protocol on known Google/www domains
+  if (
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s) &&
+    /^(?:www\.|(?:drive|docs|sheets|slides)\.google\.com\/)/i.test(s)
+  ) {
+    s = `https://${s}`;
+  }
+
+  // Unwrap Google Search / Google Redirect URLs (e.g. google.com/search?q=https%3A%2F%2Fdocs.google.com...)
+  for (let i = 0; i < 3; i++) {
+    try {
+      const parsed = new URL(s);
+      const host = parsed.hostname.toLowerCase();
+      const isGoogleHost = /^(?:www\.)?google\.[a-z.]+$/.test(host);
+      if (isGoogleHost && (parsed.pathname === "/search" || parsed.pathname === "/url")) {
+        const inner = parsed.searchParams.get("q") || parsed.searchParams.get("url");
+        if (inner) {
+          let candidate = inner.trim();
+          if (
+            !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate) &&
+            /^(?:www\.|(?:drive|docs|sheets|slides)\.google\.com\/)/i.test(candidate)
+          ) {
+            candidate = `https://${candidate}`;
+          }
+          if (/^https?:\/\//i.test(candidate)) {
+            s = candidate;
+            continue;
+          }
+        }
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  try {
+    const finalUrl = new URL(s);
+    if (finalUrl.protocol !== "http:" && finalUrl.protocol !== "https:") {
+      return undefined;
+    }
+    return finalUrl.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function toDrivePreviewUrl(url: string): {
   canEmbed: boolean;
   embedUrl: string;
   isFolder: boolean;
 } {
-  const trimmed = url.trim();
+  const trimmed = sanitizeExternalUrl(url) || url.trim();
   // Match Google Drive folder URL
   const folderMatch = trimmed.match(
     /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?folders|folderview\?id=)([a-zA-Z0-9_-]+)/

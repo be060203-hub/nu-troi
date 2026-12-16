@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, FileText, Loader2, Lock, X } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { toDrivePreviewUrl } from "@/lib/utils";
+import { sanitizeExternalUrl, toDrivePreviewUrl } from "@/lib/utils";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   createPrivateMaterialSignedUrl,
@@ -65,11 +65,15 @@ export function DrivePreviewModal() {
   );
   const isPdfFile = /\.pdf(\?|$)/i.test(previewResource.driveUrl) || previewResource.driveUrl.startsWith("sb-private-chunked://");
 
+  const sanitizedPublicUrl = isPrivate
+    ? previewResource.driveUrl
+    : sanitizeExternalUrl(previewResource.driveUrl) || previewResource.driveUrl;
+
   const { canEmbed, embedUrl } = isPrivate
     ? { canEmbed: Boolean(signedUrl && (isPdfFile || isImageFile)), embedUrl: signedUrl || "" }
-    : toDrivePreviewUrl(previewResource.driveUrl);
+    : toDrivePreviewUrl(sanitizedPublicUrl);
 
-  const openHref = isPrivate ? signedUrl || "#" : previewResource.driveUrl;
+  const openHref = isPrivate ? signedUrl || "#" : sanitizedPublicUrl;
 
   return (
     <div

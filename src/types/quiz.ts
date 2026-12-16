@@ -1,3 +1,5 @@
+import { sanitizeExternalUrl } from "@/lib/utils";
+
 export type QuizOptionKey = "A" | "B" | "C" | "D";
 
 export type HighlightColor = "yellow" | "green" | "pink" | "blue" | "red";
@@ -44,7 +46,7 @@ export function mergeQuizSourceExams(
     if (!Array.isArray(list)) continue;
     for (const item of list) {
       const name = (item?.name || "").trim();
-      const url = (item?.url || "").trim();
+      const url = sanitizeExternalUrl(item?.url) || "";
       if (!name && !url) continue;
       const key = (name || url).toLowerCase();
       const existing = byKey.get(key);

@@ -1,5 +1,6 @@
 import type { ExamScope, StudyTrack } from "@/types";
 import type { QuizOptionKey, QuizQuestion, QuizSourceExam } from "@/types/quiz";
+import { sanitizeExternalUrl } from "@/lib/utils";
 
 export interface ParsedExamMetadata {
   title: string;
@@ -114,38 +115,50 @@ function detectSubjectId(raw: string): string | null {
   return null;
 }
 
-function parseSourceExamEntry(raw: string): QuizSourceExam | null {
+function parseSourceExamEntries(raw: string): QuizSourceExam[] {
   const cleaned = raw
+    .replace(/[\uFEFF\u200B\u200C\u200D]/g, "")
     .trim()
-    .replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "")
+    .replace(/^(?:[-*+•]\s+|\d+[.)]\s+)/, "")
     .trim();
-  if (!cleaned) return null;
+  if (!cleaned) return [];
 
-  // Markdown link: [Tên đề](https://...) (supports nested brackets like [[ĐÂM BANG 2.0] ...](url))
-  const mdLinkMatch = cleaned.match(/^\[(.+)\]\((https?:\/\/[^\s)]+)\)(.*)$/i);
-  if (mdLinkMatch) {
-    const name = mdLinkMatch[1].trim();
-    const url = mdLinkMatch[2].trim();
-    if (name || url) return { name: name || url, url };
+  // Match one or more Markdown links on the line (supports nested brackets like [[ĐÂM BANG 2.0] ...](url))
+  const mdLinkRegex = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(\s*<?([^)\s>]+)>?\s*\)/g;
+  const mdMatches = Array.from(cleaned.matchAll(mdLinkRegex));
+  if (mdMatches.length > 0) {
+    const entries: QuizSourceExam[] = [];
+    for (const m of mdMatches) {
+      const name = m[1].replace(/[`*]/g, "").trim();
+      const rawUrl = m[2].replace(/[`*]/g, "").trim();
+      const url = sanitizeExternalUrl(rawUrl);
+      if (url) {
+        entries.push({ name: name || url, url });
+      } else if (name) {
+        entries.push({ name });
+      }
+    }
+    if (entries.length > 0) return entries;
   }
 
-  // Pipe / dash / colon + URL: "Tên đề | https://..." or "Tên đề - https://..." or "Tên đề: https://..."
-  const urlMatch = cleaned.match(/(https?:\/\/[^\s)>]+)/i);
+  // Pipe / dash / colon + URL: "Tên đề | https://..." or "Tên đề - docs.google.com/..."
+  const urlMatch = cleaned.match(
+    /(https?:\/\/[^\s)>]+|(?:drive|docs|sheets|slides)\.google\.com\/[^\s)>]+)/i
+  );
   if (urlMatch && typeof urlMatch.index === "number") {
-    const url = urlMatch[1].replace(/[.,;]+$/, "").trim();
+    const url = sanitizeExternalUrl(urlMatch[1]);
     const before = cleaned
       .slice(0, urlMatch.index)
-      .replace(/[\s|:\-–—(]+$/, "")
+      .replace(/[\s|:\-–—(<]+$/, "")
       .replace(/^\[|\]$/g, "")
       .trim();
-    return {
-      name: before || url,
-      url,
-    };
+    if (url) {
+      return [{ name: before || url, url }];
+    }
   }
 
   // Plain exam name without URL
-  return { name: cleaned };
+  return [{ name: cleaned }];
 }
 
 function parseMetadata(text: string): ParsedExamMetadata {
@@ -191,13 +204,19 @@ function parseMetadata(text: string): ParsedExamMetadata {
 
   // Parse source exams list from "- Nguồn đề tổng hợp:" or "## Nguồn đề tổng hợp"
   const headerLines = headerText.split("\n");
-  const seenKeys = new Set<string>();
-  const addSourceExam = (entry: QuizSourceExam | null) => {
-    if (!entry) return;
-    const key = (entry.name || entry.url || "").toLowerCase();
-    if (!key || seenKeys.has(key)) return;
-    seenKeys.add(key);
-    meta.sourceExams.push(entry);
+  const seenMap = new Map<string, QuizSourceExam>();
+  const addSourceEntries = (entries: QuizSourceExam[]) => {
+    for (const entry of entries) {
+      const key = (entry.name || entry.url || "").toLowerCase();
+      if (!key) continue;
+      const existing = seenMap.get(key);
+      if (!existing) {
+        seenMap.set(key, entry);
+        meta.sourceExams.push(entry);
+      } else if (!existing.url && entry.url) {
+        existing.url = entry.url;
+      }
+    }
   };
 
   let inSourcesBlock = false;
@@ -230,7 +249,7 @@ function parseMetadata(text: string): ParsedExamMetadata {
       const inlineVal = srcHeaderMatch[1].trim();
       if (inlineVal) {
         for (const piece of inlineVal.split(/\s*;\s*/)) {
-          addSourceExam(parseSourceExamEntry(piece));
+          addSourceEntries(parseSourceExamEntries(piece));
         }
       }
       continue;
@@ -247,7 +266,7 @@ function parseMetadata(text: string): ParsedExamMetadata {
         inSourcesBlock = false;
         continue;
       }
-      addSourceExam(parseSourceExamEntry(trimmed));
+      addSourceEntries(parseSourceExamEntries(trimmed));
     }
   }
 

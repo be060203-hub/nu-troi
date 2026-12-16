@@ -32,7 +32,7 @@ import {
   exportQuizToGoogleDoc,
 } from "@/lib/examQuizExporter";
 import { useStore } from "@/context/StoreContext";
-import { normalizeVN } from "@/lib/utils";
+import { normalizeVN, sanitizeExternalUrl } from "@/lib/utils";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
@@ -354,10 +354,16 @@ export function ExamQuizRunner({
   const [editingSources, setEditingSources] = useState(false);
   const [sourceDrafts, setSourceDrafts] = useState<QuizSourceExam[]>([]);
 
-  // Display list: explicit quiz.sourceExams, or auto-inferred exam names from q.questionSource
+  // Display list: explicit quiz.sourceExams (sanitized), or auto-inferred exam names from q.questionSource
   const displayedSources = useMemo<QuizSourceExam[]>(() => {
     if (quiz.sourceExams && quiz.sourceExams.length > 0) {
-      return quiz.sourceExams;
+      return quiz.sourceExams.map((s) => {
+        const cleanUrl = sanitizeExternalUrl(s.url);
+        return {
+          name: s.name,
+          ...(cleanUrl ? { url: cleanUrl } : {}),
+        };
+      });
     }
     const seen = new Set<string>();
     const inferred: QuizSourceExam[] = [];
@@ -389,10 +395,14 @@ export function ExamQuizRunner({
 
   const saveSourceEdits = () => {
     const cleaned: QuizSourceExam[] = sourceDrafts
-      .map((s) => ({
-        name: s.name.trim(),
-        url: s.url?.trim() || undefined,
-      }))
+      .map((s) => {
+        const rawUrl = s.url?.trim() || "";
+        const cleanUrl = sanitizeExternalUrl(rawUrl);
+        return {
+          name: s.name.trim(),
+          url: cleanUrl || undefined,
+        };
+      })
       .filter((s) => Boolean(s.name || s.url))
       .map((s) => ({
         name: s.name || s.url || "",
