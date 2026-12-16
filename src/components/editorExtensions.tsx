@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import {
   Extension,
   InputRule,
+  Mark,
   Node,
   NodeViewContent,
   NodeViewWrapper,
@@ -129,30 +130,162 @@ export const BlockEnterBehaviorExtension = Extension.create({
         const { $from } = selection;
         if ($from.parentOffset !== 0) return false;
 
-        // At the start of a list item / sub-item: outdent step-by-step to the left
-        // until it becomes a normal paragraph block, and only then merge upward.
+        // At the start of a list item / sub-item: handle ONLY this item cleanly
+        // so bullets below NEVER jump, shift indentation, or get swallowed.
         for (let d = $from.depth - 1; d >= 1; d--) {
           const node = $from.node(d);
           const name = node.type.name;
           if (name === "listItem" || name === "taskItem") {
             if (d === $from.depth - 1 && $from.index(d) === 0) {
-              const lifted = editor.commands.liftListItem(name);
-              if (lifted) {
-                const { state: nextState } = editor;
-                const { $from: nextFrom } = nextState.selection;
-                const stillInList =
-                  editor.isActive("listItem") || editor.isActive("taskItem");
-                if (
-                  !stillInList &&
-                  nextFrom.parent.type.name === "paragraph" &&
-                  nextFrom.parent.content.size === 0 &&
-                  nextState.storedMarks &&
-                  nextState.storedMarks.length > 0
-                ) {
-                  editor.view.dispatch(nextState.tr.setStoredMarks([]));
-                }
+              const listDepth = d - 1;
+              if (listDepth < 1) return false;
+              const listNode = $from.node(listDepth);
+              const listName = listNode.type.name;
+              if (
+                listName !== "bulletList" &&
+                listName !== "orderedList" &&
+                listName !== "taskList"
+              ) {
+                return false;
               }
-              return lifted;
+
+              const itemIndex = $from.index(listDepth);
+              const itemStart = $from.before(d);
+              const itemEnd = $from.after(d);
+              const listStart = $from.before(listDepth);
+              const listEnd = $from.after(listDepth);
+              const isEmptySinglePara =
+                node.childCount === 1 &&
+                $from.parent.type.name === "paragraph" &&
+                $from.parent.content.size === 0;
+              const TextSel = selection.constructor as unknown as {
+                near: (pos: ReturnType<typeof state.tr.doc.resolve>) => typeof selection;
+              };
+
+              // Case 1: Empty bullet/task line -> delete ONLY this line
+              if (isEmptySinglePara) {
+                if (listNode.childCount > 1) {
+                  let targetPos = itemStart + 2;
+                  if (itemIndex > 0) {
+                    const prevSibling = listNode.child(itemIndex - 1);
+                    let walkNode: typeof prevSibling | null = prevSibling;
+                    let walkPos = itemStart - prevSibling.nodeSize;
+                    while (walkNode && !walkNode.isTextblock && walkNode.childCount > 0) {
+                      let offset = 1;
+                      for (let i = 0; i < walkNode.childCount - 1; i += 1) {
+                        offset += walkNode.child(i).nodeSize;
+                      }
+                      walkPos += offset;
+                      walkNode = walkNode.lastChild;
+                    }
+                    if (walkNode && walkNode.isTextblock) {
+                      targetPos = walkPos + 1 + walkNode.content.size;
+                    }
+                  }
+                  const tr = state.tr.delete(itemStart, itemEnd);
+                  tr.setSelection(
+                    TextSel.near(
+                      tr.doc.resolve(Math.min(Math.max(1, targetPos), tr.doc.content.size))
+                    )
+                  );
+                  tr.setStoredMarks([]);
+                  editor.view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+
+                // Only 1 empty item in this list
+                const parentListDepth = listDepth - 1;
+                const parentContainer = parentListDepth >= 1 ? $from.node(parentListDepth) : null;
+                if (
+                  parentContainer &&
+                  (parentContainer.type.name === "listItem" ||
+                    parentContainer.type.name === "taskItem")
+                ) {
+                  // Nested empty sub-list -> remove sub-list, move cursor to end of parent item's paragraph
+                  const tr = state.tr.delete(listStart, listEnd);
+                  const targetPos = Math.max(1, listStart - 1);
+                  tr.setSelection(
+                    TextSel.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)))
+                  );
+                  tr.setStoredMarks([]);
+                  editor.view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+
+                // Top-level list with 1 empty item -> convert to clean empty paragraph
+                const paraType = state.schema.nodes.paragraph;
+                if (paraType) {
+                  const tr = state.tr.replaceWith(listStart, listEnd, paraType.create());
+                  tr.setSelection(
+                    TextSel.near(tr.doc.resolve(Math.min(listStart + 1, tr.doc.content.size)))
+                  );
+                  tr.setStoredMarks([]);
+                  editor.view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+                return false;
+              }
+
+              // Case 2: Non-empty item at offset 0 -> outdent ONLY this item,
+              // keeping following siblings at their exact current indentation/list.
+              const parentListDepth = listDepth - 1;
+              const parentContainer = parentListDepth >= 1 ? $from.node(parentListDepth) : null;
+              const isNested =
+                Boolean(parentContainer) &&
+                (parentContainer!.type.name === "listItem" ||
+                  parentContainer!.type.name === "taskItem") &&
+                parentListDepth >= 2;
+
+              if (isNested && parentContainer) {
+                // Remove ONLY this item from nested list and insert it right after parentContainer
+                // in the outer list, leaving sibling items untouched in the nested list.
+                const outerItemEnd = $from.after(parentListDepth);
+                const tr = state.tr;
+                if (listNode.childCount === 1) {
+                  tr.delete(listStart, listEnd);
+                } else {
+                  tr.delete(itemStart, itemEnd);
+                }
+                const mappedInsertPos = tr.mapping.map(outerItemEnd);
+                tr.insert(mappedInsertPos, node);
+                tr.setSelection(
+                  TextSel.near(
+                    tr.doc.resolve(Math.min(mappedInsertPos + 2, tr.doc.content.size))
+                  )
+                );
+                editor.view.dispatch(tr.scrollIntoView());
+                return true;
+              }
+
+              // Top-level non-empty item: split list cleanly into [before?, itemChildren..., after?]
+              const beforeItems: typeof node[] = [];
+              const afterItems: typeof node[] = [];
+              for (let i = 0; i < listNode.childCount; i += 1) {
+                if (i < itemIndex) beforeItems.push(listNode.child(i));
+                else if (i > itemIndex) afterItems.push(listNode.child(i));
+              }
+              const replacement: typeof node[] = [];
+              let cursorOffset = 1;
+              if (beforeItems.length > 0) {
+                const beforeList = listNode.type.create(listNode.attrs, beforeItems);
+                replacement.push(beforeList);
+                cursorOffset += beforeList.nodeSize;
+              }
+              node.forEach((child) => {
+                replacement.push(child);
+              });
+              if (afterItems.length > 0) {
+                const afterList = listNode.type.create(listNode.attrs, afterItems);
+                replacement.push(afterList);
+              }
+              const tr = state.tr.replaceWith(listStart, listEnd, replacement);
+              tr.setSelection(
+                TextSel.near(
+                  tr.doc.resolve(Math.min(listStart + cursorOffset, tr.doc.content.size))
+                )
+              );
+              editor.view.dispatch(tr.scrollIntoView());
+              return true;
             }
             return false;
           }
@@ -1953,3 +2086,72 @@ export const HtmlDiagramExtension = Node.create({
     return ReactNodeViewRenderer(HtmlDiagramNodeView);
   },
 });
+
+/* -------------------------------------------------------------------------- */
+/* Inline Comment Mark Extension (persisted cleanly inside contentHtml)       */
+/* -------------------------------------------------------------------------- */
+
+export interface CommentEntry {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorColor: string;
+  text: string;
+  createdAt: string;
+}
+
+export function parseCommentEntries(raw: string | null | undefined): CommentEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter(
+        (item): item is CommentEntry =>
+          Boolean(
+            item &&
+              typeof item === "object" &&
+              typeof (item as CommentEntry).text === "string"
+          )
+      );
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return [];
+}
+
+export const CommentMarkExtension = Mark.create({
+  name: "comment",
+  inclusive: false,
+  excludes: "",
+
+  addAttributes() {
+    return {
+      commentId: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-comment-id") || null,
+        renderHTML: (attrs) =>
+          attrs.commentId ? { "data-comment-id": String(attrs.commentId) } : {},
+      },
+      comments: {
+        default: "[]",
+        parseHTML: (el) => el.getAttribute("data-comments") || "[]",
+        renderHTML: (attrs) =>
+          attrs.comments ? { "data-comments": String(attrs.comments) } : {},
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: "span[data-comment-id]" }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "span",
+      mergeAttributes(HTMLAttributes, { class: "notion-comment-mark" }),
+      0,
+    ];
+  },
+});
+

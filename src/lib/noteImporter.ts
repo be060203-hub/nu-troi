@@ -382,6 +382,7 @@ function inlineMarkdownToHtml(text: string): string {
 interface MdListItem {
   indent: number;
   type: "ul" | "ol";
+  start?: number;
   text: string;
   children: MdListItem[];
 }
@@ -392,6 +393,7 @@ function renderMdListNodes(nodes: MdListItem[]): string {
   let idx = 0;
   while (idx < nodes.length) {
     const tag = nodes[idx].type;
+    const startNum = tag === "ol" ? nodes[idx].start : undefined;
     const group: MdListItem[] = [];
     while (idx < nodes.length && nodes[idx].type === tag) {
       group.push(nodes[idx]);
@@ -405,10 +407,15 @@ function renderMdListNodes(nodes: MdListItem[]): string {
           }</li>`
       )
       .join("");
-    chunks.push(`<${tag}>${inner}</${tag}>`);
+    const startAttr =
+      tag === "ol" && startNum && startNum > 1 ? ` start="${startNum}"` : "";
+    chunks.push(`<${tag}${startAttr}>${inner}</${tag}>`);
   }
   return chunks.join("");
 }
+
+const UNICODE_UL_RE = /^(\s*)(?:[-*+•◦▪▫–—➢►❖✓✔⁃∙●○])\s+(.*)$/;
+const ORDERED_LIST_RE = /^(\s*)(\d+)[.)]\s+(.*)$/;
 
 function parseNestedMarkdownList(
   lines: string[],
@@ -426,20 +433,21 @@ function parseNestedMarkdownList(
     if (!trimmedLine) break;
     if (/^[-*+]\s+\[([ xX])\]\s+/.test(trimmedLine)) break;
 
-    const ulMatch = raw.match(/^(\s*)[-*+]\s+(.*)$/);
-    const olMatch = raw.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    const ulMatch = raw.match(UNICODE_UL_RE);
+    const olMatch = !ulMatch ? raw.match(ORDERED_LIST_RE) : null;
     if (!ulMatch && !olMatch) break;
 
-    const leading = (ulMatch ? ulMatch[1] : olMatch![1]).replace(/	/g, "  ");
+    const leading = (ulMatch ? ulMatch[1] : olMatch![1]).replace(/\t/g, "  ");
     const indent = leading.length;
     const type: "ul" | "ol" = ulMatch ? "ul" : "ol";
-    const text = (ulMatch ? ulMatch[2] : olMatch![2]).trim();
+    const start = olMatch ? Number(olMatch[2]) : undefined;
+    const text = (ulMatch ? ulMatch[2] : olMatch![3]).trim();
 
     while (stack.length > 1 && indent <= stack[stack.length - 1].indent) {
       stack.pop();
     }
 
-    const node: MdListItem = { indent, type, text, children: [] };
+    const node: MdListItem = { indent, type, start, text, children: [] };
     const parent = stack[stack.length - 1].item;
     if (parent) {
       parent.children.push(node);
@@ -789,8 +797,8 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Nested Unordered or Ordered list (preserves indentation hierarchy)
-    if (/^[-*+]\s+/.test(trimmed) || /^\d+[.)]\s+/.test(trimmed)) {
+    // Nested Unordered or Ordered list (preserves indentation hierarchy & Unicode bullets)
+    if (UNICODE_UL_RE.test(line) || ORDERED_LIST_RE.test(line)) {
       const { html, nextIndex } = parseNestedMarkdownList(lines, i);
       if (html) {
         htmlParts.push(html);
@@ -822,6 +830,8 @@ const ALLOWED_TAGS = new Set([
   "U",
   "S",
   "DEL",
+  "SUB",
+  "SUP",
   "MARK",
   "SPAN",
   "A",
@@ -931,7 +941,7 @@ function stripLiteralMarkerFromNode(
 }
 
 const CALLOUT_TAG_RE = /^\s*\\?\[!(NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\\?\]\s*/i;
-const BULLET_LINE_RE = /^\s*[-*+]\s+/;
+const BULLET_LINE_RE = /^\s*(?:[-*+•◦▪▫–—➢►❖✓✔⁃∙●○])\s+/;
 
 function mapCalloutTagToKind(tag: string): "info" | "warning" | "danger" | "tip" {
   const upper = tag.toUpperCase();
@@ -1269,6 +1279,196 @@ function normalizeTextDelimitersInDom(doc: Document) {
   });
 }
 
+function normalizeWordAndNotionLists(doc: Document) {
+  // A. Convert Microsoft Word MsoListParagraph / mso-list paragraphs into nested <ul>/<ol>
+  const containers: Element[] = [
+    doc.body,
+    ...Array.from(doc.body.querySelectorAll("div, td, th, section, article")),
+  ];
+
+  const getWordListMeta = (
+    el: Element
+  ): { level: number; ordered: boolean; start?: number } | null => {
+    if (el.tagName.toUpperCase() !== "P") return null;
+    const styleAttr = el.getAttribute("style") || "";
+    const classAttr = el.getAttribute("class") || "";
+    const hasMsoList =
+      /mso-list\s*:/i.test(styleAttr) || /\bMsoListParagraph/i.test(classAttr);
+    if (!hasMsoList) return null;
+
+    const lvlMatch = styleAttr.match(/level(\d+)/i);
+    let level = lvlMatch ? Math.max(1, Number(lvlMatch[1])) : 1;
+    if (!lvlMatch) {
+      const mlMatch = styleAttr.match(/margin-left\s*:\s*([\d.]+)(pt|px|in|cm)/i);
+      if (mlMatch) {
+        const val = Number(mlMatch[1]);
+        const unit = mlMatch[2].toLowerCase();
+        const pt =
+          unit === "in" ? val * 72 : unit === "cm" ? val * 28.35 : unit === "px" ? val * 0.75 : val;
+        level = Math.max(1, Math.round(pt / 36));
+      }
+    }
+
+    // Inspect mso-list:Ignore marker span to decide ordered vs unordered
+    let markerText = "";
+    el.querySelectorAll("span").forEach((sp) => {
+      const spStyle = sp.getAttribute("style") || "";
+      if (/mso-list\s*:\s*ignore/i.test(spStyle)) {
+        markerText += sp.textContent || "";
+      }
+    });
+    const trimmedMarker = markerText.replace(/\u00a0/g, " ").trim();
+    const numMatch = trimmedMarker.match(/^(\d+)[.)]/);
+    const ordered =
+      Boolean(numMatch) ||
+      /^[a-zA-Z][.)]$/.test(trimmedMarker) ||
+      /^[ivxlcdm]+[.)]$/i.test(trimmedMarker);
+    const start = numMatch ? Number(numMatch[1]) : undefined;
+    return { level, ordered, start };
+  };
+
+  for (const container of containers) {
+    const children = Array.from(container.children);
+    let i = 0;
+    while (i < children.length) {
+      const firstMeta = getWordListMeta(children[i]);
+      if (!firstMeta) {
+        i += 1;
+        continue;
+      }
+
+      const run: Array<{
+        el: Element;
+        level: number;
+        ordered: boolean;
+        start?: number;
+      }> = [];
+      while (i < children.length) {
+        const meta = getWordListMeta(children[i]);
+        if (!meta) break;
+        run.push({ el: children[i], ...meta });
+        i += 1;
+      }
+
+      const anchor = run[0].el;
+      const rootFrag = doc.createDocumentFragment();
+      const stack: Array<{
+        level: number;
+        listEl: HTMLElement;
+        lastLi: HTMLLIElement | null;
+        ordered: boolean;
+      }> = [];
+
+      for (const item of run) {
+        // Strip mso-list:Ignore spans from paragraph
+        item.el.querySelectorAll("span").forEach((sp) => {
+          if (/mso-list\s*:\s*ignore/i.test(sp.getAttribute("style") || "")) {
+            sp.remove();
+          }
+        });
+        stripLeadingPatternFromElement(
+          item.el,
+          /^\s*(?:[-*+•◦▪▫–—➢►❖✓✔⁃∙●○o]|\d+[.)])\s+/
+        );
+
+        const p = doc.createElement("p");
+        p.innerHTML = item.el.innerHTML.trim();
+        const li = doc.createElement("li");
+        li.appendChild(p);
+
+        while (stack.length > 0 && stack[stack.length - 1].level > item.level) {
+          stack.pop();
+        }
+
+        if (
+          stack.length > 0 &&
+          stack[stack.length - 1].level === item.level &&
+          stack[stack.length - 1].ordered !== item.ordered
+        ) {
+          stack.pop();
+        }
+
+        if (stack.length === 0 || stack[stack.length - 1].level < item.level) {
+          const newList = doc.createElement(item.ordered ? "ol" : "ul");
+          if (item.ordered && item.start && item.start > 1) {
+            newList.setAttribute("start", String(item.start));
+          }
+          if (stack.length > 0 && stack[stack.length - 1].lastLi) {
+            stack[stack.length - 1].lastLi!.appendChild(newList);
+          } else {
+            rootFrag.appendChild(newList);
+          }
+          stack.push({
+            level: item.level,
+            listEl: newList,
+            lastLi: null,
+            ordered: item.ordered,
+          });
+        }
+
+        const top = stack[stack.length - 1];
+        top.listEl.appendChild(li);
+        top.lastLi = li;
+      }
+
+      container.insertBefore(rootFrag, anchor);
+      for (const item of run) {
+        item.el.remove();
+      }
+    }
+  }
+
+  // B. Fix Notion sibling nested lists: <ul><li>A</li><ul><li>B</li></ul></ul> -> move <ul> inside preceding <li>
+  doc.querySelectorAll("ul, ol").forEach((list) => {
+    const directChildren = Array.from(list.children);
+    for (const child of directChildren) {
+      const tag = child.tagName.toUpperCase();
+      if (tag === "UL" || tag === "OL") {
+        const prev = child.previousElementSibling;
+        if (prev && prev.tagName.toUpperCase() === "LI") {
+          prev.appendChild(child);
+        } else {
+          const li = doc.createElement("li");
+          li.appendChild(doc.createElement("p"));
+          li.appendChild(child);
+          list.insertBefore(li, child.nextSibling);
+        }
+      }
+    }
+  });
+
+  // C. Convert plain <div> direct children inside non-task <li> into <p> so TipTap keeps exact list hierarchy
+  doc.querySelectorAll("li").forEach((li) => {
+    if (li.getAttribute("data-type") === "taskItem") return;
+    Array.from(li.children).forEach((child) => {
+      if (
+        child.tagName.toUpperCase() === "DIV" &&
+        !child.hasAttribute("data-callout") &&
+        !child.hasAttribute("data-math-block") &&
+        !child.hasAttribute("data-embed-block") &&
+        !child.hasAttribute("data-html-diagram") &&
+        !child.hasAttribute("data-columns")
+      ) {
+        const hasBlockChild = Boolean(
+          child.querySelector("p, ul, ol, table, blockquote, div, pre, h1, h2, h3, h4")
+        );
+        if (!hasBlockChild) {
+          const p = doc.createElement("p");
+          p.innerHTML = child.innerHTML;
+          child.replaceWith(p);
+        } else {
+          const frag = doc.createDocumentFragment();
+          while (child.firstChild) frag.appendChild(child.firstChild);
+          child.replaceWith(frag);
+        }
+      }
+    });
+  });
+
+  // D. Convert consecutive bullet-prefixed <p> lines (from PDF/Notion plain copy) into <ul>
+  convertMarkdownBulletParagraphsToUl(doc, doc.body);
+}
+
 export function sanitizePastedHtml(
   rawHtml: string,
   options?: { splitBr?: boolean }
@@ -1306,9 +1506,13 @@ export function sanitizePastedHtml(
   // 4. Normalize <details> toggles
   normalizeToggleDetails(doc);
 
+  // 4b. Normalize Word MsoListParagraph, Notion sibling lists, and PDF bullet paragraphs
+  normalizeWordAndNotionLists(doc);
+
   // 5. Walk and clean attributes
   const allElements = Array.from(doc.body.querySelectorAll("*"));
   for (const el of allElements) {
+    if (!el.isConnected) continue;
     const tag = el.tagName.toUpperCase();
 
     if (!ALLOWED_TAGS.has(tag)) {
@@ -1344,6 +1548,18 @@ export function sanitizePastedHtml(
     const inlineColor = htmlEl.style?.color || "";
     const inlineBg = htmlEl.style?.backgroundColor || "";
     const inlineTextAlign = htmlEl.style?.textAlign || "";
+    const inlineFontWeight = (htmlEl.style?.fontWeight || "").trim().toLowerCase();
+    const inlineFontStyle = (htmlEl.style?.fontStyle || "").trim().toLowerCase();
+    const inlineTextDeco = (
+      htmlEl.style?.textDecoration ||
+      htmlEl.style?.textDecorationLine ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const olStartAttr = tag === "OL" ? el.getAttribute("start") : null;
+    const commentIdAttr = tag === "SPAN" ? el.getAttribute("data-comment-id") : null;
+    const commentsAttr = tag === "SPAN" ? el.getAttribute("data-comments") : null;
     const colorAttr = el.getAttribute("color");
     const calloutAttr = el.getAttribute("data-callout");
     const calloutEmojiAttr = el.getAttribute("data-callout-emoji");
@@ -1494,6 +1710,19 @@ export function sanitizePastedHtml(
     if (tag === "DIV" && toggleContentAttr) {
       el.setAttribute("data-toggle-content", "true");
     }
+    if (tag === "OL" && olStartAttr && /^\d+$/.test(olStartAttr)) {
+      const startNum = Number(olStartAttr);
+      if (startNum > 1) {
+        el.setAttribute("start", String(startNum));
+      }
+    }
+
+    if (tag === "SPAN" && commentIdAttr) {
+      el.setAttribute("data-comment-id", commentIdAttr);
+      el.setAttribute("data-comments", commentsAttr || "[]");
+      el.setAttribute("class", "notion-comment-mark");
+    }
+
     if (tag === "SPAN" && mathInlineAttr) {
       el.setAttribute("data-math-inline", "true");
       if (latexAttr) el.setAttribute("data-latex", latexAttr);
@@ -1560,6 +1789,34 @@ export function sanitizePastedHtml(
 
     if (keptStyles.length > 0) {
       el.setAttribute("style", keptStyles.join("; "));
+    }
+
+    // Preserve inline CSS bold / italic / underline / strikethrough from Notion, Word, Google Docs
+    if (
+      tag === "SPAN" &&
+      !mathInlineAttr &&
+      !commentIdAttr &&
+      (inlineFontWeight || inlineFontStyle || inlineTextDeco)
+    ) {
+      const isBold =
+        inlineFontWeight === "bold" ||
+        inlineFontWeight === "bolder" ||
+        (Number(inlineFontWeight) >= 600 && Number(inlineFontWeight) <= 900);
+      const isItalic = inlineFontStyle === "italic" || inlineFontStyle === "oblique";
+      const isUnderline = inlineTextDeco.includes("underline");
+      const isStrike = inlineTextDeco.includes("line-through");
+
+      if (isBold || isItalic || isUnderline || isStrike) {
+        const wrapInside = (wrapperTag: string) => {
+          const w = doc.createElement(wrapperTag);
+          while (el.firstChild) w.appendChild(el.firstChild);
+          el.appendChild(w);
+        };
+        if (isBold && !el.closest("strong, b, h1, h2, h3, h4")) wrapInside("strong");
+        if (isItalic && !el.closest("em, i")) wrapInside("em");
+        if (isUnderline && !el.closest("u")) wrapInside("u");
+        if (isStrike && !el.closest("s, del")) wrapInside("s");
+      }
     }
   }
 

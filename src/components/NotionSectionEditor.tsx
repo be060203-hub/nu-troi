@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { DOMSerializer, Fragment } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TextStyle from "@tiptap/extension-text-style";
@@ -25,6 +26,9 @@ import {
   ArrowUp,
   Bold,
   Bookmark,
+  CheckCircle2,
+  ClipboardCopy,
+  ClipboardPaste,
   FileCode2,
   CheckSquare,
   ChevronDown,
@@ -45,11 +49,14 @@ import {
   ListCollapse,
   ListOrdered,
   Loader2,
+  MessageSquare,
+  MessageSquarePlus,
   Palette,
   Plus,
   Redo2,
   Replace,
   Search,
+  Send,
   Sigma,
   Strikethrough,
   Table2,
@@ -74,6 +81,7 @@ import {
   CalloutExtension,
   ColumnGroupExtension,
   ColumnItemExtension,
+  CommentMarkExtension,
   CustomTableCell,
   CustomTableHeader,
   EmbedBlockExtension,
@@ -85,8 +93,10 @@ import {
   ToggleBlockExtension,
   ToggleContentExtension,
   ToggleSummaryExtension,
+  parseCommentEntries,
   resolveNoteImageUpload,
   HtmlDiagramExtension,
+  type CommentEntry,
 } from "@/components/editorExtensions";
 import {
   SlashCommandMenu,
@@ -236,18 +246,48 @@ interface SelectedBlockOverlay {
   height: number;
 }
 
+type LastColorAction =
+  | { kind: "text"; value: string }
+  | { kind: "highlight"; value: string }
+  | { kind: "cellBg"; value: string };
+
+const LAST_COLOR_STORAGE_KEY = "nutroi_last_color_action_v1";
+const BLOCK_CLIPBOARD_STORAGE_KEY = "nutroi_block_clipboard_v1";
+
+interface CommentThreadState {
+  commentId: string;
+  entries: CommentEntry[];
+  quotedText: string;
+  top: number;
+  left: number;
+}
+
+interface CommentComposerState {
+  from: number;
+  to: number;
+  quotedText: string;
+  top: number;
+  left: number;
+}
+
 interface NotionSectionEditorProps {
   initialHtml: string;
   onChange: (html: string) => void;
   onSaveShortcut?: () => void;
   placeholder?: string;
+  currentMember?: {
+    id: string;
+    name: string;
+    color?: string;
+  };
 }
 
 export function NotionSectionEditor({
   initialHtml,
   onChange,
   onSaveShortcut,
-  placeholder = "Gõ / để chèn nhanh khối, hoặc dán từ Notion / Google Docs / ảnh...",
+  placeholder = "Gõ / để chèn nhanh khối, hoặc dán từ Notion / Word / PDF / ảnh...",
+  currentMember,
 }: NotionSectionEditorProps) {
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const [highlightMenuOpen, setHighlightMenuOpen] = useState(false);
@@ -265,6 +305,71 @@ export function NotionSectionEditor({
   const [uploadingImg, setUploadingImg] = useState(false);
   const [mirroringNotice, setMirroringNotice] = useState<string | null>(null);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const [quickToast, setQuickToast] = useState<string | null>(null);
+  const quickToastTimerRef = useRef<number | null>(null);
+
+  // Last-used color / highlight / cell-bg for Ctrl+Shift+H quick apply
+  const lastColorActionRef = useRef<LastColorAction>({
+    kind: "highlight",
+    value: "#FEF08A",
+  });
+  const [lastColorAction, setLastColorAction] = useState<LastColorAction>({
+    kind: "highlight",
+    value: "#FEF08A",
+  });
+
+  // Inline comment composer & thread popover state
+  const [commentComposer, setCommentComposer] =
+    useState<CommentComposerState | null>(null);
+  const [activeCommentThread, setActiveCommentThread] =
+    useState<CommentThreadState | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [replyDraft, setReplyDraft] = useState("");
+  const [commentsMenuOpen, setCommentsMenuOpen] = useState(false);
+
+  const showQuickToast = useCallback((msg: string) => {
+    setQuickToast(msg);
+    if (quickToastTimerRef.current !== null) {
+      window.clearTimeout(quickToastTimerRef.current);
+    }
+    quickToastTimerRef.current = window.setTimeout(() => {
+      setQuickToast(null);
+      quickToastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(LAST_COLOR_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as LastColorAction;
+        if (parsed && typeof parsed.kind === "string" && typeof parsed.value === "string") {
+          lastColorActionRef.current = parsed;
+          setLastColorAction(parsed);
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+    return () => {
+      if (quickToastTimerRef.current !== null) {
+        window.clearTimeout(quickToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const recordLastColorAction = useCallback((action: LastColorAction) => {
+    lastColorActionRef.current = action;
+    setLastColorAction(action);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(LAST_COLOR_STORAGE_KEY, JSON.stringify(action));
+      } catch {
+        // ignore storage error
+      }
+    }
+  }, []);
 
   // Slash Command Menu state
   const [slashOpen, setSlashOpen] = useState(false);
@@ -322,6 +427,9 @@ export function NotionSectionEditor({
   } | null>(null);
   const selectedBlockPositionsRef = useRef<number[]>([]);
   selectedBlockPositionsRef.current = selectedBlockPositions;
+  const runMultiBlockBatchRef = useRef<
+    (action: "callout" | "toggle" | "duplicate" | "delete") => void
+  >(() => {});
   const selectionAnchorPosRef = useRef<number | null>(null);
   const dragBlockRef = useRef<{
     positions: number[];
@@ -380,7 +488,567 @@ export function NotionSectionEditor({
     setLinkMenuOpen(false);
     setTableMenuOpen(false);
     setBlockMenuOpen(false);
+    setCommentsMenuOpen(false);
   }, []);
+
+  // Smart HTML insertion that preserves formatting & prevents unwanted splitting when pasting into existing blocks/bullets
+  const insertCleanedHtmlSmart = useCallback(
+    (
+      ed: NonNullable<ReturnType<typeof useEditor>>,
+      cleanedHtml: string
+    ) => {
+      const trimmed = cleanedHtml.trim();
+      if (!trimmed) return;
+
+      if (typeof window !== "undefined" && typeof DOMParser !== "undefined") {
+        const doc = new DOMParser().parseFromString(trimmed, "text/html");
+        // Remove empty leading/trailing <p> nodes that create ghost bullets
+        while (
+          doc.body.firstElementChild &&
+          doc.body.firstElementChild.tagName === "P" &&
+          !(doc.body.firstElementChild.textContent || "").trim() &&
+          !doc.body.firstElementChild.querySelector(
+            "img, [data-math-inline], [data-math-block]"
+          )
+        ) {
+          doc.body.firstElementChild.remove();
+        }
+        while (
+          doc.body.lastElementChild &&
+          doc.body.lastElementChild.tagName === "P" &&
+          !(doc.body.lastElementChild.textContent || "").trim() &&
+          !doc.body.lastElementChild.querySelector(
+            "img, [data-math-inline], [data-math-block]"
+          )
+        ) {
+          doc.body.lastElementChild.remove();
+        }
+
+        const { selection } = ed.state;
+        const { $from } = selection;
+        const onlyEl =
+          doc.body.children.length === 1 ? doc.body.firstElementChild : null;
+
+        // If pasting a single <p> into an existing non-empty paragraph/list item, insert inline so it doesn't split into a new item
+        if (
+          onlyEl &&
+          onlyEl.tagName === "P" &&
+          $from.parent.isTextblock &&
+          $from.parent.content.size > 0
+        ) {
+          const inlineHtml = onlyEl.innerHTML.trim();
+          if (inlineHtml) {
+            ed.chain().focus().insertContent(inlineHtml).run();
+            return;
+          }
+        }
+
+        const finalHtml = doc.body.innerHTML.trim();
+        if (finalHtml) {
+          ed.chain().focus().insertContent(finalHtml).run();
+          return;
+        }
+      }
+
+      ed.chain().focus().insertContent(trimmed).run();
+    },
+    []
+  );
+
+  // Copy 1 or more selected blocks (including full large tables) to system clipboard + sessionStorage fallback
+  const copyBlocksToClipboard = useCallback(
+    async (positions: number[], customLabel?: string) => {
+      const ed = editorRef.current;
+      if (!ed || positions.length === 0) return;
+      const { doc, schema } = ed.state;
+
+      const sorted = Array.from(new Set(positions)).sort((a, b) => a - b);
+      const entries: Array<{
+        pos: number;
+        end: number;
+        node: NonNullable<ReturnType<typeof doc.nodeAt>>;
+        parentName: string;
+      }> = [];
+      for (const p of sorted) {
+        if (p < 0 || p >= doc.content.size) continue;
+        const n = doc.nodeAt(p);
+        if (!n) continue;
+        const end = p + n.nodeSize;
+        if (entries.some((e) => p >= e.pos && end <= e.end)) continue;
+        const $p = doc.resolve(p);
+        entries.push({
+          pos: p,
+          end,
+          node: n,
+          parentName: $p.depth > 0 ? $p.parent.type.name : "doc",
+        });
+      }
+      if (entries.length === 0) return;
+
+      // Group consecutive list items into proper list wrappers
+      type PMNode = (typeof entries)[number]["node"];
+      const nodes: PMNode[] = [];
+      let pendingListType: "bulletList" | "orderedList" | "taskList" | null = null;
+      let pendingItems: PMNode[] = [];
+      const flushList = () => {
+        if (pendingListType && pendingItems.length > 0 && schema.nodes[pendingListType]) {
+          nodes.push(schema.nodes[pendingListType].create(null, pendingItems));
+        }
+        pendingListType = null;
+        pendingItems = [];
+      };
+      for (const e of entries) {
+        if (e.node.type.name === "listItem" || e.node.type.name === "taskItem") {
+          const desired: "bulletList" | "orderedList" | "taskList" =
+            e.node.type.name === "taskItem"
+              ? "taskList"
+              : e.parentName === "orderedList"
+              ? "orderedList"
+              : "bulletList";
+          if (pendingListType && pendingListType !== desired) flushList();
+          pendingListType = desired;
+          pendingItems.push(e.node);
+        } else {
+          flushList();
+          nodes.push(e.node);
+        }
+      }
+      flushList();
+
+      const serializer = DOMSerializer.fromSchema(schema);
+      const container = document.createElement("div");
+      container.appendChild(serializer.serializeFragment(Fragment.from(nodes)));
+      const html = container.innerHTML;
+      const plain = nodes.map((n) => n.textContent).join("\n\n");
+
+      try {
+        window.sessionStorage.setItem(
+          BLOCK_CLIPBOARD_STORAGE_KEY,
+          JSON.stringify({ html, plain, count: entries.length, savedAt: Date.now() })
+        );
+      } catch {
+        // ignore quota errors for huge blocks
+      }
+
+      let copiedToSystem = false;
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard &&
+        typeof ClipboardItem !== "undefined"
+      ) {
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([html], { type: "text/html" }),
+              "text/plain": new Blob([plain], { type: "text/plain" }),
+            }),
+          ]);
+          copiedToSystem = true;
+        } catch {
+          // fallback below
+        }
+      }
+
+      if (!copiedToSystem && typeof document !== "undefined") {
+        try {
+          const temp = document.createElement("div");
+          temp.setAttribute("contenteditable", "true");
+          temp.style.position = "fixed";
+          temp.style.left = "-99999px";
+          temp.style.top = "0";
+          temp.style.opacity = "0";
+          temp.innerHTML = html;
+          document.body.appendChild(temp);
+          const range = document.createRange();
+          range.selectNodeContents(temp);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          document.execCommand("copy");
+          sel?.removeAllRanges();
+          document.body.removeChild(temp);
+        } catch {
+          // sessionStorage fallback still works for in-app Paste button
+        }
+      }
+
+      showQuickToast(
+        customLabel ||
+          (entries.length === 1 && entries[0].node.type.name === "table"
+            ? "Đã sao chép toàn bộ bảng"
+            : `Đã sao chép ${entries.length} khối`)
+      );
+    },
+    [showQuickToast]
+  );
+
+  // Paste blocks/content from system clipboard or internal block clipboard at target position
+  const pasteBlocksAt = useCallback(
+    async (insertPos?: number) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+
+      let html = "";
+      let plain = "";
+
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        if (typeof navigator.clipboard.read === "function") {
+          try {
+            const items = await navigator.clipboard.read();
+            for (const item of items) {
+              if (item.types.includes("text/html")) {
+                const blob = await item.getType("text/html");
+                html = await blob.text();
+              }
+              if (item.types.includes("text/plain")) {
+                const blob = await item.getType("text/plain");
+                plain = await blob.text();
+              }
+            }
+          } catch {
+            // permission denied or unsupported -> try readText / sessionStorage
+          }
+        }
+        if (!html && !plain && typeof navigator.clipboard.readText === "function") {
+          try {
+            plain = await navigator.clipboard.readText();
+          } catch {
+            // fallback to sessionStorage
+          }
+        }
+      }
+
+      if (!html && !plain && typeof window !== "undefined") {
+        try {
+          const raw = window.sessionStorage.getItem(BLOCK_CLIPBOARD_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as { html?: string; plain?: string };
+            html = parsed.html || "";
+            plain = parsed.plain || "";
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!html && !plain) {
+        showQuickToast("Chưa có nội dung trong bộ nhớ tạm");
+        return;
+      }
+
+      const contentToInsert = html.trim()
+        ? sanitizePastedHtml(html, { splitBr: false })
+        : sanitizePastedHtml(markdownToHtml(plain), { splitBr: false });
+
+      if (!contentToInsert) return;
+
+      if (typeof insertPos === "number") {
+        const safePos = Math.max(0, Math.min(ed.state.doc.content.size, insertPos));
+        ed.chain().focus().insertContentAt(safePos, contentToInsert).run();
+      } else {
+        insertCleanedHtmlSmart(ed, contentToInsert);
+      }
+
+      setSelectedBlockPositions([]);
+      selectionAnchorPosRef.current = null;
+      showQuickToast("Đã dán nội dung");
+    },
+    [insertCleanedHtmlSmart, showQuickToast]
+  );
+
+  // 1-click copy entire enclosing table (works even for very large tables)
+  const copyCurrentTable = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { $from } = ed.state.selection;
+    for (let d = $from.depth; d >= 1; d -= 1) {
+      if ($from.node(d).type.name === "table") {
+        const tablePos = $from.before(d);
+        void copyBlocksToClipboard([tablePos], "Đã sao chép toàn bộ bảng");
+        return;
+      }
+    }
+  }, [copyBlocksToClipboard]);
+
+  // Ctrl+Shift+H: Quick apply last-used text color, highlight, or table cell bg
+  // Supports: selected text, multi-selected blocks, or entire current block when cursor is collapsed
+  const applyLastColorAction = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const action = lastColorActionRef.current;
+    const { state } = ed;
+    const { selection, doc, schema } = state;
+
+    // 1. Multi-selected blocks via marquee / Shift+Click / Ctrl+Click
+    const multiPositions = selectedBlockPositionsRef.current;
+    if (multiPositions.length > 0) {
+      const tr = state.tr;
+      const highlightMark = schema.marks.highlight;
+      const textStyleMark = schema.marks.textStyle;
+
+      for (const pos of multiPositions) {
+        if (pos < 0 || pos >= doc.content.size) continue;
+        const node = doc.nodeAt(pos);
+        if (!node) continue;
+        const from = pos;
+        const to = pos + node.nodeSize;
+        if (action.kind === "text" && textStyleMark) {
+          if (action.value) {
+            tr.addMark(from, to, textStyleMark.create({ color: action.value }));
+          } else {
+            tr.removeMark(from, to, textStyleMark);
+          }
+        } else if (highlightMark) {
+          if (action.value) {
+            tr.addMark(from, to, highlightMark.create({ color: action.value }));
+          } else {
+            tr.removeMark(from, to, highlightMark);
+          }
+        }
+      }
+      if (tr.steps.length > 0) {
+        ed.view.dispatch(tr);
+        showQuickToast(`Đã tô nhanh ${multiPositions.length} khối (Ctrl+Shift+H)`);
+      }
+      return;
+    }
+
+    // 2. Table cell background if last action was cellBg and cursor is in table
+    if (action.kind === "cellBg" && ed.isActive("table")) {
+      ed.chain()
+        .focus()
+        .setCellAttribute("backgroundColor", action.value || null)
+        .run();
+      showQuickToast("Đã tô nhanh màu ô bảng (Ctrl+Shift+H)");
+      return;
+    }
+
+    // 3. Text selection or collapsed cursor (apply to entire current block!)
+    const wasEmpty = selection.empty;
+    const origPos = selection.from;
+    if (wasEmpty) {
+      const { $from } = selection;
+      if (!$from.parent.isTextblock || $from.parent.content.size === 0) return;
+      const blockStart = $from.start();
+      const blockEnd = $from.end();
+      const chain = ed.chain().focus().setTextSelection({ from: blockStart, to: blockEnd });
+      if (action.kind === "text") {
+        if (action.value) chain.setColor(action.value);
+        else chain.unsetColor();
+      } else {
+        if (action.value) chain.setHighlight({ color: action.value });
+        else chain.unsetHighlight();
+      }
+      chain.setTextSelection(origPos).run();
+      showQuickToast("Đã tô nhanh cả khối theo màu gần nhất (Ctrl+Shift+H)");
+      return;
+    }
+
+    if (action.kind === "text") {
+      if (action.value) ed.chain().focus().setColor(action.value).run();
+      else ed.chain().focus().unsetColor().run();
+      showQuickToast("Đã áp dụng màu chữ gần nhất (Ctrl+Shift+H)");
+    } else {
+      if (action.value) {
+        ed.chain().focus().setHighlight({ color: action.value }).run();
+      } else {
+        ed.chain().focus().unsetHighlight().run();
+      }
+      showQuickToast("Đã tô sáng theo màu gần nhất (Ctrl+Shift+H)");
+    }
+  }, [showQuickToast]);
+
+  // Inline Comment helpers
+  const openCommentComposer = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { from, to, empty } = ed.state.selection;
+    if (empty) {
+      showQuickToast("Hãy tô chọn đoạn chữ cần bình luận");
+      return;
+    }
+    const quotedText = ed.state.doc.textBetween(from, to, " ").trim();
+    if (!quotedText) return;
+
+    const coords = ed.view.coordsAtPos(to);
+    const popWidth = 310;
+    const left = Math.min(
+      window.innerWidth - popWidth - 12,
+      Math.max(12, coords.left - popWidth / 2)
+    );
+    const top = Math.min(window.innerHeight - 210, Math.max(68, coords.bottom + 10));
+
+    setBubbleOpen(false);
+    setActiveCommentThread(null);
+    setCommentDraft("");
+    setCommentComposer({
+      from,
+      to,
+      quotedText: quotedText.slice(0, 140),
+      top,
+      left,
+    });
+  }, [showQuickToast]);
+
+  const submitNewComment = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || !commentComposer) return;
+    const text = commentDraft.trim();
+    if (!text) return;
+
+    const commentId = `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const entry: CommentEntry = {
+      id: `c_${Date.now()}`,
+      authorId: currentMember?.id || "member",
+      authorName: currentMember?.name || "Thành viên",
+      authorColor: currentMember?.color || "#2563EB",
+      text,
+      createdAt: new Date().toISOString(),
+    };
+
+    ed.chain()
+      .focus()
+      .setTextSelection({ from: commentComposer.from, to: commentComposer.to })
+      .setMark("comment", {
+        commentId,
+        comments: JSON.stringify([entry]),
+      })
+      .setTextSelection(commentComposer.to)
+      .run();
+
+    setCommentComposer(null);
+    setCommentDraft("");
+    showQuickToast("Đã thêm bình luận");
+  }, [commentComposer, commentDraft, currentMember, showQuickToast]);
+
+  const openCommentThreadById = useCallback(
+    (commentId: string, anchorRect?: DOMRect) => {
+      const ed = editorRef.current;
+      if (!ed || !commentId) return;
+
+      let entries: CommentEntry[] = [];
+      let quotedParts: string[] = [];
+      let firstPos = -1;
+
+      ed.state.doc.descendants((node, pos) => {
+        if (!node.isText) return;
+        const mark = node.marks.find(
+          (m) => m.type.name === "comment" && m.attrs.commentId === commentId
+        );
+        if (mark) {
+          if (firstPos === -1) firstPos = pos;
+          if (entries.length === 0) {
+            entries = parseCommentEntries(String(mark.attrs.comments || "[]"));
+          }
+          if (node.text) quotedParts.push(node.text);
+        }
+      });
+
+      if (firstPos === -1) return;
+
+      const popWidth = 320;
+      let left = 24;
+      let top = 110;
+      if (anchorRect) {
+        left = Math.min(
+          window.innerWidth - popWidth - 12,
+          Math.max(12, anchorRect.left)
+        );
+        top = Math.min(window.innerHeight - 280, Math.max(68, anchorRect.bottom + 8));
+      } else {
+        try {
+          const coords = ed.view.coordsAtPos(firstPos);
+          left = Math.min(
+            window.innerWidth - popWidth - 12,
+            Math.max(12, coords.left)
+          );
+          top = Math.min(window.innerHeight - 280, Math.max(68, coords.bottom + 8));
+        } catch {
+          // keep fallback
+        }
+      }
+
+      setCommentComposer(null);
+      setReplyDraft("");
+      setActiveCommentThread({
+        commentId,
+        entries,
+        quotedText: quotedParts.join("").trim().slice(0, 140),
+        top,
+        left,
+      });
+    },
+    []
+  );
+
+  const updateCommentThreadEntries = useCallback(
+    (commentId: string, nextEntries: CommentEntry[]) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+      const { state } = ed;
+      const commentMarkType = state.schema.marks.comment;
+      if (!commentMarkType) return;
+
+      const tr = state.tr;
+      const ranges: Array<{ from: number; to: number }> = [];
+      state.doc.descendants((node, pos) => {
+        if (!node.isText) return;
+        const mark = node.marks.find(
+          (m) => m.type.name === "comment" && m.attrs.commentId === commentId
+        );
+        if (mark) {
+          ranges.push({ from: pos, to: pos + node.nodeSize });
+        }
+      });
+      if (ranges.length === 0) return;
+
+      for (const r of ranges) {
+        tr.removeMark(r.from, r.to, commentMarkType);
+        if (nextEntries.length > 0) {
+          tr.addMark(
+            r.from,
+            r.to,
+            commentMarkType.create({
+              commentId,
+              comments: JSON.stringify(nextEntries),
+            })
+          );
+        }
+      }
+      ed.view.dispatch(tr);
+
+      if (nextEntries.length === 0) {
+        setActiveCommentThread(null);
+        showQuickToast("Đã xóa / đóng bình luận");
+      } else {
+        setActiveCommentThread((prev) =>
+          prev && prev.commentId === commentId
+            ? { ...prev, entries: nextEntries }
+            : prev
+        );
+      }
+    },
+    [showQuickToast]
+  );
+
+  const submitCommentReply = useCallback(() => {
+    if (!activeCommentThread) return;
+    const text = replyDraft.trim();
+    if (!text) return;
+    const nextEntry: CommentEntry = {
+      id: `c_${Date.now()}`,
+      authorId: currentMember?.id || "member",
+      authorName: currentMember?.name || "Thành viên",
+      authorColor: currentMember?.color || "#2563EB",
+      text,
+      createdAt: new Date().toISOString(),
+    };
+    updateCommentThreadEntries(activeCommentThread.commentId, [
+      ...activeCommentThread.entries,
+      nextEntry,
+    ]);
+    setReplyDraft("");
+  }, [activeCommentThread, replyDraft, currentMember, updateCommentThreadEntries]);
 
   const slashHelpers: SlashCommandHelpers = useMemo(
     () => ({
@@ -1325,6 +1993,7 @@ export function NotionSectionEditor({
       MathBlockExtension,
       EmbedBlockExtension,
       HtmlDiagramExtension,
+      CommentMarkExtension,
     ],
     content: normalizedInitialHtml,
     onUpdate: ({ editor: ed }) => {
@@ -1375,6 +2044,49 @@ export function NotionSectionEditor({
           event.preventDefault();
           setSelectedBlockPositions([]);
           selectionAnchorPosRef.current = null;
+          return true;
+        }
+
+        // Copy / Paste / Delete when 1+ blocks are selected via gutter/marquee
+        if (selectedBlockPositionsRef.current.length > 0) {
+          if (isMod && !event.altKey && !event.shiftKey && lowerKey === "c") {
+            event.preventDefault();
+            void copyBlocksToClipboard(selectedBlockPositionsRef.current);
+            return true;
+          }
+          if (isMod && !event.altKey && !event.shiftKey && lowerKey === "v") {
+            event.preventDefault();
+            const ed = editorRef.current;
+            const lastPos = Math.max(...selectedBlockPositionsRef.current);
+            const lastNode = ed?.state.doc.nodeAt(lastPos);
+            const afterPos = lastNode ? lastPos + lastNode.nodeSize : undefined;
+            void pasteBlocksAt(afterPos);
+            return true;
+          }
+          if (
+            !isMod &&
+            !event.altKey &&
+            (event.key === "Backspace" || event.key === "Delete")
+          ) {
+            event.preventDefault();
+            runMultiBlockBatchRef.current("delete");
+            return true;
+          }
+        }
+
+        // Ctrl+Shift+H: Quick apply last-used text color / highlight / cell bg
+        if (isMod && event.shiftKey && !event.altKey && lowerKey === "h") {
+          event.preventDefault();
+          event.stopPropagation();
+          applyLastColorAction();
+          return true;
+        }
+
+        // Ctrl+Alt+M: Add inline comment on selected text
+        if (isMod && event.altKey && !event.shiftKey && lowerKey === "m") {
+          event.preventDefault();
+          event.stopPropagation();
+          openCommentComposer();
           return true;
         }
 
@@ -1550,11 +2262,11 @@ export function NotionSectionEditor({
           }
         }
 
-        // 2. Rich HTML paste from Notion / Google Docs
+        // 2. Rich HTML paste from Notion / Word / Google Docs / PDF
         if (html.trim() && ed) {
           event.preventDefault();
-          const cleaned = sanitizePastedHtml(html);
-          ed.chain().focus().insertContent(cleaned).run();
+          const cleaned = sanitizePastedHtml(html, { splitBr: false });
+          insertCleanedHtmlSmart(ed, cleaned);
 
           if (/<img\b/i.test(cleaned)) {
             setMirroringNotice("Đang đồng bộ ảnh từ Notion lên Cloud...");
@@ -1593,17 +2305,19 @@ export function NotionSectionEditor({
           return true;
         }
 
-        // 3. Plain text containing LaTeX, <aside>/<callout>, or Markdown
+        // 3. Plain text containing LaTeX, <aside>/<callout>, Markdown, or PDF/Word bullet & numbered lists
         if (
           plain.trim() &&
           ed &&
-          (/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$[^\s$][^$\n]*?\$|<(?:aside|callout|details)\b|^#{1,4}\s+|^\|.+\||^-\s+\[[ xX]\]|^>\s*\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\]|^>\s+|^\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\])/im.test(
+          (/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$[^\s$][^$\n]*?\$|<(?:aside|callout|details)\b|^#{1,4}\s+|^\|.+\||^\s*[-*+]\s+\[[ xX]\]|^>\s*\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\]|^>\s+|^\[!(?:NOTE|INFO|WARNING|TIP|CAUTION|DANGER)\]|^\s*(?:[-*+•◦▪▫–—➢►❖✓✔⁃∙●○])\s+\S|^\s*\d+[.)]\s+\S)/im.test(
             plain
           ))
         ) {
           event.preventDefault();
-          const converted = sanitizePastedHtml(markdownToHtml(plain));
-          ed.chain().focus().insertContent(converted).run();
+          const converted = sanitizePastedHtml(markdownToHtml(plain), {
+            splitBr: false,
+          });
+          insertCleanedHtmlSmart(ed, converted);
           return true;
         }
 
@@ -2615,6 +3329,7 @@ export function NotionSectionEditor({
     },
     []
   );
+  runMultiBlockBatchRef.current = runMultiBlockBatch;
 
   if (!editor) {
     return (
@@ -3677,6 +4392,7 @@ export function NotionSectionEditor({
                           .focus()
                           .setCellAttribute("backgroundColor", c.value || null)
                           .run();
+                        recordLastColorAction({ kind: "cellBg", value: c.value });
                         setTableMenuOpen(false);
                       }}
                       className="flex h-5 w-5 items-center justify-center rounded-md border border-slate-300 text-[9px] font-bold text-slate-500 transition hover:scale-110 dark:border-slate-600"
@@ -3686,6 +4402,40 @@ export function NotionSectionEditor({
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    copyCurrentTable();
+                    setTableMenuOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-surgical-200 bg-surgical-50/70 px-2 py-1 text-[11px] font-semibold text-surgical-700 hover:bg-surgical-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-950/80"
+                >
+                  <ClipboardCopy className="h-3 w-3" />
+                  Chép cả bảng
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    const { $from } = editor.state.selection;
+                    let afterTable: number | undefined;
+                    for (let d = $from.depth; d >= 1; d -= 1) {
+                      if ($from.node(d).type.name === "table") {
+                        afterTable = $from.after(d);
+                        break;
+                      }
+                    }
+                    void pasteBlocksAt(afterTable);
+                    setTableMenuOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <ClipboardPaste className="h-3 w-3" />
+                  Dán dưới bảng
+                </button>
               </div>
               <div className="mt-2 flex items-center gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
                 <button
@@ -3939,6 +4689,148 @@ export function NotionSectionEditor({
             <Search className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
+
+        {/* Quick apply last-used color / highlight / cell bg (Ctrl+Shift+H) */}
+        <Tooltip
+          label={
+            lastColorAction.kind === "text"
+              ? "Tô nhanh màu chữ gần nhất (hỗ trợ cả khối khi không bôi đen)"
+              : lastColorAction.kind === "cellBg"
+              ? "Tô nhanh màu ô bảng gần nhất"
+              : "Tô sáng nhanh màu gần nhất (hỗ trợ cả khối khi không bôi đen)"
+          }
+          shortcut="Ctrl+Shift+H"
+        >
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyLastColorAction()}
+            className={btnClass(false)}
+          >
+            <span
+              className="flex h-4 w-4 items-center justify-center rounded border border-slate-300 text-[10px] font-extrabold dark:border-slate-600"
+              style={
+                lastColorAction.kind === "text"
+                  ? { color: lastColorAction.value || "#1e293b", backgroundColor: "transparent" }
+                  : {
+                      backgroundColor: lastColorAction.value || "#FEF08A",
+                      color: "#0f172a",
+                    }
+              }
+            >
+              A
+            </span>
+          </button>
+        </Tooltip>
+
+        {/* Section Comments Overview Dropdown */}
+        {(() => {
+          const allThreads = new Map<
+            string,
+            { commentId: string; quoted: string; entries: CommentEntry[] }
+          >();
+          editor.state.doc.descendants((node) => {
+            if (!node.isText) return;
+            for (const m of node.marks) {
+              if (m.type.name === "comment" && m.attrs.commentId) {
+                const cid = String(m.attrs.commentId);
+                const existing = allThreads.get(cid);
+                if (existing) {
+                  existing.quoted += node.text || "";
+                } else {
+                  allThreads.set(cid, {
+                    commentId: cid,
+                    quoted: node.text || "",
+                    entries: parseCommentEntries(String(m.attrs.comments || "[]")),
+                  });
+                }
+              }
+            }
+          });
+          const threadList = Array.from(allThreads.values());
+          return (
+            <div className="relative">
+              <Tooltip
+                label={
+                  threadList.length > 0
+                    ? `Xem ${threadList.length} bình luận trong mục này`
+                    : "Bôi đen đoạn chữ để thêm bình luận (Ctrl+Alt+M)"
+                }
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (!editor.state.selection.empty) {
+                      openCommentComposer();
+                      return;
+                    }
+                    const next = !commentsMenuOpen;
+                    closeAllMenus();
+                    setCommentsMenuOpen(next);
+                  }}
+                  className={btnClass(commentsMenuOpen || threadList.length > 0)}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  {threadList.length > 0 && (
+                    <span className="font-mono text-[10px] font-bold">
+                      {threadList.length}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+              {commentsMenuOpen && (
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white p-2 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Bình luận ({threadList.length})
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      Tô chữ → Ctrl+Alt+M
+                    </span>
+                  </div>
+                  {threadList.length === 0 ? (
+                    <p className="px-1 py-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      Chưa có bình luận nào. Hãy tô chọn một đoạn nội dung rồi bấm biểu tượng Bình luận.
+                    </p>
+                  ) : (
+                    <div className="max-h-60 space-y-1 overflow-y-auto">
+                      {threadList.map((t) => {
+                        const first = t.entries[0];
+                        return (
+                          <button
+                            key={t.commentId}
+                            type="button"
+                            onClick={() => {
+                              setCommentsMenuOpen(false);
+                              openCommentThreadById(t.commentId);
+                            }}
+                            className="block w-full rounded-lg border border-slate-100 bg-slate-50/70 px-2 py-1.5 text-left transition hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-amber-700/70 dark:hover:bg-amber-950/30"
+                          >
+                            <p className="truncate text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              “{t.quoted.trim().slice(0, 50)}”
+                            </p>
+                            {first && (
+                              <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-700 dark:text-slate-200">
+                                <span className="font-semibold">{first.authorName}:</span>{" "}
+                                {first.text}
+                              </p>
+                            )}
+                            {t.entries.length > 1 && (
+                              <span className="mt-0.5 block text-[10px] text-slate-400">
+                                +{t.entries.length - 1} phản hồi
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Find & Replace Bar (Ctrl+F / Ctrl+H) */}
@@ -4101,6 +4993,18 @@ export function NotionSectionEditor({
         ref={editorContainerRef}
         onPointerDown={handleGutterMarqueeStart}
         onMouseMove={handleEditorMouseMove}
+        onClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          const commentSpan = target?.closest?.(
+            "span[data-comment-id]"
+          ) as HTMLElement | null;
+          if (commentSpan) {
+            const cid = commentSpan.getAttribute("data-comment-id");
+            if (cid) {
+              openCommentThreadById(cid, commentSpan.getBoundingClientRect());
+            }
+          }
+        }}
         onMouseLeave={() => {
           if (!blockMenuOpen && !isPointerDraggingRef.current) {
             setBlockHandle(null);
@@ -4160,6 +5064,29 @@ export function NotionSectionEditor({
               >
                 <GripVertical className="h-3.5 w-3.5" />
                 Kéo {selectedBlockPositions.length} khối
+              </button>
+              <button
+                type="button"
+                onClick={() => void copyBlocksToClipboard(selectedBlockPositions)}
+                title="Sao chép các khối đã chọn (Ctrl+C)"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-950/50"
+              >
+                <ClipboardCopy className="h-3 w-3" />
+                Sao chép
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const lastPos = Math.max(...selectedBlockPositions);
+                  const lastNode = editor.state.doc.nodeAt(lastPos);
+                  const afterPos = lastNode ? lastPos + lastNode.nodeSize : undefined;
+                  void pasteBlocksAt(afterPos);
+                }}
+                title="Dán nội dung từ bộ nhớ tạm xuống dưới các khối đã chọn (Ctrl+V)"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+                Dán dưới
               </button>
               <button
                 type="button"
@@ -4498,6 +5425,37 @@ export function NotionSectionEditor({
                     <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                     <button
                       type="button"
+                      onClick={() => {
+                        void copyBlocksToClipboard(
+                          [blockHandle.blockPos],
+                          curNode?.type.name === "table"
+                            ? "Đã sao chép toàn bộ bảng"
+                            : "Đã sao chép khối"
+                        );
+                        setBlockMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-950/50"
+                    >
+                      <ClipboardCopy className="h-3.5 w-3.5" />{" "}
+                      {curNode?.type.name === "table"
+                        ? "Sao chép cả bảng"
+                        : "Sao chép khối"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const afterPos = curNode
+                          ? blockHandle.blockPos + curNode.nodeSize
+                          : undefined;
+                        void pasteBlocksAt(afterPos);
+                        setBlockMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <ClipboardPaste className="h-3.5 w-3.5" /> Dán khối bên dưới
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleDuplicateBlock}
                       className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
@@ -4557,6 +5515,16 @@ export function NotionSectionEditor({
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                   <span>Kéo {textSpannedBlockPositions.length} khối</span>
+                </button>
+              </Tooltip>
+              <Tooltip label="Sao chép toàn bộ các khối đang tô chọn">
+                <button
+                  type="button"
+                  onClick={() => void copyBlocksToClipboard(textSpannedBlockPositions)}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-slate-100 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <ClipboardCopy className="h-3.5 w-3.5" />
+                  <span>Chép</span>
                 </button>
               </Tooltip>
               <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
@@ -4866,6 +5834,7 @@ export function NotionSectionEditor({
                     onClick={() => {
                       if (!c.value) editor.chain().focus().unsetColor().run();
                       else editor.chain().focus().setColor(c.value).run();
+                      recordLastColorAction({ kind: "text", value: c.value });
                       setBubbleColorOpen(false);
                     }}
                     className="h-5 w-5 rounded-full border border-slate-300 dark:border-slate-600"
@@ -4909,6 +5878,7 @@ export function NotionSectionEditor({
                           .focus()
                           .toggleHighlight({ color: c.value })
                           .run();
+                        recordLastColorAction({ kind: "highlight", value: c.value });
                         setBubbleHighlightOpen(false);
                       }}
                       className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-300 text-[10px] font-bold text-slate-900"
@@ -4922,6 +5892,7 @@ export function NotionSectionEditor({
                     title="Bỏ highlight"
                     onClick={() => {
                       editor.chain().focus().unsetHighlight().run();
+                      recordLastColorAction({ kind: "highlight", value: "" });
                       setBubbleHighlightOpen(false);
                     }}
                     className="flex h-6 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700"
@@ -4932,6 +5903,19 @@ export function NotionSectionEditor({
               </div>
             )}
           </div>
+
+          <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+          {/* Bubble Inline Comment Button */}
+          <Tooltip label="Thêm bình luận cho đoạn đã chọn" shortcut="Ctrl+Alt+M">
+            <button
+              type="button"
+              onClick={() => openCommentComposer()}
+              className={btnClass(editor.isActive("comment"))}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>,
           document.body
         )}
@@ -4948,6 +5932,201 @@ export function NotionSectionEditor({
           >
             <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-85" />
             <span className="truncate">{dragGhost.label}</span>
+          </div>,
+          document.body
+        )}
+
+      {/* Floating Inline Comment Composer Popover */}
+      {commentComposer &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ top: commentComposer.top, left: commentComposer.left }}
+            className="fixed z-[125] w-[310px] rounded-xl border border-amber-300/90 bg-white p-3 text-xs shadow-2xl dark:border-amber-600/60 dark:bg-slate-900"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                <MessageSquarePlus className="h-3.5 w-3.5" />
+                Thêm bình luận
+              </span>
+              <button
+                type="button"
+                onClick={() => setCommentComposer(null)}
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="mb-2 line-clamp-2 rounded-lg border-l-2 border-amber-400 bg-amber-50/70 px-2 py-1 text-[11px] italic text-slate-600 dark:bg-amber-950/30 dark:text-slate-300">
+              “{commentComposer.quotedText}”
+            </p>
+            <textarea
+              rows={2}
+              autoFocus
+              value={commentDraft}
+              onChange={(e) => setCommentDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submitNewComment();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setCommentComposer(null);
+                }
+              }}
+              placeholder="Nhập ghi chú / nhận xét (Enter để gửi)..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950"
+            />
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-[10px] text-slate-400">
+                {currentMember?.name || "Thành viên"}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCommentComposer(null)}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={!commentDraft.trim()}
+                  onClick={submitNewComment}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600 disabled:opacity-40"
+                >
+                  <Send className="h-3 w-3" />
+                  Gửi
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Floating Inline Comment Thread Popover */}
+      {activeCommentThread &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ top: activeCommentThread.top, left: activeCommentThread.left }}
+            className="fixed z-[125] w-[320px] rounded-xl border border-amber-300/90 bg-white p-3 text-xs shadow-2xl dark:border-amber-600/60 dark:bg-slate-900"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                <MessageSquare className="h-3.5 w-3.5" />
+                Bình luận ({activeCommentThread.entries.length})
+              </span>
+              <div className="flex items-center gap-1">
+                <Tooltip label="Đánh dấu đã xử lý & gỡ bình luận (giữ nguyên chữ)">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCommentThreadEntries(activeCommentThread.commentId, [])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Xong
+                  </button>
+                </Tooltip>
+                <button
+                  type="button"
+                  onClick={() => setActiveCommentThread(null)}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {activeCommentThread.quotedText && (
+              <p className="mb-2 line-clamp-2 rounded-lg border-l-2 border-amber-400 bg-amber-50/70 px-2 py-1 text-[11px] italic text-slate-600 dark:bg-amber-950/30 dark:text-slate-300">
+                “{activeCommentThread.quotedText}”
+              </p>
+            )}
+
+            <div className="max-h-48 space-y-2 overflow-y-auto pr-0.5">
+              {activeCommentThread.entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="group/cmt rounded-lg border border-slate-100 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-950/70"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: entry.authorColor || "#2563EB" }}
+                      />
+                      <span className="truncate text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                        {entry.authorName}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-slate-400">
+                        {new Date(entry.createdAt).toLocaleString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      title="Xóa bình luận này"
+                      onClick={() =>
+                        updateCommentThreadEntries(
+                          activeCommentThread.commentId,
+                          activeCommentThread.entries.filter((e) => e.id !== entry.id)
+                        )
+                      }
+                      className="rounded p-0.5 text-slate-400 opacity-0 transition hover:text-rose-600 group-hover/cmt:opacity-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700 dark:text-slate-200">
+                    {entry.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-2 flex items-center gap-1.5">
+              <input
+                type="text"
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitCommentReply();
+                  } else if (e.key === "Escape") {
+                    setActiveCommentThread(null);
+                  }
+                }}
+                placeholder="Trả lời bình luận..."
+                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                disabled={!replyDraft.trim()}
+                onClick={submitCommentReply}
+                className="rounded-lg bg-amber-500 p-1.5 text-white hover:bg-amber-600 disabled:opacity-40"
+                title="Gửi phản hồi"
+              >
+                <Send className="h-3 w-3" />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Quick Action Toast (Copy/Paste/Ctrl+Shift+H/Comments) */}
+      {quickToast &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="pointer-events-none fixed bottom-5 left-1/2 z-[140] -translate-x-1/2 rounded-full border border-surgical-400/50 bg-slate-900/92 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md dark:border-sky-500/40 dark:bg-slate-800/95">
+            {quickToast}
           </div>,
           document.body
         )}

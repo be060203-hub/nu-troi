@@ -1,11 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import katex from "katex";
+import { CheckCircle2, MessageSquare, Send, Trash2, X } from "lucide-react";
 import { normalizeNoteHtml } from "@/lib/noteImporter";
 import {
   detectEmbedInfo,
+  parseCommentEntries,
   resolveNoteImageUpload,
+  type CommentEntry,
   type EmbedKind,
 } from "@/components/editorExtensions";
 import { decodeHtmlBase64 } from "@/components/HtmlDiagramBlock";
@@ -16,6 +20,12 @@ interface RichNoteRendererProps {
   className?: string;
   highlightQuery?: string;
   onReplaceImage?: (oldSrc: string, newSrc: string) => void;
+  currentMember?: {
+    id: string;
+    name: string;
+    color?: string;
+  };
+  onUpdateHtml?: (nextHtml: string, summary?: string) => void;
 }
 
 function escapeAttr(val: string): string {
@@ -47,11 +57,21 @@ function RichNoteRendererInner({
   className,
   highlightQuery,
   onReplaceImage,
+  currentMember,
+  onUpdateHtml,
 }: RichNoteRendererProps) {
   const [mounted, setMounted] = useState(false);
   const [pendingReplaceSrc, setPendingReplaceSrc] = useState<string | null>(
     null
   );
+  const [activeComment, setActiveComment] = useState<{
+    commentId: string;
+    entries: CommentEntry[];
+    quotedText: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -347,7 +367,82 @@ function RichNoteRendererInner({
     return () => root.removeEventListener("error", handleImgError, true);
   }, [renderedHtml]);
 
+  const updateReadModeComment = (
+    commentId: string,
+    nextEntries: CommentEntry[],
+    summary: string
+  ) => {
+    if (!onUpdateHtml || typeof DOMParser === "undefined") return;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html || "", "text/html");
+    const spans = Array.from(
+      doc.querySelectorAll(`span[data-comment-id="${commentId}"]`)
+    );
+    if (spans.length === 0) return;
+
+    if (nextEntries.length === 0) {
+      for (const sp of spans) {
+        const parent = sp.parentNode;
+        if (!parent) continue;
+        while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+        sp.remove();
+      }
+      setActiveComment(null);
+    } else {
+      const encoded = JSON.stringify(nextEntries);
+      for (const sp of spans) {
+        sp.setAttribute("data-comments", encoded);
+      }
+      setActiveComment((prev) =>
+        prev && prev.commentId === commentId
+          ? { ...prev, entries: nextEntries }
+          : prev
+      );
+    }
+    onUpdateHtml(doc.body.innerHTML, summary);
+  };
+
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const commentSpan = (e.target as HTMLElement).closest(
+      "span[data-comment-id]"
+    ) as HTMLElement | null;
+    if (commentSpan) {
+      const commentId = commentSpan.getAttribute("data-comment-id") || "";
+      if (commentId) {
+        const entries = parseCommentEntries(
+          commentSpan.getAttribute("data-comments")
+        );
+        const allSame = containerRef.current?.querySelectorAll(
+          `span[data-comment-id="${commentId}"]`
+        );
+        const quoted = allSame
+          ? Array.from(allSame)
+              .map((el) => el.textContent || "")
+              .join("")
+              .trim()
+          : (commentSpan.textContent || "").trim();
+        const rect = commentSpan.getBoundingClientRect();
+        const popWidth = 320;
+        const left = Math.min(
+          window.innerWidth - popWidth - 12,
+          Math.max(12, rect.left)
+        );
+        const top = Math.min(
+          window.innerHeight - 280,
+          Math.max(68, rect.bottom + 8)
+        );
+        setReplyDraft("");
+        setActiveComment({
+          commentId,
+          entries,
+          quotedText: quoted.slice(0, 140),
+          top,
+          left,
+        });
+        return;
+      }
+    }
+
     const dlBtn = (e.target as HTMLElement).closest(
       "[data-download-diagram-b64]"
     ) as HTMLElement | null;
@@ -413,6 +508,161 @@ function RichNoteRendererInner({
         className={className}
         dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
+
+      {activeComment &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ top: activeComment.top, left: activeComment.left }}
+            className="fixed z-[125] w-[320px] rounded-xl border border-amber-300/90 bg-white p-3 text-xs shadow-2xl dark:border-amber-600/60 dark:bg-slate-900"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                <MessageSquare className="h-3.5 w-3.5" />
+                Bình luận ({activeComment.entries.length})
+              </span>
+              <div className="flex items-center gap-1">
+                {onUpdateHtml && (
+                  <button
+                    type="button"
+                    title="Đánh dấu đã xử lý & gỡ bình luận"
+                    onClick={() =>
+                      updateReadModeComment(
+                        activeComment.commentId,
+                        [],
+                        "Đánh dấu đã xử lý bình luận"
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Xong
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveComment(null)}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {activeComment.quotedText && (
+              <p className="mb-2 line-clamp-2 rounded-lg border-l-2 border-amber-400 bg-amber-50/70 px-2 py-1 text-[11px] italic text-slate-600 dark:bg-amber-950/30 dark:text-slate-300">
+                “{activeComment.quotedText}”
+              </p>
+            )}
+
+            <div className="max-h-48 space-y-2 overflow-y-auto pr-0.5">
+              {activeComment.entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="group/cmt rounded-lg border border-slate-100 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-950/70"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: entry.authorColor || "#2563EB" }}
+                      />
+                      <span className="truncate text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                        {entry.authorName}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-slate-400">
+                        {new Date(entry.createdAt).toLocaleString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    {onUpdateHtml && (
+                      <button
+                        type="button"
+                        title="Xóa bình luận này"
+                        onClick={() =>
+                          updateReadModeComment(
+                            activeComment.commentId,
+                            activeComment.entries.filter((e) => e.id !== entry.id),
+                            "Xóa bình luận"
+                          )
+                        }
+                        className="rounded p-0.5 text-slate-400 opacity-0 transition hover:text-rose-600 group-hover/cmt:opacity-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700 dark:text-slate-200">
+                    {entry.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {onUpdateHtml && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={replyDraft}
+                  onChange={(e) => setReplyDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && replyDraft.trim()) {
+                      e.preventDefault();
+                      const nextEntry: CommentEntry = {
+                        id: `c_${Date.now()}`,
+                        authorId: currentMember?.id || "member",
+                        authorName: currentMember?.name || "Thành viên",
+                        authorColor: currentMember?.color || "#2563EB",
+                        text: replyDraft.trim(),
+                        createdAt: new Date().toISOString(),
+                      };
+                      updateReadModeComment(
+                        activeComment.commentId,
+                        [...activeComment.entries, nextEntry],
+                        "Trả lời bình luận"
+                      );
+                      setReplyDraft("");
+                    } else if (e.key === "Escape") {
+                      setActiveComment(null);
+                    }
+                  }}
+                  placeholder="Trả lời bình luận..."
+                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950"
+                />
+                <button
+                  type="button"
+                  disabled={!replyDraft.trim()}
+                  onClick={() => {
+                    if (!replyDraft.trim()) return;
+                    const nextEntry: CommentEntry = {
+                      id: `c_${Date.now()}`,
+                      authorId: currentMember?.id || "member",
+                      authorName: currentMember?.name || "Thành viên",
+                      authorColor: currentMember?.color || "#2563EB",
+                      text: replyDraft.trim(),
+                      createdAt: new Date().toISOString(),
+                    };
+                    updateReadModeComment(
+                      activeComment.commentId,
+                      [...activeComment.entries, nextEntry],
+                      "Trả lời bình luận"
+                    );
+                    setReplyDraft("");
+                  }}
+                  className="rounded-lg bg-amber-500 p-1.5 text-white hover:bg-amber-600 disabled:opacity-40"
+                  title="Gửi phản hồi"
+                >
+                  <Send className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

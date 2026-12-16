@@ -382,6 +382,16 @@ export function StudyNoteWorkspace({
     return map;
   }, [state.members]);
 
+  const activeMember = useMemo(() => {
+    const m = memberMap.get(activeMemberId);
+    if (!m) return undefined;
+    return {
+      id: m.id,
+      name: m.shortName || m.fullName,
+      color: m.avatarColor,
+    };
+  }, [memberMap, activeMemberId]);
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredSections = useMemo(() => {
@@ -1490,13 +1500,16 @@ export function StudyNoteWorkspace({
                         initialHtml={initialDraftHtml}
                         onChange={(html) => handleDraftChange(sec, html)}
                         onSaveShortcut={() => saveEditing(sec, true)}
+                        currentMember={activeMember}
                       />
                     ) : hasContent ? (
                       <div
                         onDoubleClick={(e) => {
                           const target = e.target as HTMLElement;
                           if (
-                            target.closest("a, button, summary, img, input")
+                            target.closest(
+                              "a, button, summary, img, input, span[data-comment-id]"
+                            )
                           ) {
                             return;
                           }
@@ -1510,6 +1523,15 @@ export function StudyNoteWorkspace({
                           sectionId={sec.id}
                           highlightQuery={searchQuery}
                           className={RICH_NOTE_PROSE_CLASS}
+                          currentMember={activeMember}
+                          onUpdateHtml={(nextHtml, summary) => {
+                            updateStudyNoteSection(
+                              topicId,
+                              sec.id,
+                              nextHtml,
+                              summary || "Cập nhật bình luận"
+                            );
+                          }}
                           onReplaceImage={(oldSrc, newSrc) => {
                             if (!oldSrc) return;
                             const nextHtml = sec.contentHtml.replaceAll(

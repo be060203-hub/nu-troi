@@ -998,3 +998,28 @@ body.notion-dragging-blocks * {
   -webkit-user-select: none !important;
 }
 
+/* Inline Comment Marks (Edit Mode & Read Mode) */
+.notion-comment-mark {
+  background-color: rgba(251, 191, 36, 0.28);
+  border-bottom: 2px solid #f59e0b;
+  border-radius: 0.2rem;
+  padding: 0.04rem 0.12rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.notion-comment-mark:hover {
+  background-color: rgba(251, 191, 36, 0.46);
+}
+
+.dark .notion-comment-mark {
+  background-color: rgba(245, 158, 11, 0.24);
+  border-bottom-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.dark .notion-comment-mark:hover {
+  background-color: rgba(245, 158, 11, 0.38);
+}
+
+
