@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   BookMarked,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eraser,
@@ -14,7 +15,9 @@ import {
   Flag,
   FolderOpen,
   Highlighter,
+  ImagePlus,
   Link2,
+  Loader2,
   MessageCircleQuestion,
   Pencil,
   Plus,
@@ -27,6 +30,7 @@ import {
   Undo2,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   exportQuizToGoogleDoc,
@@ -37,6 +41,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
   subscribeQuizAttemptsRealtime,
+  uploadNoteImage,
   upsertQuizAttemptRow,
 } from "@/lib/supabaseSync";
 import {
@@ -205,6 +210,122 @@ function renderHighlightedText(
   });
 }
 
+const MD_IMAGE_REGEX = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+function extractMarkdownImages(text: string): Array<{ raw: string; alt: string; url: string }> {
+  const results: Array<{ raw: string; alt: string; url: string }> = [];
+  if (!text) return results;
+  for (const m of text.matchAll(MD_IMAGE_REGEX)) {
+    results.push({ raw: m[0], alt: m[1] || "ảnh", url: m[2] });
+  }
+  return results;
+}
+
+function renderRichQuizContent(
+  text: string,
+  highlights: TextHighlight[],
+  onRemoveHighlight: (phrase: string) => void,
+  onZoomImage: (url: string) => void
+): React.ReactNode {
+  if (!text || !text.includes("![")) {
+    return renderHighlightedText(text, highlights, onRemoveHighlight);
+  }
+  const nodes: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let imgIdx = 0;
+  for (const match of text.matchAll(MD_IMAGE_REGEX)) {
+    const start = match.index ?? 0;
+    if (start > lastIdx) {
+      const before = text.slice(lastIdx, start);
+      nodes.push(
+        <React.Fragment key={`txt-${imgIdx}-${lastIdx}`}>
+          {renderHighlightedText(before, highlights, onRemoveHighlight)}
+        </React.Fragment>
+      );
+    }
+    const alt = match[1] || "Hình minh họa";
+    const url = match[2];
+    nodes.push(
+      <span key={`img-${imgIdx}`} className="my-2 block">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={alt}
+          loading="lazy"
+          onClick={(e) => {
+            e.stopPropagation();
+            onZoomImage(url);
+          }}
+          title="Bấm để phóng to ảnh"
+          className="max-h-72 max-w-full cursor-zoom-in rounded-xl border border-slate-200/80 bg-white object-contain shadow-xs transition hover:opacity-95 dark:border-sky-300/20 dark:bg-slate-950"
+        />
+      </span>
+    );
+    lastIdx = start + match[0].length;
+    imgIdx += 1;
+  }
+  if (lastIdx < text.length) {
+    const after = text.slice(lastIdx);
+    nodes.push(
+      <React.Fragment key={`txt-end-${lastIdx}`}>
+        {renderHighlightedText(after, highlights, onRemoveHighlight)}
+      </React.Fragment>
+    );
+  }
+  return nodes;
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        const maxDim = 1280;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          const compressed = canvas.toDataURL("image/jpeg", 0.82);
+          resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+        } catch {
+          resolve(dataUrl);
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadOrCompressQuizImage(file: File): Promise<string> {
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const publicUrl = await uploadNoteImage(client, file);
+      if (publicUrl) return publicUrl;
+    } catch {
+      // Fallback to compressed inline data URL if Storage upload fails
+    }
+  }
+  return await compressImageToDataUrl(file);
+}
+
 export function ExamQuizRunner({
   quiz: initialQuiz,
   onClose,
@@ -350,6 +471,26 @@ export function ExamQuizRunner({
   // Inline full question + answer editor state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<QuestionEditDraft | null>(null);
+  const [uploadingImgField, setUploadingImgField] = useState<string | null>(null);
+  const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
+
+  // Grading dropdown menu state ("Chấm điểm" -> "Chấm điểm các câu đã chọn" | "Mở hết đáp án")
+  const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
+  const gradeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!gradeMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        gradeMenuRef.current &&
+        !gradeMenuRef.current.contains(e.target as Node)
+      ) {
+        setGradeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [gradeMenuOpen]);
 
   // Collapsible Source Exams panel (top-left header)
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -546,14 +687,28 @@ export function ExamQuizRunner({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [undoStack.length, redoStack.length, handleUndo, handleRedo, isAdmin, showToast]);
 
+  const gradedSet = useMemo(
+    () => new Set(attempt.gradedQuestionIds || []),
+    [attempt.gradedQuestionIds]
+  );
+
   const stats = useMemo(() => {
     let marked = 0;
     let noted = 0;
     let edited = 0;
+    let gradedCorrect = 0;
+    let gradedWrong = 0;
+    let gradedTotal = 0;
     for (const q of quiz.questions) {
-      if (attempt.selectedAnswers[q.id]) marked++;
+      const sel = attempt.selectedAnswers[q.id];
+      if (sel) marked++;
       if (attempt.notes?.[q.id]?.trim()) noted++;
       if (q.editedAt) edited++;
+      if (sel && gradedSet.has(q.id) && q.correctAnswer) {
+        gradedTotal++;
+        if (sel === q.correctAnswer) gradedCorrect++;
+        else gradedWrong++;
+      }
     }
     return {
       total: quiz.questions.length,
@@ -562,8 +717,11 @@ export function ExamQuizRunner({
       flagged: attempt.flaggedQuestionIds.length,
       edited,
       revealed: attempt.revealedQuestionIds.length,
+      gradedCorrect,
+      gradedWrong,
+      gradedTotal,
     };
-  }, [quiz.questions, attempt]);
+  }, [quiz.questions, attempt, gradedSet]);
 
   const allRevealed =
     quiz.questions.length > 0 &&
@@ -691,6 +849,7 @@ export function ExamQuizRunner({
       struckOptions: {},
       flaggedQuestionIds: [],
       revealedQuestionIds: [],
+      gradedQuestionIds: [],
       updatedAt: new Date().toISOString(),
     }));
     showToast("Đã xóa highlight cũ — sẵn sàng làm lại (Ctrl+Z để hoàn tác)");
@@ -701,12 +860,14 @@ export function ExamQuizRunner({
     pushUndoSnapshot(quiz, attempt);
     setAttempt((prev) => {
       const next = { ...prev.selectedAnswers };
+      let nextGraded = prev.gradedQuestionIds || [];
       if (next[qId] === opt) {
         delete next[qId];
+        nextGraded = nextGraded.filter((id) => id !== qId);
       } else {
         next[qId] = opt;
       }
-      return { ...prev, selectedAnswers: next };
+      return { ...prev, selectedAnswers: next, gradedQuestionIds: nextGraded };
     });
   };
 
@@ -831,10 +992,129 @@ export function ExamQuizRunner({
   };
 
   const toggleRevealAll = () => {
+    setGradeMenuOpen(false);
     setAttempt((prev) => ({
       ...prev,
       revealedQuestionIds: allRevealed ? [] : quiz.questions.map((q) => q.id),
     }));
+  };
+
+  const handleGradeSelectedQuestions = () => {
+    setGradeMenuOpen(false);
+    const selectedIds = quiz.questions
+      .filter((q) => Boolean(attempt.selectedAnswers[q.id]))
+      .map((q) => q.id);
+
+    if (selectedIds.length === 0) {
+      showToast("Chưa có câu nào được chọn đáp án để chấm điểm");
+      return;
+    }
+
+    pushUndoSnapshot(quiz, attempt);
+    const selectedSet = new Set(selectedIds);
+    const nextGradedIds = Array.from(
+      new Set([
+        ...(attempt.gradedQuestionIds || []).filter((id) => selectedSet.has(id)),
+        ...selectedIds,
+      ])
+    );
+    const nextRevealedIds = Array.from(
+      new Set([...attempt.revealedQuestionIds, ...selectedIds])
+    );
+
+    let correct = 0;
+    let wrong = 0;
+    let noKey = 0;
+    for (const q of quiz.questions) {
+      if (!selectedSet.has(q.id)) continue;
+      if (!q.correctAnswer) {
+        noKey++;
+      } else if (attempt.selectedAnswers[q.id] === q.correctAnswer) {
+        correct++;
+      } else {
+        wrong++;
+      }
+    }
+
+    setAttempt((prev) => ({
+      ...prev,
+      gradedQuestionIds: nextGradedIds,
+      revealedQuestionIds: nextRevealedIds,
+    }));
+
+    showToast(
+      `Đã chấm ${selectedIds.length} câu: Đúng ${correct} · Sai ${wrong}${
+        noKey > 0 ? ` · ${noKey} chưa có ĐA` : ""
+      }`
+    );
+  };
+
+  type EditImageField = "stem" | QuizOptionKey | "explanation";
+
+  const appendImageMarkdownToDraft = (field: EditImageField, url: string) => {
+    const token = `![ảnh](${url})`;
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      if (field === "stem") {
+        const sep = prev.stem.trim() ? "\n" : "";
+        return { ...prev, stem: `${prev.stem}${sep}${token}` };
+      }
+      if (field === "explanation") {
+        const sep = prev.explanation.trim() ? "\n" : "";
+        return { ...prev, explanation: `${prev.explanation}${sep}${token}` };
+      }
+      const cur = prev.options[field] || "";
+      const sep = cur.trim() ? " " : "";
+      return {
+        ...prev,
+        options: { ...prev.options, [field]: `${cur}${sep}${token}` },
+      };
+    });
+  };
+
+  const removeImageFromDraftField = (field: EditImageField, rawToken: string) => {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const strip = (val: string) =>
+        val
+          .replace(rawToken, "")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+      if (field === "stem") return { ...prev, stem: strip(prev.stem) };
+      if (field === "explanation") {
+        return { ...prev, explanation: strip(prev.explanation) };
+      }
+      return {
+        ...prev,
+        options: { ...prev.options, [field]: strip(prev.options[field]) },
+      };
+    });
+  };
+
+  const insertImageFileIntoDraft = async (field: EditImageField, file: File) => {
+    setUploadingImgField(field);
+    try {
+      const url = await uploadOrCompressQuizImage(file);
+      appendImageMarkdownToDraft(field, url);
+      showToast("Đã chèn ảnh");
+    } catch {
+      showToast("Không chèn được ảnh, vui lòng thử lại");
+    } finally {
+      setUploadingImgField(null);
+    }
+  };
+
+  const handlePasteImageForField = async (
+    e: React.ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>,
+    field: EditImageField
+  ) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type.startsWith("image/"));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await insertImageFileIntoDraft(field, file);
   };
 
   // Start editing FULL question (stem + 4 options + answer + explanation + sources)
@@ -1024,6 +1304,14 @@ export function ExamQuizRunner({
               <span>
                 Ans của tôi: <strong className="text-slate-700 dark:text-slate-200">{stats.marked}</strong>
               </span>
+              {stats.gradedTotal > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                    Đúng: {stats.gradedCorrect}/{stats.gradedTotal}
+                  </span>
+                </>
+              )}
               <span>•</span>
               <span>
                 Note: <strong className="text-slate-700 dark:text-slate-200">{stats.noted}</strong>
@@ -1113,23 +1401,71 @@ export function ExamQuizRunner({
               Làm lại đề
             </button>
 
-            <button
-              type="button"
-              onClick={toggleRevealAll}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#21385e]"
-            >
-              {allRevealed ? (
-                <>
-                  <EyeOff className="h-3.5 w-3.5" />
-                  Ẩn hết ĐA
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3.5 w-3.5" />
-                  Mở hết ĐA
-                </>
+            <div ref={gradeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setGradeMenuOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  stats.gradedTotal > 0
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-200 dark:hover:bg-emerald-500/30"
+                    : "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-400/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
+                }`}
+                title="Chấm điểm các câu đã chọn hoặc mở hết đáp án"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Chấm điểm</span>
+                {stats.gradedTotal > 0 && (
+                  <span className="rounded bg-emerald-600/15 px-1.5 py-0.2 text-[10px] font-bold dark:bg-emerald-400/20">
+                    {stats.gradedCorrect}/{stats.gradedTotal}
+                  </span>
+                )}
+                <ChevronDown className="h-3 w-3 opacity-75" />
+              </button>
+
+              {gradeMenuOpen && (
+                <div className="absolute right-0 z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-sky-300/25 dark:bg-[#152540]">
+                  <button
+                    type="button"
+                    onClick={handleGradeSelectedQuestions}
+                    className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition hover:bg-emerald-50 dark:hover:bg-emerald-500/15"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Chấm điểm ({stats.marked} câu đã chọn)
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        Tick xanh câu đúng, tick đỏ câu sai &amp; mở ĐA các câu đã chọn (câu chưa chọn giữ nguyên).
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="my-0.5 border-t border-slate-100 dark:border-sky-300/15" />
+
+                  <button
+                    type="button"
+                    onClick={toggleRevealAll}
+                    className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition hover:bg-slate-50 dark:hover:bg-[#1e3459]"
+                  >
+                    {allRevealed ? (
+                      <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" />
+                    ) : (
+                      <Eye className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {allRevealed ? "Ẩn hết đáp án" : "Mở hết đáp án"}
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        {allRevealed
+                          ? "Đóng toàn bộ đáp án & giải thích của tất cả câu."
+                          : `Mở toàn bộ đáp án & giải thích của cả ${stats.total} câu.`}
+                      </div>
+                    </div>
+                  </button>
+                </div>
               )}
-            </button>
+            </div>
 
             {isAdmin && (
               <button
@@ -1544,6 +1880,13 @@ export function ExamQuizRunner({
               const markedOpt = attempt.selectedAnswers[q.id] || null;
               const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
               const isRevealed = attempt.revealedQuestionIds.includes(q.id);
+              const isGraded = Boolean(markedOpt && gradedSet.has(q.id));
+              const isGradedCorrect = Boolean(
+                isGraded && q.correctAnswer && markedOpt === q.correctAnswer
+              );
+              const isGradedWrong = Boolean(
+                isGraded && q.correctAnswer && markedOpt !== q.correctAnswer
+              );
               const noteValue = attempt.notes?.[q.id] || "";
               const isNoteVisible = Boolean(openNotes[q.id] || noteValue.trim());
               const qHighlights = attempt.textHighlights?.[q.id] || {};
@@ -1594,46 +1937,137 @@ export function ExamQuizRunner({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          Nội dung câu hỏi:
-                        </label>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Nội dung câu hỏi (dán ảnh Ctrl+V trực tiếp được):
+                          </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-[#13233d] dark:text-sky-300 dark:hover:bg-sky-500/20">
+                            {uploadingImgField === "stem" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ImagePlus className="h-3 w-3" />
+                            )}
+                            Chèn ảnh
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void insertImageFileIntoDraft("stem", f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
                         <textarea
                           rows={3}
                           value={editDraft.stem}
+                          onPaste={(e) => void handlePasteImageForField(e, "stem")}
                           onChange={(e) =>
                             setEditDraft({ ...editDraft, stem: e.target.value })
                           }
-                          placeholder="Nhập nội dung câu hỏi..."
+                          placeholder="Nhập nội dung câu hỏi hoặc dán ảnh (Ctrl+V)..."
                           className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100"
                         />
+                        {extractMarkdownImages(editDraft.stem).length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            {extractMarkdownImages(editDraft.stem).map((img, i) => (
+                              <div key={i} className="relative inline-block">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={img.url}
+                                  alt={img.alt}
+                                  className="h-16 max-w-[140px] rounded-lg border border-slate-200 object-contain dark:border-sky-300/25"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeImageFromDraftField("stem", img.raw)}
+                                  title="Xóa ảnh này"
+                                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow hover:bg-rose-700"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-2">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          4 phương án A, B, C, D:
+                          4 phương án A, B, C, D (hỗ trợ dán ảnh Ctrl+V hoặc bấm biểu tượng ảnh):
                         </label>
-                        {OPTION_KEYS.map((key) => (
-                          <div key={key} className="flex items-center gap-2">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-bold text-slate-800 dark:bg-sky-500/20 dark:text-sky-200">
-                              {key}
-                            </span>
-                            <input
-                              type="text"
-                              value={editDraft.options[key]}
-                              onChange={(e) =>
-                                setEditDraft({
-                                  ...editDraft,
-                                  options: {
-                                    ...editDraft.options,
-                                    [key]: e.target.value,
-                                  },
-                                })
-                              }
-                              placeholder={`Nội dung phương án ${key}...`}
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100"
-                            />
-                          </div>
-                        ))}
+                        {OPTION_KEYS.map((key) => {
+                          const optImgs = extractMarkdownImages(editDraft.options[key]);
+                          return (
+                            <div key={key} className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-bold text-slate-800 dark:bg-sky-500/20 dark:text-sky-200">
+                                  {key}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={editDraft.options[key]}
+                                  onPaste={(e) => void handlePasteImageForField(e, key)}
+                                  onChange={(e) =>
+                                    setEditDraft({
+                                      ...editDraft,
+                                      options: {
+                                        ...editDraft.options,
+                                        [key]: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  placeholder={`Nội dung phương án ${key} (dán ảnh Ctrl+V được)...`}
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100"
+                                />
+                                <label
+                                  title={`Chèn ảnh vào phương án ${key}`}
+                                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-sky-300/25 dark:bg-[#13233d] dark:text-slate-300 dark:hover:text-sky-300"
+                                >
+                                  {uploadingImgField === key ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ImagePlus className="h-3.5 w-3.5" />
+                                  )}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) void insertImageFileIntoDraft(key, f);
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                              {optImgs.length > 0 && (
+                                <div className="flex flex-wrap gap-2 pl-9">
+                                  {optImgs.map((img, i) => (
+                                    <div key={i} className="relative inline-block">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={img.url}
+                                        alt={img.alt}
+                                        className="h-14 max-w-[120px] rounded-lg border border-slate-200 object-contain dark:border-sky-300/25"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => removeImageFromDraftField(key, img.raw)}
+                                        title="Xóa ảnh này"
+                                        className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-white shadow hover:bg-rose-700"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
 
                       <div>
@@ -1680,21 +2114,66 @@ export function ExamQuizRunner({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          Giải thích chi tiết:
-                        </label>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Giải thích chi tiết (dán ảnh Ctrl+V trực tiếp được):
+                          </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-[#13233d] dark:text-sky-300 dark:hover:bg-sky-500/20">
+                            {uploadingImgField === "explanation" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ImagePlus className="h-3 w-3" />
+                            )}
+                            Chèn ảnh
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void insertImageFileIntoDraft("explanation", f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
                         <textarea
                           rows={4}
                           value={editDraft.explanation}
+                          onPaste={(e) => void handlePasteImageForField(e, "explanation")}
                           onChange={(e) =>
                             setEditDraft({
                               ...editDraft,
                               explanation: e.target.value,
                             })
                           }
-                          placeholder="Nhập lời giải chi tiết..."
+                          placeholder="Nhập lời giải chi tiết hoặc dán ảnh (Ctrl+V)..."
                           className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none dark:border-sky-300/25 dark:bg-[#101e34] dark:text-slate-100"
                         />
+                        {extractMarkdownImages(editDraft.explanation).length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            {extractMarkdownImages(editDraft.explanation).map((img, i) => (
+                              <div key={i} className="relative inline-block">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={img.url}
+                                  alt={img.alt}
+                                  className="h-16 max-w-[140px] rounded-lg border border-slate-200 object-contain dark:border-sky-300/25"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    removeImageFromDraftField("explanation", img.raw)
+                                  }
+                                  title="Xóa ảnh này"
+                                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow hover:bg-rose-700"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1763,7 +2242,19 @@ export function ExamQuizRunner({
                                 Đã sửa
                               </span>
                             )}
-                            {markedOpt && (
+                            {isGradedCorrect && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Đúng ({markedOpt})
+                              </span>
+                            )}
+                            {isGradedWrong && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-500/25 dark:text-rose-200">
+                                <XCircle className="h-3.5 w-3.5" />
+                                Sai (Chọn {markedOpt} · ĐA: {q.correctAnswer})
+                              </span>
+                            )}
+                            {markedOpt && !isGradedCorrect && !isGradedWrong && (
                               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
                                 Ans của tôi: {markedOpt}
                               </span>
@@ -1838,13 +2329,13 @@ export function ExamQuizRunner({
 
                         {/* Unified Question + 4 Options Block */}
                         <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-3.5 dark:border-sky-300/15 dark:bg-[#101e34]/85 sm:p-4">
-                          <p
+                          <div
                             onMouseUp={() =>
                               handleMouseUpHighlight(q.id, "stem")
                             }
                             className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 dark:text-slate-100 select-text"
                           >
-                            {renderHighlightedText(
+                            {renderRichQuizContent(
                               q.stem || "(Chưa có nội dung câu hỏi)",
                               [
                                 ...(qHighlights.stem || []),
@@ -1855,13 +2346,20 @@ export function ExamQuizRunner({
                                   : []),
                               ],
                               (phrase) =>
-                                removeTextHighlight(q.id, "stem", phrase)
+                                removeTextHighlight(q.id, "stem", phrase),
+                              (url) => setZoomedImageUrl(url)
                             )}
-                          </p>
+                          </div>
 
                           <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
                             {OPTION_KEYS.map((key) => {
                               const isMarked = markedOpt === key;
+                              const isCorrectOpt = Boolean(
+                                isGraded && q.correctAnswer && key === q.correctAnswer
+                              );
+                              const isWrongPickedOpt = Boolean(
+                                isGraded && q.correctAnswer && isMarked && key !== q.correctAnswer
+                              );
                               const myStyle = HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
                               const otherPickers = showTeamHighlights
                                 ? teamAttempts.filter(
@@ -1879,7 +2377,11 @@ export function ExamQuizRunner({
                                 ...(qHighlights[key] || []),
                                 ...teamOptHighlights,
                               ];
-                              const rowHighlightClass = isMarked
+                              const rowHighlightClass = isCorrectOpt
+                                ? "bg-emerald-50/95 border-l-4 border-emerald-500 dark:bg-emerald-500/20 dark:border-emerald-400"
+                                : isWrongPickedOpt
+                                ? "bg-rose-50/95 border-l-4 border-rose-500 dark:bg-rose-500/20 dark:border-rose-400"
+                                : isMarked
                                 ? myStyle.rowClass
                                 : otherPickers.length > 0
                                 ? (HIGHLIGHT_STYLES[otherPickers[0].highlightColor] || HIGHLIGHT_STYLES.yellow).rowClass
@@ -1899,7 +2401,11 @@ export function ExamQuizRunner({
                                         : "Bấm để highlight phương án này là ans của tôi"
                                     }
                                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
-                                      isMarked
+                                      isCorrectOpt
+                                        ? "bg-emerald-600 text-white shadow-sm"
+                                        : isWrongPickedOpt
+                                        ? "bg-rose-600 text-white shadow-sm"
+                                        : isMarked
                                         ? myStyle.btnClass
                                         : "border border-slate-300 bg-white text-slate-700 group-hover:border-sky-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:group-hover:border-sky-400"
                                     }`}
@@ -1914,11 +2420,12 @@ export function ExamQuizRunner({
                                     className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 select-text"
                                   >
                                     <div>
-                                      {renderHighlightedText(
+                                      {renderRichQuizContent(
                                         q.options[key] || "(Trống)",
                                         mergedOptHighlights,
                                         (phrase) =>
-                                          removeTextHighlight(q.id, key, phrase)
+                                          removeTextHighlight(q.id, key, phrase),
+                                        (url) => setZoomedImageUrl(url)
                                       )}
                                     </div>
                                     {(isMarked || otherPickers.length > 0) && (
@@ -1948,6 +2455,23 @@ export function ExamQuizRunner({
                                       </div>
                                     )}
                                   </div>
+
+                                  {isCorrectOpt && (
+                                    <span
+                                      title="Đáp án đúng"
+                                      className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                                    >
+                                      <CheckCircle2 className="h-5 w-5" />
+                                    </span>
+                                  )}
+                                  {isWrongPickedOpt && (
+                                    <span
+                                      title="Phương án bạn chọn bị sai"
+                                      className="mt-0.5 shrink-0 text-rose-600 dark:text-rose-400"
+                                    >
+                                      <XCircle className="h-5 w-5" />
+                                    </span>
+                                  )}
                                 </div>
                               );
                             })}
@@ -2053,7 +2577,12 @@ export function ExamQuizRunner({
 
                             {q.explanation ? (
                               <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-200">
-                                {q.explanation}
+                                {renderRichQuizContent(
+                                  q.explanation,
+                                  [],
+                                  () => {},
+                                  (url) => setZoomedImageUrl(url)
+                                )}
                               </div>
                             ) : (
                               <p className="text-xs italic text-slate-400">
@@ -2205,7 +2734,11 @@ export function ExamQuizRunner({
                       {showGrid && (
                         <div className="grid grid-cols-5 gap-1.5">
                           {grp.questions.map((q) => {
-                            const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
+                            const sel = attempt.selectedAnswers[q.id];
+                            const hasMarked = Boolean(sel);
+                            const qGraded = Boolean(sel && gradedSet.has(q.id) && q.correctAnswer);
+                            const qCorrect = Boolean(qGraded && sel === q.correctAnswer);
+                            const qWrong = Boolean(qGraded && sel !== q.correctAnswer);
                             const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
                             const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
                             const isEdited = Boolean(q.editedAt);
@@ -2216,12 +2749,16 @@ export function ExamQuizRunner({
                                 type="button"
                                 onClick={() => scrollToQuestion(q.id, grp.label)}
                                 title={`Câu ${q.number}${
-                                  hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
-                                }${hasNote ? " · Có note" : ""}${
-                                  isEdited ? " · Đã sửa" : ""
-                                }`}
+                                  hasMarked ? ` · Ans: ${sel}` : ""
+                                }${qCorrect ? " · Đúng" : qWrong ? ` · Sai (ĐA: ${q.correctAnswer})` : ""}${
+                                  hasNote ? " · Có note" : ""
+                                }${isEdited ? " · Đã sửa" : ""}`}
                                 className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
-                                  hasMarked
+                                  qCorrect
+                                    ? "border-emerald-500 bg-emerald-100 text-emerald-900 dark:border-emerald-400/70 dark:bg-emerald-500/25 dark:text-emerald-200"
+                                    : qWrong
+                                    ? "border-rose-500 bg-rose-100 text-rose-900 dark:border-rose-400/70 dark:bg-rose-500/25 dark:text-rose-200"
+                                    : hasMarked
                                     ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
                                     : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
                                 }`}
@@ -2248,7 +2785,11 @@ export function ExamQuizRunner({
             ) : (
               <div className="grid grid-cols-5 gap-1.5">
                 {quiz.questions.map((q) => {
-                  const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
+                  const sel = attempt.selectedAnswers[q.id];
+                  const hasMarked = Boolean(sel);
+                  const qGraded = Boolean(sel && gradedSet.has(q.id) && q.correctAnswer);
+                  const qCorrect = Boolean(qGraded && sel === q.correctAnswer);
+                  const qWrong = Boolean(qGraded && sel !== q.correctAnswer);
                   const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
                   const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
                   const isEdited = Boolean(q.editedAt);
@@ -2259,12 +2800,16 @@ export function ExamQuizRunner({
                       type="button"
                       onClick={() => scrollToQuestion(q.id)}
                       title={`Câu ${q.number}${
-                        hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
-                      }${hasNote ? " · Có note" : ""}${
-                        isEdited ? " · Đã sửa" : ""
-                      }`}
+                        hasMarked ? ` · Ans: ${sel}` : ""
+                      }${qCorrect ? " · Đúng" : qWrong ? ` · Sai (ĐA: ${q.correctAnswer})` : ""}${
+                        hasNote ? " · Có note" : ""
+                      }${isEdited ? " · Đã sửa" : ""}`}
                       className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
-                        hasMarked
+                        qCorrect
+                          ? "border-emerald-500 bg-emerald-100 text-emerald-900 dark:border-emerald-400/70 dark:bg-emerald-500/25 dark:text-emerald-200"
+                          : qWrong
+                          ? "border-rose-500 bg-rose-100 text-rose-900 dark:border-rose-400/70 dark:bg-rose-500/25 dark:text-rose-200"
+                          : hasMarked
                           ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
                           : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
                       }`}
@@ -2288,8 +2833,16 @@ export function ExamQuizRunner({
 
           <div className="space-y-1 border-t border-slate-100 bg-slate-50 px-3 py-2.5 text-[11px] text-slate-500 dark:border-sky-300/15 dark:bg-[#12223b] dark:text-slate-300">
             <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded border border-emerald-500 bg-emerald-100 dark:bg-emerald-500/30" />
+              <span>Chấm đúng</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded border border-rose-500 bg-rose-100 dark:bg-rose-500/30" />
+              <span>Chấm sai</span>
+            </div>
+            <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded border border-amber-400 bg-amber-100 dark:bg-amber-500/30" />
-              <span>Đã highlight ans</span>
+              <span>Đã chọn (chưa chấm)</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-orange-500" />
@@ -2429,6 +2982,30 @@ export function ExamQuizRunner({
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox */}
+      {zoomedImageUrl && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
+          onClick={() => setZoomedImageUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomedImageUrl(null)}
+            title="Đóng xem ảnh"
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={zoomedImageUrl}
+            alt="Ảnh phóng to"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-xl bg-white object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

@@ -30,24 +30,24 @@ export const SAMPLE_GOOGLE_DOC_TEMPLATE = `# Thông tin đề thi
 ## Phần câu hỏi
 
 ### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
-A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
-B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
-C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
-D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
-Đáp án: B
-Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
-Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
-Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
+- A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+- B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+- C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+- D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+- Đáp án: B
+- Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
+- Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+- Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
 
 ### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
-A. Dấu Murphy dương tính
-B. Dày thành túi mật >= 4 mm trên siêu âm
-C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
-D. Đau hoặc ấn đau vùng hạ sườn phải
-Đáp án: C
-Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
-Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
-Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
+- A. Dấu Murphy dương tính
+- B. Dày thành túi mật >= 4 mm trên siêu âm
+- C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+- D. Đau hoặc ấn đau vùng hạ sườn phải
+- Đáp án: C
+- Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
+- Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+- Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
 export const SAMPLE_MULTI_LESSON_TEMPLATE = `# Thông tin đề thi
@@ -63,25 +63,25 @@ export const SAMPLE_MULTI_LESSON_TEMPLATE = `# Thông tin đề thi
 
 ## Bài 1: Nhiễm trùng đường mật cấp
 ### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
-A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
-B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
-C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
-D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
-Đáp án: B
-Giải thích: Có rối loạn tuần hoàn và giảm tiểu cầu <100.000/mm³ -> Độ III (Nặng) theo TG18.
-Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
-Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp.
+- A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+- B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+- C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+- D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+- Đáp án: B
+- Giải thích: Có rối loạn tuần hoàn và giảm tiểu cầu <100.000/mm³ -> Độ III (Nặng) theo TG18.
+- Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+- Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp.
 
 ## Bài 2: Viêm túi mật cấp
 ### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
-A. Dấu Murphy dương tính
-B. Dày thành túi mật >= 4 mm trên siêu âm
-C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
-D. Đau hoặc ấn đau vùng hạ sườn phải
-Đáp án: C
-Giải thích: Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu).
-Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
-Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14.
+- A. Dấu Murphy dương tính
+- B. Dày thành túi mật >= 4 mm trên siêu âm
+- C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+- D. Đau hoặc ấn đau vùng hạ sườn phải
+- Đáp án: C
+- Giải thích: Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu).
+- Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+- Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14.
 `;
 
 function cleanText(raw: string): string {
@@ -90,7 +90,44 @@ function cleanText(raw: string): string {
     .replace(/\u200B/g, "")
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
+    .replace(/\\([[\]])/g, "$1")
     .replace(/\*\*(.*?)\*\*/g, "$1");
+}
+
+function expandCollapsedQuestionLines(lines: string[]): string[] {
+  const result: string[] = [];
+  const metaSplitRegex =
+    /\s+(?=(?:[-*]\s+)?(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Answer|Giải thích|Giai thich|Phân tích|Phan tich|Explanation|Nguồn đề|Nguon de|Nguồn câu hỏi|Nguon cau hoi|Nguồn gốc|Nguon goc|Nguồn tài liệu|Nguon tai lieu|Tài liệu đối chiếu|Tai lieu doi chieu|Trích dẫn|Trich dan|Nguồn tham khảo|Nguon tham khao|Reference)\s*[:：\-])/gi;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      result.push(rawLine);
+      continue;
+    }
+
+    // Split inline metadata markers (Đáp án:, Giải thích:, Nguồn đề:, Nguồn tài liệu:)
+    const metaSegments = trimmed.split(metaSplitRegex);
+    for (const seg of metaSegments) {
+      const s = seg.trim();
+      if (!s) continue;
+
+      // If this segment starts with option A. and also has inline B./C./D., split them onto separate lines
+      if (
+        /^(?:[-*]\s+)?A\s*[.)：:]\s+/i.test(s) &&
+        /\s+B\s*[.)：:]\s+/i.test(s)
+      ) {
+        const optParts = s.split(/\s+(?=[BCD]\s*[.)：:]\s+)/);
+        for (const p of optParts) {
+          const pt = p.trim();
+          if (pt) result.push(pt);
+        }
+      } else {
+        result.push(s);
+      }
+    }
+  }
+  return result;
 }
 
 function detectSubjectId(raw: string): string | null {
@@ -448,7 +485,8 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
     const referenceLines: string[] = [];
     let questionSource = "";
 
-    for (const line of blk.lines) {
+    const expandedLines = expandCollapsedQuestionLines(blk.lines);
+    for (const line of expandedLines) {
       const t = line.trim();
       if (!t) continue;
 

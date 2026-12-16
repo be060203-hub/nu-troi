@@ -73,6 +73,7 @@ export interface QuizAttempt {
   flaggedQuestionIds: string[];
   highlightedPhrases: Record<string, string[]>;
   revealedQuestionIds: string[];
+  gradedQuestionIds?: string[];
   mode: "practice" | "exam";
   autoReveal: boolean;
   submitted: boolean;
@@ -182,6 +183,7 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
     flaggedQuestionIds: [],
     highlightedPhrases: {},
     revealedQuestionIds: [],
+    gradedQuestionIds: [],
     mode: "practice",
     autoReveal: false,
     submitted: false,

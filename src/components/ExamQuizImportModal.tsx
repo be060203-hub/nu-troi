@@ -10,11 +10,15 @@ import {
   Sparkles,
   FileText,
   FileUp,
+  ImagePlus,
+  Loader2,
   PenLine,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
+import { getSupabaseClient } from "@/lib/supabase";
+import { uploadNoteImage } from "@/lib/supabaseSync";
 import type { ExamPaper, ExamScope, Section, Subject, Topic } from "@/types";
 import type { QuizBankItem, QuizOptionKey, QuizQuestion } from "@/types/quiz";
 import {
@@ -111,6 +115,75 @@ export function ExamQuizImportModal({
     () => [createEmptyManualQuestion()]
   );
   const [copiedSkill, setCopiedSkill] = useState(false);
+  const [uploadingManualKey, setUploadingManualKey] = useState<string | null>(null);
+
+  const uploadManualImage = async (file: File): Promise<string> => {
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        const publicUrl = await uploadNoteImage(client, file);
+        if (publicUrl) return publicUrl;
+      } catch {
+        // fallback to data URL below
+      }
+    }
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const insertImageIntoManualField = async (
+    qId: string,
+    field: "stem" | QuizOptionKey | "explanation",
+    file: File
+  ) => {
+    const key = `${qId}:${field}`;
+    setUploadingManualKey(key);
+    try {
+      const url = await uploadManualImage(file);
+      const token = `![ảnh](${url})`;
+      setManualQuestions((prev) =>
+        prev.map((q) => {
+          if (q.id !== qId) return q;
+          if (field === "stem") {
+            const sep = q.stem.trim() ? "\n" : "";
+            return { ...q, stem: `${q.stem}${sep}${token}` };
+          }
+          if (field === "explanation") {
+            const sep = q.explanation.trim() ? "\n" : "";
+            return { ...q, explanation: `${q.explanation}${sep}${token}` };
+          }
+          const cur = q.options[field] || "";
+          const sep = cur.trim() ? " " : "";
+          return {
+            ...q,
+            options: { ...q.options, [field]: `${cur}${sep}${token}` },
+          };
+        })
+      );
+    } catch {
+      setErrorMsg("Không tải được ảnh lên, vui lòng thử lại.");
+    } finally {
+      setUploadingManualKey(null);
+    }
+  };
+
+  const handleManualPasteImage = async (
+    e: React.ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>,
+    qId: string,
+    field: "stem" | QuizOptionKey | "explanation"
+  ) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type.startsWith("image/"));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await insertImageIntoManualField(qId, field, file);
+  };
 
   const fileRef = useRef<HTMLInputElement>(null);
   const effectiveScope: ExamScope =
@@ -683,15 +756,41 @@ export function ExamQuizImportModal({
                     )}
                   </div>
 
-                  <textarea
-                    rows={2}
-                    value={q.stem}
-                    onChange={(e) =>
-                      updateManualQuestion(q.id, { stem: e.target.value })
-                    }
-                    placeholder="Nhập nội dung câu hỏi..."
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Hỗ trợ dán ảnh (Ctrl+V) vào câu hỏi, đáp án &amp; giải thích
+                      </span>
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300">
+                        {uploadingManualKey === `${q.id}:stem` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <ImagePlus className="h-3 w-3" />
+                        )}
+                        Ảnh đề
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void insertImageIntoManualField(q.id, "stem", f);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={q.stem}
+                      onPaste={(e) => void handleManualPasteImage(e, q.id, "stem")}
+                      onChange={(e) =>
+                        updateManualQuestion(q.id, { stem: e.target.value })
+                      }
+                      placeholder="Nhập nội dung câu hỏi (có thể dán ảnh Ctrl+V)..."
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {OPTION_KEYS.map((key) => (
@@ -701,12 +800,33 @@ export function ExamQuizImportModal({
                         </span>
                         <input
                           value={q.options[key]}
+                          onPaste={(e) => void handleManualPasteImage(e, q.id, key)}
                           onChange={(e) =>
                             updateManualOption(q.id, key, e.target.value)
                           }
-                          placeholder={`Đáp án ${key}...`}
+                          placeholder={`Đáp án ${key} (dán ảnh Ctrl+V)...`}
                           className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
+                        <label
+                          title={`Chèn ảnh vào đáp án ${key}`}
+                          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:border-sky-400 hover:text-sky-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                        >
+                          {uploadingManualKey === `${q.id}:${key}` ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3 w-3" />
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void insertImageIntoManualField(q.id, key, f);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
                       </div>
                     ))}
                   </div>
@@ -736,15 +856,38 @@ export function ExamQuizImportModal({
                     ))}
                   </div>
 
-                  <textarea
-                    rows={2}
-                    value={q.explanation}
-                    onChange={(e) =>
-                      updateManualQuestion(q.id, { explanation: e.target.value })
-                    }
-                    placeholder="Giải thích chi tiết (không bắt buộc, có thể sửa sau khi làm đề)..."
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
+                  <div className="space-y-1">
+                    <div className="flex justify-end">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300">
+                        {uploadingManualKey === `${q.id}:explanation` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <ImagePlus className="h-3 w-3" />
+                        )}
+                        Ảnh giải thích
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void insertImageIntoManualField(q.id, "explanation", f);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={q.explanation}
+                      onPaste={(e) => void handleManualPasteImage(e, q.id, "explanation")}
+                      onChange={(e) =>
+                        updateManualQuestion(q.id, { explanation: e.target.value })
+                      }
+                      placeholder="Giải thích chi tiết (dán ảnh Ctrl+V được, có thể sửa sau khi làm đề)..."
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-surgical-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
 
                   <input
                     value={q.referenceSource}

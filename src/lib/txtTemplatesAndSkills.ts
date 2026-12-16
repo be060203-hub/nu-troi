@@ -115,24 +115,24 @@ export const EXAM_QUIZ_MD_TEMPLATE = `# Thông tin đề thi
 ## Phần câu hỏi
 
 ### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
-A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
-B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
-C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
-D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
-Đáp án: B
-Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
-Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
-Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
+- A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+- B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+- C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+- D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+- Đáp án: B
+- Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp (rối loạn tuần hoàn) và giảm tiểu cầu <100.000/mm³ (rối loạn huyết học) -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP). Phương án A, C, D sai phân độ và chống chỉ định mổ mở khi đang sốc nhiễm trùng.
+- Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+- Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Mục 4 & 5, Trang 114-118; Tokyo Guidelines 2018.
 
 ### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
-A. Dấu Murphy dương tính
-B. Dày thành túi mật >= 4 mm trên siêu âm
-C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
-D. Đau hoặc ấn đau vùng hạ sườn phải
-Đáp án: C
-Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
-Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
-Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
+- A. Dấu Murphy dương tính
+- B. Dày thành túi mật >= 4 mm trên siêu âm
+- C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+- D. Đau hoặc ấn đau vùng hạ sườn phải
+- Đáp án: C
+- Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ (Murphy, khối/đau HSP); Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
+- Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+- Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
 export const SYLLABUS_TOPICS_MD_TEMPLATE = `Áp xe gan | high | BV Bình Dân
@@ -210,9 +210,9 @@ ${EXAM_QUIZ_MD_TEMPLATE.trim()}
 ## 3. Quy tắc kiểm tra trước khi xuất
 1. Dưới \`# Thông tin đề thi\` có mục \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\`.
 2. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
-3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`A.\`, \`B.\`, \`C.\`, \`D.\` (không gộp nhiều phương án lên cùng 1 dòng).
-4. Dòng đáp án đúng phải đúng cú pháp \`Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
-5. Mỗi câu có đủ \`Đáp án:\`, \`Giải thích:\`, \`Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`Nguồn tài liệu:\`.
+3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (có dấu gạch đầu dòng \`- \` để tránh bị gộp dòng khi xuất/copy Markdown).
+4. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
+5. Mỗi câu có đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`- Nguồn tài liệu:\`.
 
 ## 4. Quy cách xuất file
 - Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** trên web Nụ Trối.
