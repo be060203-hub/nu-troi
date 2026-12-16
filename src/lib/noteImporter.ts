@@ -365,11 +365,19 @@ function inlineMarkdownToHtml(text: string): string {
     /==([^=]+)==/g,
     '<mark data-color="#FEF08A" style="background-color: #FEF08A">$1</mark>'
   );
-  // Bold **text** or __text__
-  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  // Bold+Italic ***text***
+  out = out.replace(
+    /\*\*\*([^*\n]+?)\*\*\*/g,
+    "<strong><em>$1</em></strong>"
+  );
+  // Bold **text** or __text__ (allow single * inside **...** so *italic* inside **bold** works)
+  out = out.replace(
+    /\*\*((?:[^*\n]|\*(?!\*))+?)\*\*/g,
+    "<strong>$1</strong>"
+  );
+  out = out.replace(/__([^_\n]+?)__/g, "<strong>$1</strong>");
   // Italic *text* or _text_
-  out = out.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+  out = out.replace(/(?<!\*)\*([^*\n]+?)\*(?!\*)/g, "<em>$1</em>");
 
   // Restore stashed placeholders
   out = out.replace(/\u0000MATHCODE(\d+)\u0000/g, (_, idx) => {
@@ -1279,6 +1287,130 @@ function normalizeTextDelimitersInDom(doc: Document) {
   });
 }
 
+function normalizeLeftoverMarkdownBoldInDom(doc: Document) {
+  const blocks = Array.from(
+    doc.body.querySelectorAll("p, h1, h2, h3, h4, summary, li")
+  );
+
+  for (const block of blocks) {
+    if (!block.isConnected) continue;
+    if (block.closest("code, pre, [data-math-inline], [data-math-block]")) {
+      continue;
+    }
+    if (!block.textContent || !block.textContent.includes("**")) continue;
+
+    const collectTextNodes = (): Text[] => {
+      const list: Text[] = [];
+      const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let cur = walker.nextNode();
+      while (cur) {
+        const parentEl = cur.parentElement;
+        if (
+          parentEl &&
+          !parentEl.closest(
+            "code, pre, [data-math-inline], [data-math-block], script, style"
+          )
+        ) {
+          if (block.tagName.toUpperCase() === "LI") {
+            const nestedBlock = parentEl.closest(
+              "p, ul, ol, div, blockquote, table"
+            );
+            if (nestedBlock && nestedBlock !== block && block.contains(nestedBlock)) {
+              cur = walker.nextNode();
+              continue;
+            }
+          }
+          list.push(cur as Text);
+        }
+        cur = walker.nextNode();
+      }
+      return list;
+    };
+
+    let guard = 0;
+    while (guard < 40) {
+      guard += 1;
+      const textNodes = collectTextNodes();
+      let startNode: Text | null = null;
+      let startOffset = -1;
+      let endNode: Text | null = null;
+      let endOffset = -1;
+
+      for (let ti = 0; ti < textNodes.length; ti += 1) {
+        const tn = textNodes[ti];
+        const val = tn.nodeValue || "";
+        const idx = val.indexOf("**");
+        if (idx === -1) continue;
+        if (idx > 0 && val[idx - 1] === "\\") continue;
+
+        // Search for closing ** in remaining text of same node or subsequent nodes
+        const sameIdx = val.indexOf("**", idx + 2);
+        if (sameIdx !== -1 && (sameIdx > idx + 2)) {
+          startNode = tn;
+          startOffset = idx;
+          endNode = tn;
+          endOffset = sameIdx;
+          break;
+        }
+        for (let tj = ti + 1; tj < textNodes.length; tj += 1) {
+          const tn2 = textNodes[tj];
+          const val2 = tn2.nodeValue || "";
+          const idx2 = val2.indexOf("**");
+          if (idx2 !== -1 && !(idx2 > 0 && val2[idx2 - 1] === "\\")) {
+            startNode = tn;
+            startOffset = idx;
+            endNode = tn2;
+            endOffset = idx2;
+            break;
+          }
+        }
+        if (startNode && endNode) break;
+      }
+
+      if (!startNode || !endNode) break;
+
+      try {
+        const range = doc.createRange();
+        range.setStart(startNode, startOffset);
+        range.setEnd(endNode, endOffset + 2);
+        const frag = range.extractContents();
+
+        const fragWalker = doc.createTreeWalker(frag, NodeFilter.SHOW_TEXT);
+        const fragTexts: Text[] = [];
+        let ft = fragWalker.nextNode();
+        while (ft) {
+          fragTexts.push(ft as Text);
+          ft = fragWalker.nextNode();
+        }
+        if (fragTexts.length > 0) {
+          const first = fragTexts[0];
+          if ((first.nodeValue || "").startsWith("**")) {
+            first.nodeValue = (first.nodeValue || "").slice(2);
+          }
+          const last = fragTexts[fragTexts.length - 1];
+          if ((last.nodeValue || "").endsWith("**")) {
+            last.nodeValue = (last.nodeValue || "").slice(0, -2);
+          }
+        }
+
+        const hasContent =
+          Boolean((frag.textContent || "").trim()) ||
+          Boolean(frag.querySelector("[data-math-inline], img"));
+        if (hasContent) {
+          const strong = doc.createElement("strong");
+          strong.appendChild(frag);
+          range.insertNode(strong);
+        } else {
+          range.insertNode(frag);
+          break;
+        }
+      } catch {
+        break;
+      }
+    }
+  }
+}
+
 function normalizeWordAndNotionLists(doc: Document) {
   // A. Convert Microsoft Word MsoListParagraph / mso-list paragraphs into nested <ul>/<ol>
   const containers: Element[] = [
@@ -1848,6 +1980,9 @@ export function sanitizePastedHtml(
 
   // 7. Convert remaining $...$, $$...$$, \(...\), \[...\] in text nodes
   normalizeTextDelimitersInDom(doc);
+
+  // 8. Convert leftover literal **...** in text/inline nodes (e.g. when ** spans across <em> or math spans)
+  normalizeLeftoverMarkdownBoldInDom(doc);
 
   return doc.body.innerHTML.trim();
 }
