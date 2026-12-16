@@ -23,7 +23,17 @@ export function groupItemsByDeadline<T>(
     }
   }
 
-  const sortedDates = Array.from(dated.keys()).sort((a, b) => a.localeCompare(b));
+  const now = new Date();
+  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const allDates = Array.from(dated.keys());
+  const upcomingDates = allDates
+    .filter((d) => d >= todayISO)
+    .sort((a, b) => a.localeCompare(b));
+  const overdueDates = allDates
+    .filter((d) => d < todayISO)
+    .sort((a, b) => b.localeCompare(a));
+  const sortedDates = [...upcomingDates, ...overdueDates];
+
   const groups: DeadlineGroup<T>[] = sortedDates.map((dateISO) => ({
     dateISO,
     items: dated.get(dateISO) || [],

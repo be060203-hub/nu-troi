@@ -49,6 +49,40 @@ Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
 Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
+export const SAMPLE_MULTI_LESSON_TEMPLATE = `# Thông tin đề thi
+- Tiêu đề: Đề thi Ngoại Tổng Quát theo nhiều bài (Mẫu Mới Nụ Trối)
+- Môn: Ngoại Tổng Quát
+- Loại đề: Full
+- Năm: 2025
+- Khối: Ngoại
+- Nguồn đề tổng hợp:
+  - [Đề Y20B Ca 1](https://drive.google.com/file/d/1example_de_y20b_ca1/view)
+
+## Phần câu hỏi
+
+## Bài 1: Nhiễm trùng đường mật cấp
+### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
+A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+Đáp án: B
+Giải thích: Có rối loạn tuần hoàn và giảm tiểu cầu <100.000/mm³ -> Độ III (Nặng) theo TG18.
+Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp.
+
+## Bài 2: Viêm túi mật cấp
+### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
+A. Dấu Murphy dương tính
+B. Dày thành túi mật >= 4 mm trên siêu âm
+C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+D. Đau hoặc ấn đau vùng hạ sườn phải
+Đáp án: C
+Giải thích: Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu).
+Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14.
+`;
+
 function cleanText(raw: string): string {
   return raw
     .replace(/\uFEFF/g, "")
@@ -374,6 +408,9 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
         sectionLabel: currentSection,
         lines: [qMatch[2]],
       };
+    } else if (/^#{2,3}\s+\S/.test(trimmed)) {
+      currentSection = trimmed.replace(/^#{2,3}\s+/, "").trim();
+      continue;
     } else if (currentBlock) {
       currentBlock.lines.push(trimmed);
     }

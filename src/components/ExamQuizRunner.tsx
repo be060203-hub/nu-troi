@@ -235,6 +235,9 @@ export function ExamQuizRunner({
     authUser,
     addClinicQuestion,
   } = useStore();
+  const isAdmin =
+    activeMember?.role === "super_admin" ||
+    activeMember?.role === "track_admin";
   const [askClinicModal, setAskClinicModal] = useState<{
     questionText: string;
     targetLecturer: string;
@@ -507,6 +510,14 @@ export function ExamQuizRunner({
       // Let native text undo work while actively typing inside an input/textarea
       if (isTextInput) return;
 
+      if (!isAdmin && (key === "c" || key === "x" || key === "a") && !e.altKey) {
+        e.preventDefault();
+        if (key === "c" || key === "x") {
+          showToast("Chỉ Admin mới có quyền sao chép đề thi");
+        }
+        return;
+      }
+
       if (key === "z" && !e.shiftKey) {
         if (undoStack.length > 0) {
           e.preventDefault();
@@ -522,7 +533,7 @@ export function ExamQuizRunner({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undoStack.length, redoStack.length, handleUndo, handleRedo]);
+  }, [undoStack.length, redoStack.length, handleUndo, handleRedo, isAdmin, showToast]);
 
   const stats = useMemo(() => {
     let marked = 0;
@@ -546,6 +557,24 @@ export function ExamQuizRunner({
   const allRevealed =
     quiz.questions.length > 0 &&
     attempt.revealedQuestionIds.length >= quiz.questions.length;
+
+  const lessonGroups = useMemo(() => {
+    const hasAnyLesson = quiz.questions.some((q) => Boolean(q.sectionLabel?.trim()));
+    if (!hasAnyLesson) return [];
+    const groups: Array<{ label: string; questions: QuizQuestion[] }> = [];
+    const byLabel = new Map<string, QuizQuestion[]>();
+    for (const q of quiz.questions) {
+      const label = q.sectionLabel?.trim() || "Phần chung";
+      let bucket = byLabel.get(label);
+      if (!bucket) {
+        bucket = [];
+        byLabel.set(label, bucket);
+        groups.push({ label, questions: bucket });
+      }
+      bucket.push(q);
+    }
+    return groups;
+  }, [quiz.questions]);
 
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
@@ -1062,15 +1091,17 @@ export function ExamQuizRunner({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
-              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
-              title="Xuất file .doc (Google Docs)"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Docs
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+                title="Xuất file .doc (Google Docs — chỉ Admin)"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Docs
+              </button>
+            )}
 
             <button
               type="button"
@@ -1390,7 +1421,28 @@ export function ExamQuizRunner({
       {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
         {/* Scrollable Question Cards */}
-        <main className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
+        <main
+          onCopy={(e) => {
+            if (isAdmin) return;
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+            e.preventDefault();
+            showToast("Chỉ Admin mới có quyền sao chép đề thi");
+          }}
+          onCut={(e) => {
+            if (isAdmin) return;
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+            e.preventDefault();
+          }}
+          onContextMenu={(e) => {
+            if (isAdmin) return;
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+            e.preventDefault();
+          }}
+          className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20"
+        >
           {filteredQuestions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 dark:border-slate-700 dark:bg-slate-900 text-center text-sm text-slate-500 dark:text-slate-400">
               Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
@@ -1599,6 +1651,11 @@ export function ExamQuizRunner({
                             <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
                               Câu {q.number}
                             </span>
+                            {q.sectionLabel && (
+                              <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200">
+                                {q.sectionLabel}
+                              </span>
+                            )}
                             {q.questionSource && (
                               <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                                 {q.questionSource}
@@ -1945,54 +2002,117 @@ export function ExamQuizRunner({
         </main>
 
         {/* Right Sticky Quick Jump Palette */}
-        <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-sky-300/20 dark:bg-[#152540] lg:flex">
+        <aside className="hidden w-60 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-sky-300/20 dark:bg-[#152540] lg:flex">
           <div className="border-b border-slate-100 px-3.5 py-2.5 dark:border-sky-300/15">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Danh sách câu ({quiz.questions.length})
+              {lessonGroups.length > 0
+                ? `Mục lục đề thi (${quiz.questions.length} câu · ${lessonGroups.length} bài)`
+                : `Danh sách câu (${quiz.questions.length})`}
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              Bấm số câu để nhảy nhanh
+              {lessonGroups.length > 0
+                ? "Bấm tên bài hoặc số câu để nhảy nhanh"
+                : "Bấm số câu để nhảy nhanh"}
             </p>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3">
-            <div className="grid grid-cols-5 gap-1.5">
-              {quiz.questions.map((q) => {
-                const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
-                const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
-                const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
-                const isEdited = Boolean(q.editedAt);
+            {lessonGroups.length > 0 ? (
+              <div className="space-y-3">
+                {lessonGroups.map((grp) => (
+                  <div key={grp.label} className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (grp.questions[0]) scrollToQuestion(grp.questions[0].id);
+                      }}
+                      title={`Nhảy tới ${grp.label}`}
+                      className="flex w-full items-center justify-between gap-1.5 rounded-lg bg-indigo-50/80 px-2 py-1 text-left text-[11px] font-bold text-indigo-800 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+                    >
+                      <span className="truncate">{grp.label}</span>
+                      <span className="shrink-0 text-[10px] font-semibold opacity-75">
+                        {grp.questions.length}
+                      </span>
+                    </button>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {grp.questions.map((q) => {
+                        const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
+                        const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
+                        const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
+                        const isEdited = Boolean(q.editedAt);
 
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => scrollToQuestion(q.id)}
-                    title={`Câu ${q.number}${
-                      hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
-                    }${hasNote ? " · Có note" : ""}${
-                      isEdited ? " · Đã sửa" : ""
-                    }`}
-                    className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
-                      hasMarked
-                        ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
-                    }`}
-                  >
-                    {q.number}
-                    {isFlagged && (
-                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-orange-500" />
-                    )}
-                    {isEdited && !isFlagged && (
-                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-blue-500" />
-                    )}
-                    {hasNote && (
-                      <span className="absolute -bottom-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-amber-600" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                        return (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => scrollToQuestion(q.id)}
+                            title={`Câu ${q.number}${
+                              hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
+                            }${hasNote ? " · Có note" : ""}${
+                              isEdited ? " · Đã sửa" : ""
+                            }`}
+                            className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
+                              hasMarked
+                                ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
+                                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
+                            }`}
+                          >
+                            {q.number}
+                            {isFlagged && (
+                              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-orange-500" />
+                            )}
+                            {isEdited && !isFlagged && (
+                              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-blue-500" />
+                            )}
+                            {hasNote && (
+                              <span className="absolute -bottom-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-amber-600" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-5 gap-1.5">
+                {quiz.questions.map((q) => {
+                  const hasMarked = Boolean(attempt.selectedAnswers[q.id]);
+                  const hasNote = Boolean(attempt.notes?.[q.id]?.trim());
+                  const isFlagged = attempt.flaggedQuestionIds.includes(q.id);
+                  const isEdited = Boolean(q.editedAt);
+
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => scrollToQuestion(q.id)}
+                      title={`Câu ${q.number}${
+                        hasMarked ? ` · Ans: ${attempt.selectedAnswers[q.id]}` : ""
+                      }${hasNote ? " · Có note" : ""}${
+                        isEdited ? " · Đã sửa" : ""
+                      }`}
+                      className={`relative flex h-8 items-center justify-center rounded-lg border text-xs font-semibold transition ${
+                        hasMarked
+                          ? "border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-400/70 dark:bg-amber-500/25 dark:text-amber-200"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-sky-300/20 dark:bg-[#1b3052] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:bg-sky-500/20"
+                      }`}
+                    >
+                      {q.number}
+                      {isFlagged && (
+                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-orange-500" />
+                      )}
+                      {isEdited && !isFlagged && (
+                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-blue-500" />
+                      )}
+                      {hasNote && (
+                        <span className="absolute -bottom-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-amber-600" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="space-y-1 border-t border-slate-100 bg-slate-50 px-3 py-2.5 text-[11px] text-slate-500 dark:border-sky-300/15 dark:bg-[#12223b] dark:text-slate-300">

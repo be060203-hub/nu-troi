@@ -20,6 +20,7 @@ import type { QuizBankItem, QuizOptionKey, QuizQuestion } from "@/types/quiz";
 import {
   parseQuizFromText,
   SAMPLE_GOOGLE_DOC_TEMPLATE,
+  SAMPLE_MULTI_LESSON_TEMPLATE,
 } from "@/lib/examQuizParser";
 import { downloadSampleTxtTemplate } from "@/lib/examQuizExporter";
 import {
@@ -300,6 +301,15 @@ export function ExamQuizImportModal({
     parsed?.questions.filter((q) => !!q.correctAnswer).length || 0;
   const withExplanationCount =
     parsed?.questions.filter((q) => !!q.explanation.trim()).length || 0;
+  const parsedLessonCount = useMemo(() => {
+    if (!parsed) return 0;
+    const set = new Set(
+      parsed.questions
+        .map((q) => q.sectionLabel?.trim())
+        .filter((v): v is string => Boolean(v))
+    );
+    return set.size;
+  }, [parsed]);
   const validManualCount = manualQuestions.filter(
     (q) => q.stem.trim().length > 0
   ).length;
@@ -493,6 +503,20 @@ export function ExamQuizImportModal({
                   <button
                     type="button"
                     onClick={() =>
+                      downloadTextFile(
+                        "mau-de-nhieu-bai-nu-troi.md",
+                        SAMPLE_MULTI_LESSON_TEMPLATE
+                      )
+                    }
+                    title="Tải mẫu mới: 1 đề thi chia theo từng bài (hiển thị tên bài & mục lục theo bài)"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700/60 dark:bg-slate-800 dark:text-emerald-300 dark:hover:bg-slate-700"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Mẫu nhiều bài (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
                       downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
                     }
                     title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .md"
@@ -517,13 +541,29 @@ export function ExamQuizImportModal({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleLoadSampleTxt}
-                  className="text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
-                >
-                  Nạp thử mẫu 2 câu
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleLoadSampleTxt}
+                    className="text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
+                  >
+                    Nạp thử mẫu 2 câu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setRawText(SAMPLE_MULTI_LESSON_TEMPLATE);
+                      if (!titleOverride) {
+                        setTitleOverride("Đề thi Ngoại Tổng Quát theo nhiều bài (Mẫu Mới)");
+                      }
+                      setSubjectOverride("sub_ngoai");
+                    }}
+                    className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                  >
+                    Nạp thử mẫu nhiều bài
+                  </button>
+                </div>
               </div>
 
               {/* Paste / preview raw md */}
@@ -554,6 +594,15 @@ export function ExamQuizImportModal({
                     <span className="text-slate-500 dark:text-slate-400">
                       Có đáp án: <strong>{withAnswerCount}</strong> · Có giải
                       thích: <strong>{withExplanationCount}</strong>
+                      {parsedLessonCount > 0 && (
+                        <>
+                          {" "}
+                          · Chia bài:{" "}
+                          <strong className="text-indigo-700 dark:text-indigo-300">
+                            {parsedLessonCount} bài
+                          </strong>
+                        </>
+                      )}
                       {parsed.metadata.sourceExams.length > 0 && (
                         <>
                           {" "}

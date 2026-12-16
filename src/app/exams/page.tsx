@@ -202,6 +202,9 @@ function ExamsPageContent() {
 
   const examsStateKey = `exams:${activeTrack}`;
   const examsHydratedKeyRef = useRef<string | null>(null);
+  const isAdmin =
+    activeMember?.role === "super_admin" ||
+    activeMember?.role === "track_admin";
 
   // Top-level 2 sections: "subject" (Đề thi theo môn) vs "topic" (Đề thi theo bài)
   const [examTab, setExamTab] = useState<"subject" | "topic">("subject");
@@ -1176,21 +1179,23 @@ function ExamsPageContent() {
 
           {quiz ? (
             <>
-              <button
-                type="button"
-                onClick={() =>
-                  exportQuizToMarkdown(quiz, {
-                    subjectName: sub?.name || activeTopicSubject?.name || "",
-                    examScopeLabel: paper.examScope === "topic" ? "Theo bài" : "Full",
-                    year: paper.year,
-                  })
-                }
-                title="Xuất đề gốc đã import ra file .md (để AI tổng hợp hoặc lưu trữ)"
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Xuất .md
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportQuizToMarkdown(quiz, {
+                      subjectName: sub?.name || activeTopicSubject?.name || "",
+                      examScopeLabel: paper.examScope === "topic" ? "Theo bài" : "Full",
+                      year: paper.year,
+                    })
+                  }
+                  title="Xuất đề gốc đã import ra file .md (chỉ Admin)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Xuất .md
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openImportModal({ targetPaper: paper })}
@@ -1509,15 +1514,17 @@ function ExamsPageContent() {
                   <Play className="h-3 w-3" />
                   Làm đề
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleExportTopicMarkdown(topic)}
-                  title="Xuất đề gốc đã import của bài này ra file .md"
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
-                >
-                  <Download className="h-3 w-3" />
-                  Xuất .md
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleExportTopicMarkdown(topic)}
+                    title="Xuất đề gốc đã import của bài này ra file .md (chỉ Admin)"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
+                  >
+                    <Download className="h-3 w-3" />
+                    Xuất .md
+                  </button>
+                )}
               </>
             )}
 
