@@ -1143,6 +1143,14 @@ function UnifiedDocumentsContent() {
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             ({group.items.length} bài)
                           </span>
+                          {group.dateISO && (
+                            <span
+                              className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                              title="Deadline có đề tự động trước 1 ngày so với deadline bài soạn & họp sửa đề"
+                            >
+                              Có đề: {formatDateVN(addDaysISO(group.dateISO, -1))}
+                            </span>
+                          )}
                           {diff !== null && (
                             <span
                               className={cn(
@@ -1162,16 +1170,40 @@ function UnifiedDocumentsContent() {
                             </span>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openBatchDeadlineModal(group.dateISO || undefined)
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500"
-                        >
-                          <Plus className="h-3 w-3" />
-                          {group.dateISO ? "Thêm bài vào mốc này" : "Chia deadline"}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {group.dateISO && (
+                            <label
+                              className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                              title="Đổi ngày deadline cho toàn bộ bài trong mốc này"
+                            >
+                              <Edit3 className="h-3 w-3 shrink-0" />
+                              Sửa deadline
+                              <input
+                                type="date"
+                                aria-label="Sửa deadline mốc này"
+                                value={group.dateISO}
+                                onChange={(e) => {
+                                  const nextDate = e.target.value;
+                                  if (!nextDate || nextDate === group.dateISO) return;
+                                  group.items.forEach((it) =>
+                                    setStudyNoteDeadline(it.topic.id, nextDate)
+                                  );
+                                }}
+                                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              />
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openBatchDeadlineModal(group.dateISO || undefined)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {group.dateISO ? "Thêm bài vào mốc này" : "Chia deadline"}
+                          </button>
+                        </div>
                       </div>
                       <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                         {group.items.map((item) =>

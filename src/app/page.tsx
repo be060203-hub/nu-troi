@@ -100,7 +100,7 @@ export default function DashboardPage() {
       }
     }
 
-    // 1. Personal study note deadlines + auto-synced exam deadlines (-2 ngày)
+    // 1. Personal study note deadlines + auto-synced exam deadlines (-1 ngày)
     // Khi đã up bài soạn hoặc đã nạp đề thi lên rồi thì tự động ẩn khỏi Tổng quan cá nhân
     for (const t of myTopics) {
       const note = getStudyNote(t.id, activeTrack);
@@ -125,7 +125,7 @@ export default function DashboardPage() {
         });
       }
 
-      const examDueDate = addDaysISO(noteDueDate, -2);
+      const examDueDate = addDaysISO(noteDueDate, -1);
       const examDiff = daysBetween(today, examDueDate);
       if (examDiff >= -7 && !topicsWithUploadedExam.has(t.id)) {
         const linkedPaperId = topicExamPaperMap.get(t.id);

@@ -663,7 +663,7 @@ function ExamsPageContent() {
 
   const getSyncedTopicExamDeadline = (topicId: string): string | null => {
     const noteDeadline = getStudyNoteDeadline(topicId);
-    return noteDeadline ? addDaysISO(noteDeadline, -2) : null;
+    return noteDeadline ? addDaysISO(noteDeadline, -1) : null;
   };
 
   const deadlineGroupedTopics = useMemo(
@@ -1255,7 +1255,7 @@ function ExamsPageContent() {
       ? state.members.find((m) => m.id === note.assigneeId) || null
       : null;
     const noteDeadline = getStudyNoteDeadline(topic.id);
-    const topicDeadline = noteDeadline ? addDaysISO(noteDeadline, -2) : null;
+    const topicDeadline = noteDeadline ? addDaysISO(noteDeadline, -1) : null;
     const isCustom = topicSortMode === "custom";
     const isDragOver =
       isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
@@ -1453,7 +1453,7 @@ function ExamsPageContent() {
               </select>
             </div>
 
-            {/* Compact Deadline Icon + dd/mm (synced -2 ngày từ deadline bài soạn) */}
+            {/* Compact Deadline Icon + dd/mm (synced -1 ngày từ deadline bài soạn) */}
             <div className="inline-flex items-center">
               <label
                 className={cn(
@@ -1466,8 +1466,8 @@ function ExamsPageContent() {
                 )}
                 title={
                   topicDeadline && noteDeadline
-                    ? `Deadline đề thi: ${formatDateVN(topicDeadline)} (tự trừ 2 ngày từ deadline bài soạn ${formatDateVN(noteDeadline)} — bấm để đổi)`
-                    : "Đặt deadline đề thi (tự đồng bộ +2 ngày sang deadline bài soạn & buổi họp sửa đề)"
+                    ? `Deadline đề thi: ${formatDateVN(topicDeadline)} (tự trừ 1 ngày từ deadline bài soạn ${formatDateVN(noteDeadline)} — bấm để đổi)`
+                    : "Đặt deadline đề thi (tự đồng bộ +1 ngày sang deadline bài soạn & buổi họp sửa đề)"
                 }
               >
                 <CalendarClock className="h-3.5 w-3.5 shrink-0" />
@@ -1482,7 +1482,7 @@ function ExamsPageContent() {
                   onChange={(e) =>
                     setStudyNoteDeadline(
                       topic.id,
-                      e.target.value ? addDaysISO(e.target.value, 2) : null
+                      e.target.value ? addDaysISO(e.target.value, 1) : null
                     )
                   }
                   aria-label="Đặt deadline đề thi"
@@ -2142,7 +2142,7 @@ function ExamsPageContent() {
                       grpAvailableIds.length > 0 &&
                       grpAvailableIds.every((id) => checkedTopicSet.has(id));
                     const meetingDateISO = group.dateISO
-                      ? addDaysISO(group.dateISO, 2)
+                      ? addDaysISO(group.dateISO, 1)
                       : null;
 
                     return (
@@ -2170,7 +2170,7 @@ function ExamsPageContent() {
                             {meetingDateISO && (
                               <span
                                 className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
-                                title="Deadline đề thi tự trừ 2 ngày so với deadline bài soạn / buổi họp sửa đề"
+                                title="Deadline đề thi tự trừ 1 ngày so với deadline bài soạn / buổi họp sửa đề"
                               >
                                 Họp sửa đề: {formatDateVN(meetingDateISO)}
                               </span>
@@ -2195,6 +2195,29 @@ function ExamsPageContent() {
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {group.dateISO && (
+                              <label
+                                className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                                title="Đổi ngày deadline đề thi cho toàn bộ bài trong mốc này (tự đồng bộ +1 ngày sang bài soạn & họp sửa đề)"
+                              >
+                                <Edit3 className="h-3 w-3 shrink-0" />
+                                Sửa deadline
+                                <input
+                                  type="date"
+                                  aria-label="Sửa deadline đề thi mốc này"
+                                  value={group.dateISO}
+                                  onChange={(e) => {
+                                    const nextExamDate = e.target.value;
+                                    if (!nextExamDate || nextExamDate === group.dateISO) return;
+                                    const nextNoteDate = addDaysISO(nextExamDate, 1);
+                                    group.items.forEach((it) =>
+                                      setStudyNoteDeadline(it.topic.id, nextNoteDate)
+                                    );
+                                  }}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                />
+                              </label>
+                            )}
                             {group.dateISO && (
                               <button
                                 type="button"

@@ -1007,10 +1007,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!noteDate) continue;
       const subjectId = sectionById.get(topic.sectionId)?.subjectId || null;
 
-      // 1) Personal exam deadline = noteDeadline - 2 ngày (only for assigned member)
+      // 1) Personal exam deadline = noteDeadline - 1 ngày (only for assigned member)
       const assigneeId = noteAssigneeByTopic.get(topic.id);
       if (assigneeId === activeMemberId) {
-        const examDate = addDaysISO(noteDate, -2);
+        const examDate = addDaysISO(noteDate, -1);
         derivedEvents.push({
           id: `te_auto_exam_dl_${topic.id}_${activeTrack}`,
           title: `Deadline đề thi: ${topic.title}`,
@@ -2737,7 +2737,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           p.topicId === topicId &&
           (!p.track || p.track === activeTrack)
       );
-      const examReviewDate = cleanDate ? addDaysISO(cleanDate, -2) : null;
+      const examReviewDate = cleanDate ? addDaysISO(cleanDate, -1) : null;
       const updatedPapers = linkedPapers.map((p) => ({
         ...p,
         reviewDate: examReviewDate,
