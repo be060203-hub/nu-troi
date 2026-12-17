@@ -754,7 +754,7 @@ function UnifiedDocumentsContent() {
                 "relative inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
                 noteDeadline
                   ? daysBetween(getTodayISO(), noteDeadline) < 0
-                    ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                    ? "border-slate-200 bg-slate-100/70 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400"
                     : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
                   : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               )}
@@ -1119,7 +1119,7 @@ function UnifiedDocumentsContent() {
                   const diff = group.dateISO
                     ? daysBetween(getTodayISO(), group.dateISO)
                     : null;
-                  const isOverdue = diff !== null && diff < 0;
+                  const isPastReview = Boolean(group.isPastReview || (diff !== null && diff < 0));
                   const isToday = diff === 0;
                   return (
                     <div key={group.dateISO || "undated"}>
@@ -1128,14 +1128,19 @@ function UnifiedDocumentsContent() {
                           <CalendarClock
                             className={cn(
                               "h-3.5 w-3.5 shrink-0",
-                              !group.dateISO
+                              !group.dateISO || isPastReview
                                 ? "text-slate-400"
-                                : isOverdue
-                                ? "text-rose-500"
                                 : "text-amber-500"
                             )}
                           />
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                          <span
+                            className={cn(
+                              "text-xs font-bold",
+                              isPastReview
+                                ? "text-slate-500 dark:text-slate-400"
+                                : "text-slate-800 dark:text-slate-100"
+                            )}
+                          >
                             {group.dateISO
                               ? `Deadline: ${formatDateVN(group.dateISO)}`
                               : "Chưa đặt deadline"}
@@ -1151,22 +1156,16 @@ function UnifiedDocumentsContent() {
                               Có đề: {formatDateVN(addDaysISO(group.dateISO, -1))}
                             </span>
                           )}
-                          {diff !== null && (
+                          {diff !== null && !isPastReview && (
                             <span
                               className={cn(
                                 "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                isOverdue
-                                  ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                  : isToday
+                                isToday
                                   ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
                                   : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
                               )}
                             >
-                              {isOverdue
-                                ? `Quá hạn ${Math.abs(diff)} ngày`
-                                : isToday
-                                ? "Hôm nay"
-                                : `Còn ${diff} ngày`}
+                              {isToday ? "Hôm nay" : `Còn ${diff} ngày`}
                             </span>
                           )}
                         </div>

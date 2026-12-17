@@ -112,7 +112,7 @@ export default function DashboardPage() {
       seenTopicExamIds.add(t.id);
 
       const noteDiff = daysBetween(today, noteDueDate);
-      if (noteDiff >= -7 && !hasStudyNoteContent(note)) {
+      if (noteDiff >= 0 && !hasStudyNoteContent(note)) {
         personal.push({
           id: `personal_note_${t.id}`,
           title: t.title,
@@ -127,7 +127,7 @@ export default function DashboardPage() {
 
       const examDueDate = addDaysISO(noteDueDate, -1);
       const examDiff = daysBetween(today, examDueDate);
-      if (examDiff >= -7 && !topicsWithUploadedExam.has(t.id)) {
+      if (noteDiff >= 0 && !topicsWithUploadedExam.has(t.id)) {
         const linkedPaperId = topicExamPaperMap.get(t.id);
         personal.push({
           id: `personal_topic_exam_${t.id}`,
@@ -153,7 +153,7 @@ export default function DashboardPage() {
       seenExamIds.add(p.id);
       if ((quizBank[p.id]?.questions?.length || 0) > 0) continue;
       const diff = daysBetween(today, dueDate);
-      if (diff < -7) continue;
+      if (diff < 0) continue;
       personal.push({
         id: `personal_exam_${p.id}`,
         title: p.title,
@@ -171,7 +171,7 @@ export default function DashboardPage() {
       const targetDate = ev.endDate || ev.startDate;
       if (!targetDate) continue;
       const diff = daysBetween(today, targetDate);
-      if (diff < -7) continue;
+      if (diff < 0) continue;
 
       if (ev.id.startsWith("te_dl_note_")) {
         const topicId = ev.note.startsWith("topic:")
@@ -275,7 +275,7 @@ export default function DashboardPage() {
       const targetDate = ses.scheduledAt.slice(0, 10);
       if (!targetDate) continue;
       const diff = daysBetween(today, targetDate);
-      if (diff < -7) continue;
+      if (diff < 0) continue;
       group.push({
         id: `ses_${ses.id}`,
         title: ses.title,
@@ -288,8 +288,8 @@ export default function DashboardPage() {
       });
     }
 
-    personal.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    group.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    personal.sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+    group.sort((a, b) => b.dueDate.localeCompare(a.dueDate));
     return {
       personalDeadlines: personal.slice(0, 16),
       groupMeetings: group.slice(0, 10),
@@ -462,7 +462,7 @@ export default function DashboardPage() {
                     className={cn(
                       "shrink-0 rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold",
                       isOverdue
-                        ? "bg-rose-600 text-white"
+                        ? "bg-amber-500 text-white"
                         : isToday
                           ? "bg-amber-500 text-white"
                           : isUrgent
@@ -471,7 +471,7 @@ export default function DashboardPage() {
                     )}
                   >
                     {isOverdue
-                      ? `Quá hạn ${Math.abs(item.daysRemaining)} ngày`
+                      ? "Hôm nay sửa đề"
                       : isToday
                         ? "Hôm nay"
                         : `Còn ${item.daysRemaining} ngày`}
@@ -549,7 +549,7 @@ export default function DashboardPage() {
                     className={cn(
                       "shrink-0 rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold",
                       isOverdue
-                        ? "bg-rose-600 text-white"
+                        ? "bg-slate-500 text-white"
                         : isToday
                           ? "bg-sky-600 text-white"
                           : isUrgent
@@ -557,11 +557,9 @@ export default function DashboardPage() {
                             : "bg-white text-slate-700 border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     )}
                   >
-                    {isOverdue
-                      ? `Quá hạn ${Math.abs(item.daysRemaining)} ngày`
-                      : isToday
-                        ? "Hôm nay"
-                        : `Còn ${item.daysRemaining} ngày`}
+                    {isToday
+                      ? "Hôm nay"
+                      : `Còn ${Math.max(0, item.daysRemaining)} ngày`}
                   </span>
                 </Link>
               );

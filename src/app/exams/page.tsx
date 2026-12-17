@@ -668,8 +668,10 @@ function ExamsPageContent() {
 
   const deadlineGroupedTopics = useMemo(
     () =>
-      groupItemsByDeadline(flatSortedTopics, (item) =>
-        getSyncedTopicExamDeadline(item.topic.id)
+      groupItemsByDeadline(
+        flatSortedTopics,
+        (item) => getSyncedTopicExamDeadline(item.topic.id),
+        (item) => getStudyNoteDeadline(item.topic.id)
       ),
     [flatSortedTopics, getStudyNoteDeadline]
   );
@@ -1138,7 +1140,7 @@ function ExamsPageContent() {
                 "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-1.5 text-[11px] font-semibold transition",
                 examDeadline
                   ? daysBetween(getTodayISO(), examDeadline) < 0
-                    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    ? "border-slate-200 bg-slate-100/70 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400"
                     : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
                   : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
               )}
@@ -1459,8 +1461,8 @@ function ExamsPageContent() {
                 className={cn(
                   "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold transition",
                   topicDeadline
-                    ? daysBetween(getTodayISO(), topicDeadline) < 0
-                      ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    ? (noteDeadline ? daysBetween(getTodayISO(), noteDeadline) < 0 : daysBetween(getTodayISO(), topicDeadline) < 0)
+                      ? "border-slate-200 bg-slate-100/70 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400"
                       : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
                     : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                 )}
@@ -1810,7 +1812,7 @@ function ExamsPageContent() {
                   const diff = group.dateISO
                     ? daysBetween(getTodayISO(), group.dateISO)
                     : null;
-                  const isOverdue = diff !== null && diff < 0;
+                  const isPastReview = Boolean(group.isPastReview || (diff !== null && diff < 0));
                   const isToday = diff === 0;
                   return (
                     <div
@@ -1821,14 +1823,19 @@ function ExamsPageContent() {
                         <CalendarClock
                           className={cn(
                             "h-3.5 w-3.5 shrink-0",
-                            !group.dateISO
+                            !group.dateISO || isPastReview
                               ? "text-slate-400"
-                              : isOverdue
-                              ? "text-rose-500"
                               : "text-amber-500"
                           )}
                         />
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        <span
+                          className={cn(
+                            "text-xs font-bold",
+                            isPastReview
+                              ? "text-slate-500 dark:text-slate-400"
+                              : "text-slate-800 dark:text-slate-100"
+                          )}
+                        >
                           {group.dateISO
                             ? `Deadline: ${formatDateVN(group.dateISO)}`
                             : "Chưa đặt deadline"}
@@ -1836,22 +1843,16 @@ function ExamsPageContent() {
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           ({group.items.length} đề)
                         </span>
-                        {diff !== null && (
+                        {diff !== null && !isPastReview && (
                           <span
                             className={cn(
                               "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                              isOverdue
-                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                : isToday
+                              isToday
                                 ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
                                 : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
                             )}
                           >
-                            {isOverdue
-                              ? `Quá hạn ${Math.abs(diff)} ngày`
-                              : isToday
-                              ? "Hôm nay"
-                              : `Còn ${diff} ngày`}
+                            {isToday ? "Hôm nay" : `Còn ${diff} ngày`}
                           </span>
                         )}
                       </div>
@@ -2129,7 +2130,13 @@ function ExamsPageContent() {
                     const diff = group.dateISO
                       ? daysBetween(getTodayISO(), group.dateISO)
                       : null;
-                    const isOverdue = diff !== null && diff < 0;
+                    const meetingDateISO = group.dateISO
+                      ? addDaysISO(group.dateISO, 1)
+                      : null;
+                    const isPastMeeting = Boolean(
+                      group.isPastReview ||
+                        (meetingDateISO && daysBetween(getTodayISO(), meetingDateISO) < 0)
+                    );
                     const isToday = diff === 0;
                     const grpAvailableIds = group.items
                       .filter((it) => getTopicStats(it.topic.id).totalQuestions > 0)
@@ -2141,9 +2148,6 @@ function ExamsPageContent() {
                     const allGrpChecked =
                       grpAvailableIds.length > 0 &&
                       grpAvailableIds.every((id) => checkedTopicSet.has(id));
-                    const meetingDateISO = group.dateISO
-                      ? addDaysISO(group.dateISO, 1)
-                      : null;
 
                     return (
                       <div key={group.dateISO || "undated"}>
@@ -2152,14 +2156,19 @@ function ExamsPageContent() {
                             <CalendarClock
                               className={cn(
                                 "h-3.5 w-3.5 shrink-0",
-                                !group.dateISO
+                                !group.dateISO || isPastMeeting
                                   ? "text-slate-400"
-                                  : isOverdue
-                                  ? "text-rose-500"
                                   : "text-amber-500"
                               )}
                             />
-                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                            <span
+                              className={cn(
+                                "text-xs font-bold",
+                                isPastMeeting
+                                  ? "text-slate-500 dark:text-slate-400"
+                                  : "text-slate-800 dark:text-slate-100"
+                              )}
+                            >
                               {group.dateISO
                                 ? `Deadline đề thi: ${formatDateVN(group.dateISO)}`
                                 : "Chưa đặt deadline"}
@@ -2175,22 +2184,16 @@ function ExamsPageContent() {
                                 Họp sửa đề: {formatDateVN(meetingDateISO)}
                               </span>
                             )}
-                            {diff !== null && (
+                            {diff !== null && !isPastMeeting && diff >= 0 && (
                               <span
                                 className={cn(
                                   "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                  isOverdue
-                                    ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                    : isToday
+                                  isToday
                                     ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
                                     : "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
                                 )}
                               >
-                                {isOverdue
-                                  ? `Quá hạn ${Math.abs(diff)} ngày`
-                                  : isToday
-                                  ? "Hôm nay"
-                                  : `Còn ${diff} ngày`}
+                                {isToday ? "Hôm nay" : `Còn ${diff} ngày`}
                               </span>
                             )}
                           </div>

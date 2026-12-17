@@ -3,13 +3,15 @@ export type ListSortMode = "topic_group" | "deadline" | "custom";
 export interface DeadlineGroup<T> {
   dateISO: string | null;
   items: T[];
+  isPastReview?: boolean;
 }
 
 export function groupItemsByDeadline<T>(
   items: T[],
-  getDeadline: (item: T) => string | null
+  getDeadline: (item: T) => string | null,
+  getActiveUntilDate?: (item: T) => string | null
 ): DeadlineGroup<T>[] {
-  const dated = new Map<string, T[]>();
+  const dated = new Map<string, { items: T[]; activeUntil: string }>();
   const undated: T[] = [];
 
   for (const item of items) {
@@ -17,29 +19,47 @@ export function groupItemsByDeadline<T>(
     if (!dl) {
       undated.push(item);
     } else {
-      const bucket = dated.get(dl) || [];
-      bucket.push(item);
-      dated.set(dl, bucket);
+      const candidateActiveUntil = getActiveUntilDate?.(item)?.trim() || dl;
+      const existing = dated.get(dl);
+      if (!existing) {
+        dated.set(dl, { items: [item], activeUntil: candidateActiveUntil });
+      } else {
+        existing.items.push(item);
+        if (candidateActiveUntil > existing.activeUntil) {
+          existing.activeUntil = candidateActiveUntil;
+        }
+      }
     }
   }
 
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const allDates = Array.from(dated.keys());
-  const upcomingDates = allDates
-    .filter((d) => d >= todayISO)
-    .sort((a, b) => a.localeCompare(b));
-  const overdueDates = allDates
-    .filter((d) => d < todayISO)
-    .sort((a, b) => b.localeCompare(a));
-  const sortedDates = [...upcomingDates, ...overdueDates];
 
-  const groups: DeadlineGroup<T>[] = sortedDates.map((dateISO) => ({
-    dateISO,
-    items: dated.get(dateISO) || [],
-  }));
+  // Sau khi qua ngày sửa đề (activeUntil < todayISO) -> đưa xuống dưới;
+  // cả nhóm đang hiệu lực lẫn nhóm đã qua đều xếp deadline mới nhất -> cũ nhất;
+  // dưới cùng là các bài chưa có deadline.
+  const activeDates = allDates
+    .filter((d) => (dated.get(d)?.activeUntil || d) >= todayISO)
+    .sort((a, b) => b.localeCompare(a));
+  const pastDates = allDates
+    .filter((d) => (dated.get(d)?.activeUntil || d) < todayISO)
+    .sort((a, b) => b.localeCompare(a));
+
+  const groups: DeadlineGroup<T>[] = [
+    ...activeDates.map((dateISO) => ({
+      dateISO,
+      items: dated.get(dateISO)?.items || [],
+      isPastReview: false,
+    })),
+    ...pastDates.map((dateISO) => ({
+      dateISO,
+      items: dated.get(dateISO)?.items || [],
+      isPastReview: true,
+    })),
+  ];
   if (undated.length > 0) {
-    groups.push({ dateISO: null, items: undated });
+    groups.push({ dateISO: null, items: undated, isPastReview: false });
   }
   return groups;
 }
