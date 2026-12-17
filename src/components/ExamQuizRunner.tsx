@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   Eye,
@@ -30,6 +32,7 @@ import {
   StickyNote,
   Trash2,
   Undo2,
+  User,
   Users,
   X,
   XCircle,
@@ -39,6 +42,8 @@ import {
 } from "@/lib/examQuizExporter";
 import { useStore } from "@/context/StoreContext";
 import { normalizeVN, sanitizeExternalUrl } from "@/lib/utils";
+import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
+import { RichNoteRenderer } from "@/components/RichNoteRenderer";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
@@ -57,8 +62,6 @@ import {
   type QuizOptionKey,
   type QuizQuestion,
   type QuizSourceExam,
-  type SharedMemberQuizAttempt,
-  type TextHighlight,
 } from "@/types/quiz";
 
 interface ExamQuizRunnerProps {
@@ -74,6 +77,7 @@ interface HistorySnapshot {
 
 const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
 const MAX_HISTORY = 60;
+const GROUP_ATTEMPT_MEMBER_ID = "__group_shared__";
 
 const HIGHLIGHT_STYLES: Record<
   HighlightColor,
@@ -281,8 +285,25 @@ export function ExamQuizRunner({
   onUpdateQuiz,
 }: ExamQuizRunnerProps) {
   const [quiz, setQuiz] = useState<QuizBankItem>(initialQuiz);
-  const [attempt, setAttempt] = useState<QuizAttempt>(() =>
+  const [viewMode, setViewMode] = useState<"personal" | "group">("personal");
+  const [personalAttempt, setPersonalAttempt] = useState<QuizAttempt>(() =>
     loadQuizAttempt(initialQuiz.examPaperId)
+  );
+  const [groupAttempt, setGroupAttempt] = useState<QuizAttempt>(() =>
+    loadQuizAttempt(`${initialQuiz.examPaperId}__group`)
+  );
+  const skipNextGroupSyncRef = useRef(false);
+
+  const attempt = viewMode === "group" ? groupAttempt : personalAttempt;
+  const setAttempt = useCallback(
+    (updater: React.SetStateAction<QuizAttempt>) => {
+      if (viewMode === "group") {
+        setGroupAttempt(updater);
+      } else {
+        setPersonalAttempt(updater);
+      }
+    },
+    [viewMode]
   );
 
   // Undo / Redo stacks
@@ -297,6 +318,14 @@ export function ExamQuizRunner({
   // Fullscreen & hideable top header state
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
+
+  // Side-by-side Study Note panel state
+  const [notePanelOpen, setNotePanelOpen] = useState(false);
+  const [noteSearchQuery, setNoteSearchQuery] = useState("");
+  const [selectedNoteTopicId, setSelectedNoteTopicId] = useState<string | null>(null);
+  const [noteContentSearch, setNoteContentSearch] = useState("");
+  const [noteExpandedSections, setNoteExpandedSections] = useState<Record<string, boolean>>({});
+  const [notePickerOpen, setNotePickerOpen] = useState(true);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -333,6 +362,10 @@ export function ExamQuizRunner({
     activeMember,
     activeTrack,
     trackMembers,
+    mySubjects,
+    mySections,
+    myTopics,
+    getStudyNote,
     isSupabaseReady,
     authUser,
     addClinicQuestion,
@@ -349,45 +382,35 @@ export function ExamQuizRunner({
   const [activeColor] = useState<HighlightColor>(() =>
     loadMemberHighlightColor(activeMember.id)
   );
-  const [teamAttempts, setTeamAttempts] = useState<SharedMemberQuizAttempt[]>([]);
-  const [showTeamHighlights, setShowTeamHighlights] = useState(true);
 
-  // Load & subscribe to teammates' shared highlights/answers in real time
+  // Load & subscribe to shared GROUP attempt in real time (used in "Nhóm" mode for meeting review)
   useEffect(() => {
     if (!isSupabaseReady || !authUser) return;
     const client = getSupabaseClient();
     if (!client) return;
 
     let cancelled = false;
-    const loadTeam = async () => {
+    const loadGroup = async () => {
       const { rows } = await fetchQuizAttemptsFromCloud(client, quiz.examPaperId);
       if (cancelled) return;
-      const mapped: SharedMemberQuizAttempt[] = rows.map((r) => ({
-        examPaperId: r.exam_paper_id,
-        memberId: r.member_id,
-        memberName: r.member_name,
-        track: r.track,
-        highlightColor:
-          r.highlight_color === "green" ||
-          r.highlight_color === "pink" ||
-          r.highlight_color === "blue" ||
-          r.highlight_color === "red"
-            ? r.highlight_color
-            : "yellow",
-        selectedAnswers: (r.selected_answers || {}) as Record<string, QuizOptionKey>,
-        textHighlights: (r.text_highlights || {}) as Record<string, Record<string, TextHighlight[]>>,
-        notes: (r.notes || {}) as Record<string, string>,
-        flaggedQuestionIds: Array.isArray(r.flagged_question_ids)
-          ? r.flagged_question_ids
+      const sharedRow = rows.find((r) => r.member_id === GROUP_ATTEMPT_MEMBER_ID);
+      if (!sharedRow) return;
+      skipNextGroupSyncRef.current = true;
+      setGroupAttempt((prev) => ({
+        ...prev,
+        examPaperId: `${quiz.examPaperId}__group`,
+        selectedAnswers: (sharedRow.selected_answers || {}) as Record<string, QuizOptionKey>,
+        notes: (sharedRow.notes || {}) as Record<string, string>,
+        flaggedQuestionIds: Array.isArray(sharedRow.flagged_question_ids)
+          ? sharedRow.flagged_question_ids
           : [],
-        updatedAt: r.updated_at,
+        updatedAt: sharedRow.updated_at || new Date().toISOString(),
       }));
-      setTeamAttempts(mapped);
     };
 
-    void loadTeam();
+    void loadGroup();
     const unsub = subscribeQuizAttemptsRealtime(client, quiz.examPaperId, () => {
-      void loadTeam();
+      void loadGroup();
     });
 
     return () => {
@@ -396,40 +419,40 @@ export function ExamQuizRunner({
     };
   }, [isSupabaseReady, authUser, quiz.examPaperId]);
 
-  // Auto-sync current member's highlights & answers to Supabase (debounced)
+  // Auto-sync shared GROUP attempt to Supabase when editing in "Nhóm" mode
   useEffect(() => {
-    if (!isSupabaseReady || !authUser) return;
+    if (viewMode !== "group" || !isSupabaseReady || !authUser) return;
+    if (skipNextGroupSyncRef.current) {
+      skipNextGroupSyncRef.current = false;
+      return;
+    }
     const client = getSupabaseClient();
     if (!client) return;
 
     const timer = setTimeout(() => {
       void upsertQuizAttemptRow(client, {
         examPaperId: quiz.examPaperId,
-        memberId: activeMember.id,
-        memberName: activeMember.shortName || activeMember.fullName,
+        memberId: GROUP_ATTEMPT_MEMBER_ID,
+        memberName: "Nhóm",
         track: activeTrack,
-        highlightColor: activeColor,
-        selectedAnswers: attempt.selectedAnswers || {},
-        textHighlights: attempt.textHighlights || {},
-        notes: attempt.notes || {},
-        flaggedQuestionIds: attempt.flaggedQuestionIds || [],
+        highlightColor: "blue",
+        selectedAnswers: groupAttempt.selectedAnswers || {},
+        textHighlights: {},
+        notes: groupAttempt.notes || {},
+        flaggedQuestionIds: groupAttempt.flaggedQuestionIds || [],
       });
-    }, 550);
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [
+    viewMode,
     isSupabaseReady,
     authUser,
     quiz.examPaperId,
-    activeMember.id,
-    activeMember.shortName,
-    activeMember.fullName,
     activeTrack,
-    activeColor,
-    attempt.selectedAnswers,
-    attempt.textHighlights,
-    attempt.notes,
-    attempt.flaggedQuestionIds,
+    groupAttempt.selectedAnswers,
+    groupAttempt.notes,
+    groupAttempt.flaggedQuestionIds,
   ]);
 
   // Search & filter state
@@ -547,7 +570,8 @@ export function ExamQuizRunner({
   // Sync only when switching to a different examPaperId
   useEffect(() => {
     setQuiz(initialQuiz);
-    setAttempt(loadQuizAttempt(initialQuiz.examPaperId));
+    setPersonalAttempt(loadQuizAttempt(initialQuiz.examPaperId));
+    setGroupAttempt(loadQuizAttempt(`${initialQuiz.examPaperId}__group`));
     setUndoStack([]);
     setRedoStack([]);
     setEditingId(null);
@@ -557,10 +581,85 @@ export function ExamQuizRunner({
     setSelectedLesson("all");
   }, [initialQuiz.examPaperId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-persist attempt changes
+  // Auto-persist personal & group attempts locally
   useEffect(() => {
-    saveQuizAttempt(attempt);
-  }, [attempt]);
+    saveQuizAttempt(personalAttempt);
+  }, [personalAttempt]);
+
+  useEffect(() => {
+    saveQuizAttempt(groupAttempt);
+  }, [groupAttempt]);
+
+  // Searchable topics for side-by-side Study Note panel
+  const searchableNoteTopics = useMemo(() => {
+    const subjectById = new Map(mySubjects.map((s) => [s.id, s.name]));
+    const sectionById = new Map(
+      mySections.map((s) => [s.id, { name: s.name, subjectId: s.subjectId }])
+    );
+    const items = myTopics.map((t) => {
+      const sec = sectionById.get(t.sectionId);
+      const subjectId = sec?.subjectId || null;
+      const subjectName = subjectId ? subjectById.get(subjectId) || "" : "";
+      const note = getStudyNote(t.id, activeTrack);
+      const nonEmptySections = (note?.sections || []).filter(
+        (s) =>
+          s.contentHtml &&
+          (s.contentHtml.replace(/<[^>]+>/g, "").trim().length > 0 ||
+            /<(img|table|details)\b|data-math-|data-html-diagram/i.test(
+              s.contentHtml
+            ))
+      );
+      return {
+        topic: t,
+        subjectId,
+        subjectName,
+        sectionName: sec?.name || "",
+        hasContent: nonEmptySections.length > 0,
+        sectionCount: note?.sections?.length || 0,
+      };
+    });
+    const q = normalizeVN(noteSearchQuery.trim());
+    const filtered = q
+      ? items.filter(
+          (it) =>
+            normalizeVN(it.topic.title).includes(q) ||
+            normalizeVN(it.subjectName).includes(q) ||
+            normalizeVN(it.sectionName).includes(q)
+        )
+      : items;
+    return filtered.sort((a, b) => {
+      if (a.hasContent !== b.hasContent) return a.hasContent ? -1 : 1;
+      const aMatchSub = quiz.subjectId && a.subjectId === quiz.subjectId ? 1 : 0;
+      const bMatchSub = quiz.subjectId && b.subjectId === quiz.subjectId ? 1 : 0;
+      if (aMatchSub !== bMatchSub) return bMatchSub - aMatchSub;
+      return a.topic.title.localeCompare(b.topic.title, "vi");
+    });
+  }, [myTopics, mySubjects, mySections, getStudyNote, activeTrack, noteSearchQuery, quiz.subjectId]);
+
+  const activeNoteTopic = useMemo(
+    () =>
+      selectedNoteTopicId
+        ? myTopics.find((t) => t.id === selectedNoteTopicId) || null
+        : null,
+    [myTopics, selectedNoteTopicId]
+  );
+
+  const activeStudyNote = useMemo(
+    () => (activeNoteTopic ? getStudyNote(activeNoteTopic.id, activeTrack) : null),
+    [activeNoteTopic, getStudyNote, activeTrack]
+  );
+
+  const handleSelectNoteTopic = (topicId: string) => {
+    setSelectedNoteTopicId(topicId);
+    setNotePickerOpen(false);
+    setNoteContentSearch("");
+    const note = getStudyNote(topicId, activeTrack);
+    const expanded: Record<string, boolean> = {};
+    for (const s of note?.sections || []) {
+      expanded[s.id] = true;
+    }
+    setNoteExpandedSections(expanded);
+  };
 
   // Push current state to undo stack before mutating
   const pushUndoSnapshot = useCallback(
@@ -1174,6 +1273,19 @@ export function ExamQuizRunner({
           </button>
           <button
             type="button"
+            onClick={() => setNotePanelOpen((v) => !v)}
+            title="Mở/đóng bài soạn song song"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
+              notePanelOpen
+                ? "border-indigo-400 bg-indigo-600 text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200"
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Bài soạn</span>
+          </button>
+          <button
+            type="button"
             onClick={handleGradeSelectedQuestions}
             title="Chấm điểm các câu đã chọn"
             className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-200"
@@ -1216,118 +1328,103 @@ export function ExamQuizRunner({
         </div>
       )}
 
-      {/* Sticky Top Header */}
+      {/* Compact Sticky Top Header */}
       {!headerHidden && (
-      <header className="border-b border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-sky-300/15 dark:bg-[#13233d]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100">
-                {quiz.title}
-              </h2>
-              {toastMsg && (
-                <span className="rounded-md bg-slate-900 px-2.5 py-0.5 text-[11px] font-medium text-white">
-                  {toastMsg}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+      <header className="border-b border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-sky-300/15 dark:bg-[#13233d] sm:px-4">
+        <div className={`mx-auto flex flex-wrap items-center justify-between gap-2 ${notePanelOpen ? "max-w-full" : "max-w-6xl"}`}>
+          {/* Left: Title + Concise Stats */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h2 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
+              {quiz.title}
+            </h2>
+            <span className="hidden shrink-0 items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-[#192c4a] dark:text-slate-300 md:inline-flex">
               <span>{stats.total} câu</span>
-              <span>•</span>
-              <span>
-                Ans của tôi: <strong className="text-slate-700 dark:text-slate-200">{stats.marked}</strong>
-              </span>
+              <span className="opacity-40">·</span>
+              <span>Chọn {stats.marked}</span>
               {stats.gradedTotal > 0 && (
                 <>
-                  <span>•</span>
-                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                    Đúng: {stats.gradedCorrect}/{stats.gradedTotal}
+                  <span className="opacity-40">·</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                    Đúng {stats.gradedCorrect}/{stats.gradedTotal}
                   </span>
                 </>
               )}
-              <span>•</span>
-              <span>
-                Note: <strong className="text-slate-700 dark:text-slate-200">{stats.noted}</strong>
+            </span>
+            {toastMsg && (
+              <span className="shrink-0 rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-white">
+                {toastMsg}
               </span>
-              {stats.edited > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="font-medium text-blue-700 dark:text-sky-300">
-                    Đã sửa: {stats.edited}
-                  </span>
-                </>
-              )}
-              <span>•</span>
-              <button
-                type="button"
-                onClick={() => setSourcesOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
-                  sourcesOpen
-                    ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
-                    : linkedSourceCount > 0
-                    ? "border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-300 hover:text-sky-700 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:border-sky-400/50 dark:hover:text-sky-200"
-                }`}
-                title="Bấm để mở/thu gọn danh sách toàn bộ nguồn đề gốc & link Google Drive"
-              >
-                <FolderOpen className="h-3 w-3" />
-                <span>
-                  Nguồn đề{displayedSources.length > 0 ? ` (${displayedSources.length})` : ""}
-                </span>
-                {sourcesOpen ? (
-                  <ChevronUp className="h-3 w-3" />
-                ) : (
-                  <ChevronDown className="h-3 w-3" />
-                )}
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* Primary Actions */}
+          {/* Right: Logically Grouped Actions */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Undo / Redo */}
+            {/* Personal vs Group Mode Toggle */}
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold dark:border-sky-300/20 dark:bg-[#0f1e36]"
+              title="Cá nhân: bài làm riêng của bạn · Nhóm: đồng bộ trực tiếp cả nhóm khi họp sửa đề"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode !== "personal") {
+                    setViewMode("personal");
+                    setUndoStack([]);
+                    setRedoStack([]);
+                    showToast("Chế độ Cá nhân (chỉ mình bạn thấy)");
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                  viewMode === "personal"
+                    ? "bg-white text-slate-900 shadow-2xs dark:bg-sky-600 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <User className="h-3 w-3" />
+                <span>Cá nhân</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode !== "group") {
+                    setViewMode("group");
+                    setUndoStack([]);
+                    setRedoStack([]);
+                    showToast("Chế độ Nhóm (cả nhóm cùng thấy & sửa đề)");
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                  viewMode === "group"
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <Users className="h-3 w-3" />
+                <span>Nhóm</span>
+              </button>
+            </div>
+
+            {/* Split-Screen Study Note Button */}
             <button
               type="button"
-              onClick={handleUndo}
-              disabled={undoStack.length === 0}
-              title="Hoàn tác thao tác vừa làm (Ctrl+Z)"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={() => setNotePanelOpen((v) => !v)}
+              title="Mở bài soạn song song 2 màn hình để tra cứu khi làm đề"
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                notePanelOpen
+                  ? "border-indigo-500 bg-indigo-600 text-white shadow-2xs hover:bg-indigo-700"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-400/40 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30"
+              }`}
             >
-              <Undo2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Ctrl+Z</span>
-              {undoStack.length > 0 && (
-                <span className="rounded bg-slate-100 dark:bg-slate-800 px-1 text-[10px] text-slate-600 dark:text-slate-300">
-                  {undoStack.length}
-                </span>
-              )}
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>Bài soạn</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleRedo}
-              disabled={redoStack.length === 0}
-              title="Làm lại bước vừa hoàn tác (Ctrl+Y)"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-            </button>
-
-            {/* Restart / Clear answers */}
-            <button
-              type="button"
-              onClick={handleResetAttempt}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
-              title="Xóa hết đáp án đã chọn để làm lại từ đầu"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Làm lại đề
-            </button>
-
+            {/* Grading Dropdown */}
             <div ref={gradeMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setGradeMenuOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                   stats.gradedTotal > 0
                     ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-200 dark:hover:bg-emerald-500/30"
                     : "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-400/40 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30"
@@ -1357,7 +1454,7 @@ export function ExamQuizRunner({
                         Chấm điểm ({stats.marked} câu đã chọn)
                       </div>
                       <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                        Tick xanh câu đúng, tick đỏ câu sai &amp; mở ĐA các câu đã chọn (câu chưa chọn giữ nguyên).
+                        Tick xanh câu đúng, đánh đỏ câu sai &amp; mở ĐA các câu đã chọn (câu chưa chọn giữ nguyên).
                       </div>
                     </div>
                   </button>
@@ -1389,53 +1486,80 @@ export function ExamQuizRunner({
               )}
             </div>
 
-            {isAdmin && (
+            {/* Compact Utility Group: Undo / Redo / Reset / Docs / Display / Close */}
+            <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
-                title="Xuất file .doc (Google Docs — chỉ Admin)"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                title="Hoàn tác (Ctrl+Z)"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
               >
-                <FileText className="h-3.5 w-3.5" />
-                Docs
+                <Undo2 className="h-3.5 w-3.5" />
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setHeaderHidden(true)}
-              title="Ẩn thanh trên cùng để tối ưu hiển thị"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
-            >
-              <PanelTopClose className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Ẩn thanh trên</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              title={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                isFullscreen
-                  ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
-              }`}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                title="Làm lại bước vừa hoàn tác (Ctrl+Y)"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetAttempt}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+                title="Xóa hết đáp án đã chọn để làm lại từ đầu"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Làm lại</span>
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => exportQuizToGoogleDoc(quiz, attempt)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+                  title="Xuất file .doc (Google Docs — chỉ Admin)"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Docs</span>
+                </button>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCloseRunner}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
-            >
-              <X className="h-3.5 w-3.5" />
-              Đóng
-            </button>
+              <button
+                type="button"
+                onClick={() => setHeaderHidden(true)}
+                title="Ẩn thanh trên cùng để tối ưu hiển thị"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+              >
+                <PanelTopClose className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                title={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+                className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition ${
+                  isFullscreen
+                    ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+                }`}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseRunner}
+                title="Đóng đề thi"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Đóng</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1578,44 +1702,33 @@ export function ExamQuizRunner({
           </div>
         )}
 
-        {/* Second row: Team Answers + Search + Filters */}
-        <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
-            {teamAttempts.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowTeamHighlights((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                    showTeamHighlights
-                      ? "border-sky-400/50 bg-sky-50 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200"
-                      : "border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
-                  }`}
-                  title="Bật/tắt hiển thị đáp án đã chọn của các thành viên khác trong khối"
-                >
-                  <Users className="h-3 w-3" />
-                  Nhóm ({teamAttempts.length})
-                </button>
-                {teamAttempts.map((ta) => {
-                  const ansCount = Object.keys(ta.selectedAnswers || {}).length;
-                  const style = HIGHLIGHT_STYLES[ta.highlightColor] || HIGHLIGHT_STYLES.yellow;
-                  return (
-                    <span
-                      key={ta.memberId}
-                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${style.pillClass}`}
-                      title={`${ta.memberName} đã chọn ${ansCount}/${quiz.questions.length} câu`}
-                    >
-                      <span className={`h-2 w-2 rounded-full ${style.dotClass}`} />
-                      {ta.memberName} ({ansCount})
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+        {/* Second row: Nguồn đề + Search (left) & Filters (right) */}
+        <div className={`mx-auto mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800 ${notePanelOpen ? "max-w-full" : "max-w-6xl"}`}>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSourcesOpen((v) => !v)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                sourcesOpen
+                  ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
+                  : linkedSourceCount > 0
+                  ? "border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-300 hover:text-sky-700 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:border-sky-400/50 dark:hover:text-sky-200"
+              }`}
+              title="Bấm để mở/thu gọn danh sách toàn bộ nguồn đề gốc & link Google Drive"
+            >
+              <FolderOpen className="h-3 w-3" />
+              <span>
+                Nguồn đề{displayedSources.length > 0 ? ` (${displayedSources.length})` : ""}
+              </span>
+              {sourcesOpen ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex items-center rounded-lg border border-slate-200 bg-slate-50 focus-within:border-blue-400 focus-within:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
+            <div className="relative flex min-w-[160px] max-w-xs flex-1 items-center rounded-lg border border-slate-200 bg-slate-50 focus-within:border-blue-400 focus-within:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:bg-slate-900">
               <Search className="pointer-events-none ml-2.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
               <input
                 ref={searchInputRef}
@@ -1637,7 +1750,7 @@ export function ExamQuizRunner({
                   }
                 }}
                 placeholder="Tìm câu hỏi (Ctrl+F)..."
-                className="w-40 bg-transparent py-1 pl-1.5 pr-1 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 sm:w-48"
+                className="w-full bg-transparent py-1 pl-1.5 pr-1 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
               />
               {searchQuery.trim() && (
                 <div className="flex items-center gap-0.5 pr-1">
@@ -1679,39 +1792,57 @@ export function ExamQuizRunner({
               )}
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
-              {(
-                [
-                  { id: "all", label: `Tất cả (${stats.total})` },
-                  { id: "marked", label: `Ans (${stats.marked})` },
-                  { id: "noted", label: `Note (${stats.noted})` },
-                  { id: "flagged", label: `Cờ (${stats.flagged})` },
-                  { id: "edited", label: `Sửa (${stats.edited})` },
-                ] as Array<{ id: FilterMode; label: string }>
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilterMode(tab.id)}
-                  className={`rounded-md px-2 py-1 font-medium transition ${
-                    filterMode === tab.id
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-sky-600 dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            {viewMode === "group" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200">
+                <Users className="h-3 w-3" />
+                Đang đồng bộ nhóm
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
+            {(
+              [
+                { id: "all", label: `Tất cả (${stats.total})` },
+                { id: "marked", label: `Ans (${stats.marked})` },
+                { id: "noted", label: `Note (${stats.noted})` },
+                { id: "flagged", label: `Cờ (${stats.flagged})` },
+                { id: "edited", label: `Sửa (${stats.edited})` },
+              ] as Array<{ id: FilterMode; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterMode(tab.id)}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  filterMode === tab.id
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-sky-600 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
       </header>
       )}
 
       {/* Main Content Area */}
-      <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
+      <div
+        className={`mx-auto flex w-full flex-1 overflow-hidden ${
+          notePanelOpen
+            ? "max-w-full flex-col gap-3 px-3 py-3 lg:flex-row"
+            : "max-w-6xl gap-5 px-4 py-4"
+        }`}
+      >
         {/* Scrollable Question Cards */}
-        <main ref={mainScrollRef} className="flex-1 space-y-4 overflow-y-auto pr-1 pb-20">
+        <main
+          ref={mainScrollRef}
+          className={`space-y-4 overflow-y-auto pr-1 pb-20 ${
+            notePanelOpen ? "h-1/2 lg:h-auto lg:w-1/2" : "flex-1"
+          }`}
+        >
           {/* Lesson Selector Bar (mobile/tablet picker + active lesson banner) */}
           {lessonGroups.length > 0 && (
             <div className="rounded-2xl border border-indigo-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-indigo-500/30 dark:bg-[#152540]">
@@ -2244,22 +2375,16 @@ export function ExamQuizRunner({
                               const isWrongPickedOpt = Boolean(
                                 isGradedWrong && isMarked
                               );
-                              const myStyle = HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
-                              const otherPickers = showTeamHighlights
-                                ? teamAttempts.filter(
-                                    (ta) =>
-                                      ta.memberId !== activeMember.id &&
-                                      ta.selectedAnswers?.[q.id] === key
-                                  )
-                                : [];
+                              const myStyle =
+                                viewMode === "group"
+                                  ? HIGHLIGHT_STYLES.blue
+                                  : HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
                               const rowHighlightClass = isCorrectOpt
                                 ? "bg-emerald-50/95 border-l-4 border-emerald-500 dark:bg-emerald-500/20 dark:border-emerald-400"
                                 : isWrongPickedOpt
                                 ? "bg-rose-50/95 border-l-4 border-rose-500 dark:bg-rose-500/20 dark:border-rose-400"
                                 : isMarked
                                 ? myStyle.rowClass
-                                : otherPickers.length > 0
-                                ? (HIGHLIGHT_STYLES[otherPickers[0].highlightColor] || HIGHLIGHT_STYLES.yellow).rowClass
                                 : "hover:bg-slate-100 dark:hover:bg-slate-800/80";
 
                               return (
@@ -2296,37 +2421,9 @@ export function ExamQuizRunner({
                                   </span>
 
                                   <div className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
-                                    <div>
-                                      {renderRichQuizContent(
-                                        q.options[key] || "(Trống)",
-                                        (url) => setZoomedImageUrl(url)
-                                      )}
-                                    </div>
-                                    {(isMarked || otherPickers.length > 0) && (
-                                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                                        {isMarked && (
-                                          <span
-                                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${myStyle.pillClass}`}
-                                          >
-                                            <span className={`h-1.5 w-1.5 rounded-full ${myStyle.dotClass}`} />
-                                            {activeMember.shortName}
-                                          </span>
-                                        )}
-                                        {otherPickers.map((picker) => {
-                                          const ps =
-                                            HIGHLIGHT_STYLES[picker.highlightColor] ||
-                                            HIGHLIGHT_STYLES.yellow;
-                                          return (
-                                            <span
-                                              key={picker.memberId}
-                                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${ps.pillClass}`}
-                                            >
-                                              <span className={`h-1.5 w-1.5 rounded-full ${ps.dotClass}`} />
-                                              {picker.memberName}
-                                            </span>
-                                          );
-                                        })}
-                                      </div>
+                                    {renderRichQuizContent(
+                                      q.options[key] || "(Trống)",
+                                      (url) => setZoomedImageUrl(url)
                                     )}
                                   </div>
 
@@ -2541,7 +2638,8 @@ export function ExamQuizRunner({
           </button>
         </main>
 
-        {/* Right Sticky Quick Jump Palette */}
+        {/* Right Sticky Quick Jump Palette (hidden when Split-Screen Study Note is open) */}
+        {!notePanelOpen && (
         <aside className="hidden w-64 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-sky-300/20 dark:bg-[#152540] lg:flex">
           <div className="border-b border-slate-100 px-3.5 py-2.5 dark:border-sky-300/15">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
@@ -2726,6 +2824,269 @@ export function ExamQuizRunner({
             </div>
           </div>
         </aside>
+        )}
+
+        {/* Right Split-Screen Study Note Panel */}
+        {notePanelOpen && (
+          <section className="flex h-1/2 flex-col overflow-hidden rounded-2xl border border-indigo-200/80 bg-white shadow-sm dark:border-indigo-400/25 dark:bg-[#152540] lg:h-auto lg:w-1/2">
+            {/* Panel Header */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-indigo-50/60 px-3.5 py-2.5 dark:border-sky-300/15 dark:bg-[#12223b]">
+              <div className="flex min-w-0 items-center gap-2">
+                <BookOpen className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="truncate text-xs font-bold text-slate-900 dark:text-slate-100 sm:text-sm">
+                  {activeNoteTopic && !notePickerOpen
+                    ? activeNoteTopic.title
+                    : "Tra cứu Bài soạn"}
+                </h3>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {activeNoteTopic && (
+                  <button
+                    type="button"
+                    onClick={() => setNotePickerOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-400/35 dark:bg-[#192c4a] dark:text-indigo-200 dark:hover:bg-indigo-500/20"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>{notePickerOpen ? "Quay lại bài" : "Đổi bài"}</span>
+                  </button>
+                )}
+                {activeNoteTopic && !notePickerOpen && activeStudyNote && activeStudyNote.sections.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allOpen = activeStudyNote.sections.every(
+                        (s) => noteExpandedSections[s.id] !== false
+                      );
+                      const next: Record<string, boolean> = {};
+                      for (const s of activeStudyNote.sections) {
+                        next[s.id] = !allOpen;
+                      }
+                      setNoteExpandedSections(next);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+                  >
+                    {activeStudyNote.sections.every(
+                      (s) => noteExpandedSections[s.id] !== false
+                    )
+                      ? "Thu gọn"
+                      : "Mở hết"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotePanelOpen(false)}
+                  title="Đóng tab bài soạn và hiện lại mục lục đề thi"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:bg-[#223b63]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Panel Search Bar */}
+            <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2 dark:border-sky-300/10 dark:bg-[#101e34]/70">
+              {notePickerOpen || !activeNoteTopic ? (
+                <div className="relative flex items-center rounded-lg border border-slate-200 bg-white focus-within:border-indigo-400 dark:border-sky-300/20 dark:bg-[#152540]">
+                  <Search className="pointer-events-none ml-2.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    type="text"
+                    value={noteSearchQuery}
+                    onChange={(e) => setNoteSearchQuery(e.target.value)}
+                    placeholder="Tìm tên bài soạn, chương hoặc môn học..."
+                    className="w-full bg-transparent py-1.5 pl-2 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                  />
+                  {noteSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setNoteSearchQuery("")}
+                      className="absolute right-2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="relative flex items-center rounded-lg border border-slate-200 bg-white focus-within:border-indigo-400 dark:border-sky-300/20 dark:bg-[#152540]">
+                  <Search className="pointer-events-none ml-2.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    type="text"
+                    value={noteContentSearch}
+                    onChange={(e) => setNoteContentSearch(e.target.value)}
+                    placeholder="Tìm từ khóa nhanh trong bài soạn này..."
+                    className="w-full bg-transparent py-1.5 pl-2 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                  />
+                  {noteContentSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setNoteContentSearch("")}
+                      className="absolute right-2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Panel Body */}
+            <div
+              className="flex-1 overflow-y-auto p-3.5"
+              onCopy={(e) => {
+                if (!isAdmin) {
+                  e.preventDefault();
+                  showToast("Chỉ Admin mới có quyền sao chép nội dung bài soạn");
+                }
+              }}
+              onCut={(e) => {
+                if (!isAdmin) {
+                  e.preventDefault();
+                }
+              }}
+              onContextMenu={(e) => {
+                if (!isAdmin) {
+                  e.preventDefault();
+                }
+              }}
+            >
+              {notePickerOpen || !activeNoteTopic ? (
+                searchableNoteTopics.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    Không tìm thấy bài soạn nào khớp với &ldquo;{noteSearchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>Chọn bài để mở song song ({searchableNoteTopics.length} bài)</span>
+                    </div>
+                    {searchableNoteTopics.map((item) => {
+                      const isSelected = selectedNoteTopicId === item.topic.id;
+                      return (
+                        <button
+                          key={item.topic.id}
+                          type="button"
+                          onClick={() => handleSelectNoteTopic(item.topic.id)}
+                          className={`flex w-full items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                            isSelected
+                              ? "border-indigo-400 bg-indigo-50/90 dark:border-indigo-400/60 dark:bg-indigo-500/20"
+                              : "border-slate-200 bg-slate-50/50 hover:border-indigo-300 hover:bg-indigo-50/40 dark:border-sky-300/15 dark:bg-[#101e34]/75 dark:hover:border-indigo-400/40 dark:hover:bg-[#192c4a]"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                              {item.topic.title}
+                            </div>
+                            {(item.subjectName || item.sectionName) && (
+                              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.subjectName}
+                                {item.subjectName && item.sectionName ? " · " : ""}
+                                {item.sectionName}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                              item.hasContent
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                                : "bg-slate-200/80 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {item.hasContent
+                              ? `Có bài (${item.sectionCount} mục)`
+                              : "Chưa soạn"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )
+              ) : !activeStudyNote || activeStudyNote.sections.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Bài &ldquo;{activeNoteTopic.title}&rdquo; chưa có nội dung bài soạn.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setNotePickerOpen(true)}
+                    className="mt-3 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    Chọn bài khác
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {activeStudyNote.sections
+                    .filter((sec) => {
+                      const q = normalizeVN(noteContentSearch.trim());
+                      if (!q) return true;
+                      const plain = sec.contentHtml.replace(/<[^>]+>/g, " ");
+                      return (
+                        normalizeVN(sec.title).includes(q) ||
+                        normalizeVN(plain).includes(q)
+                      );
+                    })
+                    .map((sec) => {
+                      const isExpanded = noteExpandedSections[sec.id] !== false;
+                      const hasBody =
+                        Boolean(sec.contentHtml) &&
+                        (sec.contentHtml.replace(/<[^>]+>/g, "").trim().length > 0 ||
+                          /<(img|table|details)\b|data-math-|data-html-diagram/i.test(
+                            sec.contentHtml
+                          ));
+
+                      return (
+                        <div
+                          key={sec.id}
+                          className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:border-sky-300/15 dark:bg-[#101e34]/80"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNoteExpandedSections((prev) => ({
+                                ...prev,
+                                [sec.id]: !isExpanded,
+                              }))
+                            }
+                            className="flex w-full items-center justify-between gap-2 bg-slate-100/70 px-3 py-2 text-left transition hover:bg-slate-100 dark:bg-[#162844] dark:hover:bg-[#1c3254]"
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+                              {isExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              )}
+                              <span className="truncate">{sec.title}</span>
+                            </span>
+                            {!hasBody && (
+                              <span className="shrink-0 text-[10px] italic text-slate-400">
+                                Trống
+                              </span>
+                            )}
+                          </button>
+                          {isExpanded && (
+                            <div className="px-3.5 py-3">
+                              {hasBody ? (
+                                <RichNoteRenderer
+                                  html={sec.contentHtml}
+                                  sectionId={sec.id}
+                                  highlightQuery={noteContentSearch}
+                                  className={RICH_NOTE_PROSE_CLASS}
+                                />
+                              ) : (
+                                <p className="text-xs italic text-slate-400">
+                                  Mục này chưa có nội dung.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Modal: Send Question to Sổ Hỏi Thầy/Cô */}
