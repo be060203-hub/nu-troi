@@ -20,7 +20,6 @@ import {
   Layers,
   Play,
   Plus,
-  RefreshCw,
   Search,
   Shuffle,
   Square,
@@ -182,9 +181,7 @@ function ExamsPageContent() {
     visibleExamPapers,
     quizBank,
     mobileMode,
-    quizSyncing: syncingNow,
     quizSyncError: syncErrorMsg,
-    syncQuizBankFromCloud: runCloudSync,
     saveQuizToBank,
     removeQuizFromBank,
     addExamPaper,
@@ -1617,19 +1614,6 @@ function ExamsPageContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void runCloudSync()}
-            disabled={syncingNow}
-            title="Đồng bộ đề thi mới nhất từ Cloud"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${syncingNow ? "animate-spin" : ""}`}
-            />
-            Đồng bộ
-          </button>
-
           <button
             type="button"
             onClick={() => setComposerOpen(true)}

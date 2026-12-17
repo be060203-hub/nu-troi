@@ -25,7 +25,6 @@ import {
   Pill,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Sparkles,
   Stethoscope,
@@ -1319,14 +1318,14 @@ export function StudyNoteWorkspace({
                               : `Đã lưu ${saveBadgeTime || ""}`}
                           </span>
                         )}
-                        <Tooltip label="Lưu & đóng chế độ sửa" shortcut="Ctrl+S để lưu nhanh">
+                        <Tooltip label="Đóng chế độ sửa (nội dung đã tự động lưu)">
                           <button
                             type="button"
                             onClick={() => saveEditing(sec, false)}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
-                            <Save className="h-3 w-3" />
-                            <span>Lưu<span className="hidden md:inline"> mục này</span></span>
+                            <Check className="h-3 w-3" />
+                            <span>Xong</span>
                           </button>
                         </Tooltip>
                         <button

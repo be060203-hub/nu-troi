@@ -7,18 +7,20 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Eraser,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Flag,
   FolderOpen,
-  Highlighter,
   ImagePlus,
   Link2,
   Loader2,
+  Maximize2,
   MessageCircleQuestion,
+  Minimize2,
+  PanelTopClose,
+  PanelTopOpen,
   Pencil,
   Plus,
   Redo2,
@@ -47,7 +49,6 @@ import {
 import {
   loadMemberHighlightColor,
   loadQuizAttempt,
-  saveMemberHighlightColor,
   saveQuizAttempt,
   saveQuizBankItem,
   type HighlightColor,
@@ -127,8 +128,6 @@ const HIGHLIGHT_STYLES: Record<
   },
 };
 
-const COLOR_ORDER: HighlightColor[] = ["yellow", "green", "pink", "blue", "red"];
-
 type FilterMode = "all" | "noted" | "flagged" | "edited" | "marked";
 
 interface QuestionEditDraft {
@@ -164,52 +163,6 @@ function deepCloneSnapshot(snap: HistorySnapshot): HistorySnapshot {
   return JSON.parse(JSON.stringify(snap));
 }
 
-function renderHighlightedText(
-  text: string,
-  highlights: TextHighlight[],
-  onRemoveHighlight: (phrase: string) => void
-): React.ReactNode {
-  if (!highlights || highlights.length === 0) return text;
-
-  const valid = highlights
-    .filter((h) => h.text && h.text.trim().length > 0)
-    .sort((a, b) => b.text.length - a.text.length);
-
-  if (valid.length === 0) return text;
-
-  const escaped = valid.map((h) =>
-    h.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  );
-  const regex = new RegExp(`(${escaped.join("|")})`, "g");
-  const colorByPhrase = new Map<string, HighlightColor>();
-  for (const h of valid) {
-    if (!colorByPhrase.has(h.text)) {
-      colorByPhrase.set(h.text, h.color || "yellow");
-    }
-  }
-
-  const parts = text.split(regex);
-  return parts.map((part, idx) => {
-    const color = colorByPhrase.get(part);
-    if (color) {
-      return (
-        <mark
-          key={idx}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemoveHighlight(part);
-          }}
-          title="Bấm vào để bỏ highlight đoạn này"
-          className={`cursor-pointer rounded px-0.5 transition hover:opacity-75 ${HIGHLIGHT_STYLES[color].markClass}`}
-        >
-          {part}
-        </mark>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
-
 const MD_IMAGE_REGEX = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 
 function extractMarkdownImages(text: string): Array<{ raw: string; alt: string; url: string }> {
@@ -223,12 +176,10 @@ function extractMarkdownImages(text: string): Array<{ raw: string; alt: string; 
 
 function renderRichQuizContent(
   text: string,
-  highlights: TextHighlight[],
-  onRemoveHighlight: (phrase: string) => void,
   onZoomImage: (url: string) => void
 ): React.ReactNode {
   if (!text || !text.includes("![")) {
-    return renderHighlightedText(text, highlights, onRemoveHighlight);
+    return text;
   }
   const nodes: React.ReactNode[] = [];
   let lastIdx = 0;
@@ -236,10 +187,9 @@ function renderRichQuizContent(
   for (const match of text.matchAll(MD_IMAGE_REGEX)) {
     const start = match.index ?? 0;
     if (start > lastIdx) {
-      const before = text.slice(lastIdx, start);
       nodes.push(
         <React.Fragment key={`txt-${imgIdx}-${lastIdx}`}>
-          {renderHighlightedText(before, highlights, onRemoveHighlight)}
+          {text.slice(lastIdx, start)}
         </React.Fragment>
       );
     }
@@ -265,10 +215,9 @@ function renderRichQuizContent(
     imgIdx += 1;
   }
   if (lastIdx < text.length) {
-    const after = text.slice(lastIdx);
     nodes.push(
       <React.Fragment key={`txt-end-${lastIdx}`}>
-        {renderHighlightedText(after, highlights, onRemoveHighlight)}
+        {text.slice(lastIdx)}
       </React.Fragment>
     );
   }
@@ -341,12 +290,44 @@ export function ExamQuizRunner({
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
   const noteUndoCapturedRef = useRef<Record<string, boolean>>({});
 
-  // Toast feedback (save / undo / redo / reset)
+  // Toast feedback (undo / redo / reset / grade)
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Highlight toolbar state
+  // Fullscreen & hideable top header state
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore browser fullscreen denial
+    }
+  };
+
+  const handleCloseRunner = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    onClose();
+  };
+
+  // Store & member state
   const {
     state,
     activeMember,
@@ -365,17 +346,11 @@ export function ExamQuizRunner({
     assignedTo: string;
     subjectId: string;
   } | null>(null);
-  const [highlightEnabled, setHighlightEnabled] = useState(true);
-  const [activeColor, setActiveColor] = useState<HighlightColor>(() =>
+  const [activeColor] = useState<HighlightColor>(() =>
     loadMemberHighlightColor(activeMember.id)
   );
   const [teamAttempts, setTeamAttempts] = useState<SharedMemberQuizAttempt[]>([]);
   const [showTeamHighlights, setShowTeamHighlights] = useState(true);
-
-  const handleSelectMemberColor = (color: HighlightColor) => {
-    setActiveColor(color);
-    saveMemberHighlightColor(activeMember.id, color);
-  };
 
   // Load & subscribe to teammates' shared highlights/answers in real time
   useEffect(() => {
@@ -818,24 +793,11 @@ export function ExamQuizRunner({
     }
   };
 
-  // Explicit "Lưu đề đã làm" button
-  const handleManualSave = () => {
-    saveQuizBankItem(quiz);
-    saveQuizAttempt(attempt);
-    onUpdateQuiz?.(quiz);
-    const nowStr = new Date().toLocaleTimeString("vi-VN", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    setLastSavedTime(nowStr);
-    showToast(`Đã lưu đề đã làm lúc ${nowStr}`);
-  };
-
-  // Explicit "Làm lại đề" button (clear all highlights & marked answers, reversible via Ctrl+Z!)
+  // Explicit "Làm lại đề" button (clear all marked answers & grading, reversible via Ctrl+Z!)
   const handleResetAttempt = () => {
     if (
       !window.confirm(
-        "Xóa toàn bộ highlight và đáp án bạn đã đánh dấu để làm lại từ đầu? (Các chỉnh sửa đề/lời giải và ghi chú cá nhân vẫn được giữ nguyên; nếu bấm nhầm bạn có thể nhấn Ctrl+Z để hoàn tác)."
+        "Xóa toàn bộ đáp án bạn đã chọn để làm lại từ đầu? (Các chỉnh sửa đề/lời giải và ghi chú cá nhân vẫn được giữ nguyên; nếu bấm nhầm bạn có thể nhấn Ctrl+Z để hoàn tác)."
       )
     ) {
       return;
@@ -852,7 +814,7 @@ export function ExamQuizRunner({
       gradedQuestionIds: [],
       updatedAt: new Date().toISOString(),
     }));
-    showToast("Đã xóa highlight cũ — sẵn sàng làm lại (Ctrl+Z để hoàn tác)");
+    showToast("Đã xóa đáp án đã chọn — sẵn sàng làm lại (Ctrl+Z để hoàn tác)");
   };
 
   // Toggle marking an option as "Ans của tôi"
@@ -868,87 +830,6 @@ export function ExamQuizRunner({
         next[qId] = opt;
       }
       return { ...prev, selectedAnswers: next, gradedQuestionIds: nextGraded };
-    });
-  };
-
-  // Highlight selected text inside stem or any option A/B/C/D
-  const handleMouseUpHighlight = (
-    qId: string,
-    zone: "stem" | QuizOptionKey
-  ) => {
-    if (!highlightEnabled || typeof window === "undefined") return;
-    const selection = window.getSelection();
-    const raw = selection?.toString() || "";
-    const selected = raw.trim();
-    if (!selected || selected.length < 2 || selected.length > 260) return;
-    if (selected.includes("\n")) return;
-
-    pushUndoSnapshot(quiz, attempt);
-    setAttempt((prev) => {
-      const allQ = prev.textHighlights || {};
-      const qMap = allQ[qId] || {};
-      const currentList = qMap[zone] || [];
-
-      const existingIdx = currentList.findIndex((h) => h.text === selected);
-      let nextList: TextHighlight[];
-      if (existingIdx >= 0) {
-        nextList = currentList.map((h, i) =>
-          i === existingIdx ? { ...h, color: activeColor } : h
-        );
-      } else {
-        nextList = [...currentList, { text: selected, color: activeColor }];
-      }
-
-      return {
-        ...prev,
-        textHighlights: {
-          ...allQ,
-          [qId]: {
-            ...qMap,
-            [zone]: nextList,
-          },
-        },
-      };
-    });
-
-    selection?.removeAllRanges();
-  };
-
-  const removeTextHighlight = (
-    qId: string,
-    zone: "stem" | QuizOptionKey,
-    phrase: string
-  ) => {
-    pushUndoSnapshot(quiz, attempt);
-    setAttempt((prev) => {
-      const allQ = prev.textHighlights || {};
-      const qMap = allQ[qId] || {};
-      const currentList = qMap[zone] || [];
-      return {
-        ...prev,
-        textHighlights: {
-          ...allQ,
-          [qId]: {
-            ...qMap,
-            [zone]: currentList.filter((h) => h.text !== phrase),
-          },
-        },
-      };
-    });
-  };
-
-  const clearQuestionHighlights = (qId: string) => {
-    pushUndoSnapshot(quiz, attempt);
-    setAttempt((prev) => {
-      const nextHighlights = { ...(prev.textHighlights || {}) };
-      delete nextHighlights[qId];
-      const nextSelected = { ...prev.selectedAnswers };
-      delete nextSelected[qId];
-      return {
-        ...prev,
-        textHighlights: nextHighlights,
-        selectedAnswers: nextSelected,
-      };
     });
   };
 
@@ -1279,7 +1160,64 @@ export function ExamQuizRunner({
 
   return (
     <div data-quiz-runner-open="true" className="fixed inset-0 z-50 flex flex-col bg-slate-100 text-slate-900 dark:bg-[#0f1c30] dark:text-slate-100">
+      {/* Floating Top-Right Bar when Top Header is Hidden */}
+      {headerHidden && (
+        <div className="fixed right-4 top-3 z-[55] flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur-md dark:border-sky-300/25 dark:bg-[#13233d]/95">
+          <button
+            type="button"
+            onClick={() => setHeaderHidden(false)}
+            title="Hiện lại thanh công cụ trên cùng"
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700"
+          >
+            <PanelTopOpen className="h-3.5 w-3.5" />
+            <span>Hiện thanh trên</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleGradeSelectedQuestions}
+            title="Chấm điểm các câu đã chọn"
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-200"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {stats.gradedTotal > 0 ? (
+              <span>
+                {stats.gradedCorrect}/{stats.gradedTotal}
+              </span>
+            ) : (
+              <span className="hidden sm:inline">Chấm điểm</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            title={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleCloseRunner}
+            title="Đóng đề thi"
+            className="inline-flex items-center justify-center rounded-lg bg-slate-800 p-1.5 text-white hover:bg-slate-900"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {headerHidden && toastMsg && (
+        <div className="fixed left-1/2 top-3 z-[55] -translate-x-1/2 rounded-lg bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
+          {toastMsg}
+        </div>
+      )}
+
       {/* Sticky Top Header */}
+      {!headerHidden && (
       <header className="border-b border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-sky-300/15 dark:bg-[#13233d]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
@@ -1287,11 +1225,6 @@ export function ExamQuizRunner({
               <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100">
                 {quiz.title}
               </h2>
-              {lastSavedTime && (
-                <span className="rounded-md bg-emerald-50 dark:bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                  Đã lưu {lastSavedTime}
-                </span>
-              )}
               {toastMsg && (
                 <span className="rounded-md bg-slate-900 px-2.5 py-0.5 text-[11px] font-medium text-white">
                   {toastMsg}
@@ -1379,23 +1312,12 @@ export function ExamQuizRunner({
               <Redo2 className="h-3.5 w-3.5" />
             </button>
 
-            {/* Save progress */}
-            <button
-              type="button"
-              onClick={handleManualSave}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-              title="Lưu toàn bộ highlight, ghi chú và chỉnh sửa đề/lời giải"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Lưu đề đã làm
-            </button>
-
-            {/* Restart / Clear highlights */}
+            {/* Restart / Clear answers */}
             <button
               type="button"
               onClick={handleResetAttempt}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
-              title="Xóa hết highlight và ans cũ để làm lại từ đầu"
+              title="Xóa hết đáp án đã chọn để làm lại từ đầu"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Làm lại đề
@@ -1481,7 +1403,34 @@ export function ExamQuizRunner({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => setHeaderHidden(true)}
+              title="Ẩn thanh trên cùng để tối ưu hiển thị"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+            >
+              <PanelTopClose className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Ẩn thanh trên</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              title={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                isFullscreen
+                  ? "border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCloseRunner}
               className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
             >
               <X className="h-3.5 w-3.5" />
@@ -1629,45 +1578,9 @@ export function ExamQuizRunner({
           </div>
         )}
 
-        {/* Second row: Highlighter Controls + Search + Filters */}
+        {/* Second row: Team Answers + Search + Filters */}
         <div className="mx-auto mt-2.5 flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setHighlightEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                highlightEnabled
-                  ? "border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200"
-                  : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400"
-              }`}
-            >
-              <Highlighter className="h-3.5 w-3.5" />
-              Bút Highlight: {highlightEnabled ? "BẬT" : "TẮT"}
-            </button>
-
-            {highlightEnabled && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Màu của {activeMember.shortName}:
-                </span>
-                {COLOR_ORDER.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => handleSelectMemberColor(c)}
-                    title={`Đặt màu cố định: ${HIGHLIGHT_STYLES[c].label}`}
-                    className={`h-4 w-4 rounded-full border-2 transition ${
-                      HIGHLIGHT_STYLES[c].dotClass
-                    } ${
-                      activeColor === c
-                        ? "scale-110 ring-2 ring-sky-400 ring-offset-1 dark:ring-offset-slate-800"
-                        : "opacity-60 hover:opacity-100"
-                    }`}
-                  />
-                ))}
-              </div>
-            )}
-
             {teamAttempts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1678,7 +1591,7 @@ export function ExamQuizRunner({
                       ? "border-sky-400/50 bg-sky-50 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200"
                       : "border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
                   }`}
-                  title="Bật/tắt hiển thị highlight của các thành viên khác trong khối"
+                  title="Bật/tắt hiển thị đáp án đã chọn của các thành viên khác trong khối"
                 >
                   <Users className="h-3 w-3" />
                   Nhóm ({teamAttempts.length})
@@ -1793,6 +1706,7 @@ export function ExamQuizRunner({
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-5 overflow-hidden px-4 py-4">
@@ -1889,10 +1803,6 @@ export function ExamQuizRunner({
               );
               const noteValue = attempt.notes?.[q.id] || "";
               const isNoteVisible = Boolean(openNotes[q.id] || noteValue.trim());
-              const qHighlights = attempt.textHighlights?.[q.id] || {};
-              const hasAnyHighlight =
-                Boolean(markedOpt) ||
-                Object.values(qHighlights).some((arr) => arr.length > 0);
               const isEditingThis = editingId === q.id && editDraft !== null;
 
               return (
@@ -2251,7 +2161,7 @@ export function ExamQuizRunner({
                             {isGradedWrong && (
                               <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-500/25 dark:text-rose-200">
                                 <XCircle className="h-3.5 w-3.5" />
-                                Sai (Chọn {markedOpt} · ĐA: {q.correctAnswer})
+                                Sai (Chọn {markedOpt})
                               </span>
                             )}
                             {markedOpt && !isGradedCorrect && !isGradedWrong && (
@@ -2313,40 +2223,14 @@ export function ExamQuizRunner({
                             >
                               <Flag className="h-3.5 w-3.5" />
                             </button>
-
-                            {hasAnyHighlight && (
-                              <button
-                                type="button"
-                                onClick={() => clearQuestionHighlights(q.id)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:bg-[#21385e] dark:hover:text-white"
-                                title="Xóa highlight của câu này"
-                              >
-                                <Eraser className="h-3.5 w-3.5" />
-                              </button>
-                            )}
                           </div>
                         </div>
 
                         {/* Unified Question + 4 Options Block */}
                         <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-3.5 dark:border-sky-300/15 dark:bg-[#101e34]/85 sm:p-4">
-                          <div
-                            onMouseUp={() =>
-                              handleMouseUpHighlight(q.id, "stem")
-                            }
-                            className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 dark:text-slate-100 select-text"
-                          >
+                          <div className="whitespace-pre-line text-[15px] font-medium leading-relaxed text-slate-900 dark:text-slate-100">
                             {renderRichQuizContent(
                               q.stem || "(Chưa có nội dung câu hỏi)",
-                              [
-                                ...(qHighlights.stem || []),
-                                ...(showTeamHighlights
-                                  ? teamAttempts
-                                      .filter((ta) => ta.memberId !== activeMember.id)
-                                      .flatMap((ta) => ta.textHighlights?.[q.id]?.stem || [])
-                                  : []),
-                              ],
-                              (phrase) =>
-                                removeTextHighlight(q.id, "stem", phrase),
                               (url) => setZoomedImageUrl(url)
                             )}
                           </div>
@@ -2355,10 +2239,10 @@ export function ExamQuizRunner({
                             {OPTION_KEYS.map((key) => {
                               const isMarked = markedOpt === key;
                               const isCorrectOpt = Boolean(
-                                isGraded && q.correctAnswer && key === q.correctAnswer
+                                isGradedCorrect && key === q.correctAnswer
                               );
                               const isWrongPickedOpt = Boolean(
-                                isGraded && q.correctAnswer && isMarked && key !== q.correctAnswer
+                                isGradedWrong && isMarked
                               );
                               const myStyle = HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
                               const otherPickers = showTeamHighlights
@@ -2368,15 +2252,6 @@ export function ExamQuizRunner({
                                       ta.selectedAnswers?.[q.id] === key
                                   )
                                 : [];
-                              const teamOptHighlights: TextHighlight[] = showTeamHighlights
-                                ? teamAttempts
-                                    .filter((ta) => ta.memberId !== activeMember.id)
-                                    .flatMap((ta) => ta.textHighlights?.[q.id]?.[key] || [])
-                                : [];
-                              const mergedOptHighlights = [
-                                ...(qHighlights[key] || []),
-                                ...teamOptHighlights,
-                              ];
                               const rowHighlightClass = isCorrectOpt
                                 ? "bg-emerald-50/95 border-l-4 border-emerald-500 dark:bg-emerald-500/20 dark:border-emerald-400"
                                 : isWrongPickedOpt
@@ -2390,16 +2265,23 @@ export function ExamQuizRunner({
                               return (
                                 <div
                                   key={key}
-                                  className={`group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${rowHighlightClass}`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleMarkedOption(q.id, key)}
-                                    title={
-                                      isMarked
-                                        ? "Bấm để bỏ đánh dấu ans của tôi"
-                                        : "Bấm để highlight phương án này là ans của tôi"
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => toggleMarkedOption(q.id, key)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      toggleMarkedOption(q.id, key);
                                     }
+                                  }}
+                                  title={
+                                    isMarked
+                                      ? "Bấm để bỏ chọn phương án này"
+                                      : "Bấm vào ô để chọn phương án này"
+                                  }
+                                  className={`group flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 transition select-none ${rowHighlightClass}`}
+                                >
+                                  <span
                                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
                                       isCorrectOpt
                                         ? "bg-emerald-600 text-white shadow-sm"
@@ -2411,20 +2293,12 @@ export function ExamQuizRunner({
                                     }`}
                                   >
                                     {key}
-                                  </button>
+                                  </span>
 
-                                  <div
-                                    onMouseUp={() =>
-                                      handleMouseUpHighlight(q.id, key)
-                                    }
-                                    className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 select-text"
-                                  >
+                                  <div className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
                                     <div>
                                       {renderRichQuizContent(
                                         q.options[key] || "(Trống)",
-                                        mergedOptHighlights,
-                                        (phrase) =>
-                                          removeTextHighlight(q.id, key, phrase),
                                         (url) => setZoomedImageUrl(url)
                                       )}
                                     </div>
@@ -2579,8 +2453,6 @@ export function ExamQuizRunner({
                               <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                                 {renderRichQuizContent(
                                   q.explanation,
-                                  [],
-                                  () => {},
                                   (url) => setZoomedImageUrl(url)
                                 )}
                               </div>
