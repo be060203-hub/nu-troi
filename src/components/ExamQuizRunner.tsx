@@ -60,6 +60,7 @@ import {
   type QuizAttempt,
   type QuizBankItem,
   type QuizOptionKey,
+  type QuizOptionsMap,
   type QuizQuestion,
   type QuizSourceExam,
 } from "@/types/quiz";
@@ -76,6 +77,7 @@ interface HistorySnapshot {
 }
 
 const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+const ALL_OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D", "E"];
 const MAX_HISTORY = 60;
 const GROUP_ATTEMPT_MEMBER_ID = "__group_shared__";
 
@@ -136,7 +138,7 @@ type FilterMode = "all" | "noted" | "flagged" | "edited" | "marked";
 
 interface QuestionEditDraft {
   stem: string;
-  options: Record<QuizOptionKey, string>;
+  options: QuizOptionsMap;
   correctAnswer: QuizOptionKey | null;
   explanation: string;
   referenceSource: string;
@@ -862,6 +864,7 @@ export function ExamQuizRunner({
         q.options.B,
         q.options.C,
         q.options.D,
+        q.options.E || "",
         q.explanation,
         q.referenceSource,
         q.questionSource || "",
@@ -1066,7 +1069,7 @@ export function ExamQuizRunner({
       }
       return {
         ...prev,
-        options: { ...prev.options, [field]: strip(prev.options[field]) },
+        options: { ...prev.options, [field]: strip(prev.options[field] || "") },
       };
     });
   };
@@ -1134,6 +1137,9 @@ export function ExamQuizRunner({
           B: editDraft.options.B.trim(),
           C: editDraft.options.C.trim(),
           D: editDraft.options.D.trim(),
+          ...(editDraft.options.E?.trim()
+            ? { E: editDraft.options.E.trim() }
+            : {}),
         },
         originalCorrectAnswer: originalAns,
         correctAnswer: editDraft.correctAnswer,
@@ -1233,6 +1239,7 @@ export function ExamQuizRunner({
       `B. ${q.options.B}`,
       `C. ${q.options.C}`,
       `D. ${q.options.D}`,
+      ...(q.options.E?.trim() ? [`E. ${q.options.E}`] : []),
     ].join("\n");
     setAskClinicModal({
       questionText: body,
@@ -2039,8 +2046,11 @@ export function ExamQuizRunner({
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
                           4 phương án A, B, C, D (hỗ trợ dán ảnh Ctrl+V hoặc bấm biểu tượng ảnh):
                         </label>
-                        {OPTION_KEYS.map((key) => {
-                          const optImgs = extractMarkdownImages(editDraft.options[key]);
+                        {(editDraft.options.E !== undefined
+                          ? ALL_OPTION_KEYS
+                          : OPTION_KEYS
+                        ).map((key) => {
+                          const optImgs = extractMarkdownImages(editDraft.options[key] || "");
                           return (
                             <div key={key} className="space-y-1">
                               <div className="flex items-center gap-2">
@@ -2049,7 +2059,7 @@ export function ExamQuizRunner({
                                 </span>
                                 <input
                                   type="text"
-                                  value={editDraft.options[key]}
+                                  value={editDraft.options[key] || ""}
                                   onPaste={(e) => void handlePasteImageForField(e, key)}
                                   onChange={(e) =>
                                     setEditDraft({
@@ -2116,7 +2126,10 @@ export function ExamQuizRunner({
                           Đáp án đúng chuẩn nhất:
                         </label>
                         <div className="flex flex-wrap items-center gap-2">
-                          {OPTION_KEYS.map((opt) => (
+                          {(editDraft.options.E?.trim()
+                            ? ALL_OPTION_KEYS
+                            : OPTION_KEYS
+                          ).map((opt) => (
                             <button
                               key={opt}
                               type="button"
@@ -2367,7 +2380,9 @@ export function ExamQuizRunner({
                           </div>
 
                           <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
-                            {OPTION_KEYS.map((key) => {
+                            {ALL_OPTION_KEYS.filter(
+                              (k) => k !== "E" || Boolean(q.options?.E?.trim())
+                            ).map((key) => {
                               const isMarked = markedOpt === key;
                               const isCorrectOpt = Boolean(
                                 isGradedCorrect && key === q.correctAnswer

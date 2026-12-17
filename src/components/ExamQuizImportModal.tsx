@@ -20,7 +20,7 @@ import {
 import { getSupabaseClient } from "@/lib/supabase";
 import { uploadNoteImage } from "@/lib/supabaseSync";
 import type { ExamPaper, ExamScope, Section, Subject, Topic } from "@/types";
-import type { QuizBankItem, QuizOptionKey, QuizQuestion } from "@/types/quiz";
+import type { QuizBankItem, QuizOptionKey, QuizOptionsMap, QuizQuestion } from "@/types/quiz";
 import {
   parseQuizFromText,
   SAMPLE_GOOGLE_DOC_TEMPLATE,
@@ -65,7 +65,7 @@ type AddMode = "txt" | "manual";
 interface ManualQuestionDraft {
   id: string;
   stem: string;
-  options: Record<QuizOptionKey, string>;
+  options: QuizOptionsMap;
   correctAnswer: QuizOptionKey | null;
   explanation: string;
   referenceSource: string;

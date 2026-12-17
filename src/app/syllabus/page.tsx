@@ -774,10 +774,17 @@ function UnifiedDocumentsContent() {
                 type="date"
                 aria-label="Đặt deadline bài soạn"
                 value={noteDeadline || ""}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // Fallback for browsers without showPicker
+                  }
+                }}
                 onChange={(e) =>
                   setStudyNoteDeadline(topic.id, e.target.value || null)
                 }
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
               />
             </div>
             {noteDeadline && (
@@ -1170,28 +1177,6 @@ function UnifiedDocumentsContent() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {group.dateISO && (
-                            <label
-                              className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
-                              title="Đổi ngày deadline cho toàn bộ bài trong mốc này"
-                            >
-                              <Edit3 className="h-3 w-3 shrink-0" />
-                              Sửa deadline
-                              <input
-                                type="date"
-                                aria-label="Sửa deadline mốc này"
-                                value={group.dateISO}
-                                onChange={(e) => {
-                                  const nextDate = e.target.value;
-                                  if (!nextDate || nextDate === group.dateISO) return;
-                                  group.items.forEach((it) =>
-                                    setStudyNoteDeadline(it.topic.id, nextDate)
-                                  );
-                                }}
-                                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                              />
-                            </label>
-                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1199,8 +1184,12 @@ function UnifiedDocumentsContent() {
                             }
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500"
                           >
-                            <Plus className="h-3 w-3" />
-                            {group.dateISO ? "Thêm bài vào mốc này" : "Chia deadline"}
+                            {group.dateISO ? (
+                              <Edit3 className="h-3 w-3" />
+                            ) : (
+                              <Plus className="h-3 w-3" />
+                            )}
+                            {group.dateISO ? "Chỉnh sửa" : "Chia deadline"}
                           </button>
                         </div>
                       </div>

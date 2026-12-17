@@ -6,7 +6,7 @@ import type {
   TextHighlight,
 } from "@/types/quiz";
 
-const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D", "E"];
 
 const HIGHLIGHT_BG_HEX: Record<HighlightColor, string> = {
   yellow: "#fef08a",
@@ -91,7 +91,10 @@ export function exportQuizToGoogleDoc(
 
       const stemHtml = applyHtmlHighlights(q.stem, stemHighlights);
 
-      const optionsHtml = OPTION_KEYS.map((k) => {
+      const visibleOptionKeys = OPTION_KEYS.filter(
+        (k) => k !== "E" || Boolean(q.options?.E?.trim())
+      );
+      const optionsHtml = visibleOptionKeys.map((k) => {
         const optHighlights = qHighlights[k] || [];
         const textHtml = applyHtmlHighlights(q.options[k] || "", optHighlights);
         const isPicked = picked === k;
@@ -263,7 +266,8 @@ export function exportQuizToMarkdown(
     const num = q.number || idx + 1;
     lines.push(`### Câu ${num}. ${q.stem || ""}`.trim());
     for (const key of OPTION_KEYS) {
-      lines.push(`${key}. ${q.options?.[key] || ""}`.trimEnd());
+      if (key === "E" && !q.options?.E?.trim()) continue;
+      lines.push(`- ${key}. ${q.options?.[key] || ""}`.trimEnd());
     }
     if (q.correctAnswer) {
       lines.push(`Đáp án: ${q.correctAnswer}`);

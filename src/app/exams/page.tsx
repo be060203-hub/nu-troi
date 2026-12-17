@@ -60,6 +60,7 @@ import {
   mergeQuizSourceExams,
   type QuizBankItem,
   type QuizOptionKey,
+  type QuizOptionsMap,
   type QuizQuestion,
   type QuizSourceExam,
 } from "@/types/quiz";
@@ -106,7 +107,7 @@ interface ExamsViewState {
 }
 
 const GENERAL_KEY = "__general_exams__";
-const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
+const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D", "E"];
 
 function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items];
@@ -117,38 +118,41 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
-function shouldKeepOptionOrder(options: Record<QuizOptionKey, string>): boolean {
+function shouldKeepOptionOrder(options: QuizOptionsMap): boolean {
   const combined = OPTION_KEYS.map((k) => normalizeVN(options[k] || "")).join(" | ");
   return (
     combined.includes("tat ca deu dung") ||
     combined.includes("tat ca deu sai") ||
+    combined.includes("tat ca cac benh ly tren") ||
     combined.includes("ca a va b") ||
     combined.includes("a va b deu") ||
     combined.includes("a, b, c deu") ||
+    combined.includes("a,b,c dung") ||
     combined.includes("cac cau tren deu")
   );
 }
 
 function shuffleQuestionOptions(q: QuizQuestion): QuizQuestion {
   const activeKeys = OPTION_KEYS.filter(
-    (k) => typeof q.options?.[k] === "string" && q.options[k].trim().length > 0
+    (k) => typeof q.options?.[k] === "string" && (q.options[k] || "").trim().length > 0
   );
   if (activeKeys.length < 2 || shouldKeepOptionOrder(q.options)) {
     return { ...q, options: { ...q.options } };
   }
 
   const shuffledOldKeys = shuffleArray(activeKeys);
-  const newOptions: Record<QuizOptionKey, string> = {
+  const newOptions: QuizOptionsMap = {
     A: q.options.A || "",
     B: q.options.B || "",
     C: q.options.C || "",
     D: q.options.D || "",
+    ...(q.options.E !== undefined ? { E: q.options.E } : {}),
   };
   const oldToNew = new Map<QuizOptionKey, QuizOptionKey>();
 
   activeKeys.forEach((slotKey, idx) => {
     const oldKey = shuffledOldKeys[idx];
-    newOptions[slotKey] = q.options[oldKey];
+    newOptions[slotKey] = q.options[oldKey] || "";
     oldToNew.set(oldKey, slotKey);
   });
 
@@ -1159,9 +1163,16 @@ function ExamsPageContent() {
               <input
                 type="date"
                 value={examDeadline || ""}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // ignore
+                  }
+                }}
                 onChange={(e) => setExamDeadline(paper.id, e.target.value || null)}
                 aria-label="Đặt deadline đề thi"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
               />
             </label>
             {examDeadline && (
@@ -1481,6 +1492,13 @@ function ExamsPageContent() {
                 <input
                   type="date"
                   value={topicDeadline || ""}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // ignore
+                    }
+                  }}
                   onChange={(e) =>
                     setStudyNoteDeadline(
                       topic.id,
@@ -1488,7 +1506,7 @@ function ExamsPageContent() {
                     )
                   }
                   aria-label="Đặt deadline đề thi"
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                 />
               </label>
               {topicDeadline && (
@@ -2198,29 +2216,6 @@ function ExamsPageContent() {
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {group.dateISO && (
-                              <label
-                                className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
-                                title="Đổi ngày deadline đề thi cho toàn bộ bài trong mốc này (tự đồng bộ +1 ngày sang bài soạn & họp sửa đề)"
-                              >
-                                <Edit3 className="h-3 w-3 shrink-0" />
-                                Sửa deadline
-                                <input
-                                  type="date"
-                                  aria-label="Sửa deadline đề thi mốc này"
-                                  value={group.dateISO}
-                                  onChange={(e) => {
-                                    const nextExamDate = e.target.value;
-                                    if (!nextExamDate || nextExamDate === group.dateISO) return;
-                                    const nextNoteDate = addDaysISO(nextExamDate, 1);
-                                    group.items.forEach((it) =>
-                                      setStudyNoteDeadline(it.topic.id, nextNoteDate)
-                                    );
-                                  }}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                                />
-                              </label>
-                            )}
                             {group.dateISO && (
                               <button
                                 type="button"

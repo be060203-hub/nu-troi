@@ -1,6 +1,10 @@
 import { sanitizeExternalUrl } from "@/lib/utils";
 
-export type QuizOptionKey = "A" | "B" | "C" | "D";
+export type QuizOptionKey = "A" | "B" | "C" | "D" | "E";
+
+export type QuizOptionsMap = Record<"A" | "B" | "C" | "D", string> & {
+  E?: string;
+};
 
 export type HighlightColor = "yellow" | "green" | "pink" | "blue" | "red";
 
@@ -13,7 +17,7 @@ export interface QuizQuestion {
   id: string;
   number: number;
   stem: string;
-  options: Record<QuizOptionKey, string>;
+  options: QuizOptionsMap;
   correctAnswer: QuizOptionKey | null;
   explanation: string;
   questionSource: string; // VD: Câu 12 (Trang 2) - Đề Y20B Ca 1

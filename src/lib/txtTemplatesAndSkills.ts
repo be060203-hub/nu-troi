@@ -184,22 +184,23 @@ ${STUDY_NOTE_MD_TEMPLATE.trim()}
 `;
 
 export const AI_SKILL_DE_THI_MD = `---
-name: soan-de-thi-nu-troi
-description: Tổng hợp, biên soạn và giải chi tiết đề thi trắc nghiệm y khoa chuẩn định dạng Markdown (.md) kèm danh sách nguồn đề + link Google Drive để import trực tiếp vào web Nụ Trối.
+name: tong-hop-de-theo-bai-nu-troi
+description: Tổng hợp đề thi nội trú (BSNT) theo từng bài học từ toàn bộ đề trong Google Drive (20–30 câu không trùng, ưu tiên đề mới nhất, giữ nguyên văn 100% đề gốc), kèm danh sách nguồn đề + link Drive ở đầu file và đối chiếu Giáo trình/Slide để import trực tiếp vào web Nụ Trối.
 ---
 
-# Quy tắc soạn đề thi chuẩn Import Web Nụ Trối (.md)
+# Quy tắc tổng hợp & soạn đề thi chuẩn Import Web Nụ Trối (.md)
 
-Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiết đề thi trắc nghiệm để import vào web Nụ Trối:
+Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiết đề thi trắc nghiệm theo bài để import vào web Nụ Trối:
 
 ## 1. Nguyên tắc học thuật & chất lượng
-- **Bám sát đề gốc & không tự chế kiến thức**: Nếu tổng hợp từ đề cũ, giữ nguyên ý hỏi của đề gốc; không dùng lại đáp án chưa kiểm chứng trong đề cũ.
-- **Đối chiếu trực tiếp Giáo trình & Slide**: Mỗi câu hỏi phải có lời giải độc lập, súc tích, chỉ rõ vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
-- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để khi làm bài trên web Nụ Trối có thể mở gọn trên góc trái tựa đề và bấm thẳng vào đối chiếu đề gốc.
+- **Quét toàn bộ đề trong Drive, chọn 20–30 câu không trùng**: Ưu tiên lấy từ các đề **mới nhất** trước (lùi dần về các khóa cũ hơn / trắc nghiệm cuối sách) cho đến khi đạt **tối thiểu 20 câu, tối đa 30 câu** không trùng lặp (trùng giữa các đề thì chỉ giữ 1 bản mới nhất và đầy đủ nhất).
+- **Giữ nguyên văn 100% đề thi gốc**: Chép đúng nguyên văn câu dẫn và các phương án A/B/C/D (hoặc E nếu đề gốc có 5 phương án); không tự ý sửa chữ, không đảo thứ tự đáp án A/B/C/D, loại bỏ mọi ghi chú/gợi ý sinh viên trong phương án.
+- **Sắp xếp tuần tự từng đề (từ mới đến cũ)** và giữ đúng thứ tự câu trong từng đề.
+- **Đối chiếu trực tiếp Giáo trình & Slide**: Kiểm chứng độc lập từng đáp án theo Giáo trình/Slide chính gốc (không chép mù quáng đáp án khoanh sẵn trong đề cũ). Giải thích súc tích vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
+- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để web Nụ Trối hiển thị trong khung Nguồn đề thu gọn ở góc trái tựa đề.
 - **Ghi rõ 2 loại nguồn dưới mỗi câu hỏi**:
-  - \`Nguồn đề:\` Chỉ ghi số câu (kèm số trang nếu có) và tên đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`), **không cần gắn link Drive dưới từng câu**.
-  - \`Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, trang hoặc số slide đối chiếu.
-- **Không lộ đáp án trong phương án**: Loại bỏ mọi ghi chú gợi ý, dấu sao hoặc đánh dấu đáp án ngay trong nội dung A/B/C/D.
+  - \`- Nguồn đề:\` Chỉ ghi số câu (kèm số trang nếu có) và tên đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`), **không gắn link Drive dưới từng câu**.
+  - \`- Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, mục, trang hoặc số slide đối chiếu.
 
 ## 2. Cấu trúc Markdown (.md) bắt buộc
 
@@ -208,10 +209,10 @@ ${EXAM_QUIZ_MD_TEMPLATE.trim()}
 \`\`\`
 
 ## 3. Quy tắc kiểm tra trước khi xuất
-1. Dưới \`# Thông tin đề thi\` có mục \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\`.
-2. Đảm bảo mỗi câu bắt đầu bằng \`### Câu <số>.\` (hoặc \`Câu <số>.\`).
-3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (có dấu gạch đầu dòng \`- \` để tránh bị gộp dòng khi xuất/copy Markdown).
-4. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chỉ 1 ký tự \`A\`, \`B\`, \`C\` hoặc \`D\`).
+1. Dưới \`# Thông tin đề thi\` có đúng các khóa \`- Tiêu đề:\`, \`- Môn:\`, \`- Loại đề:\`, \`- Năm:\`, \`- Khối:\`, và \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\` (không trộn link giáo trình/slide vào dưới \`- Nguồn đề tổng hợp:\`).
+2. Dùng tiêu đề \`## Phần câu hỏi\` và mỗi câu bắt đầu bằng \`### Câu <số>. <Nội dung câu hỏi>\` (có dấu chấm sau số câu).
+3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (và \`- E.\` nếu đề gốc có 5 phương án; có dấu \`- \` để tránh gộp dòng khi xuất/copy Markdown).
+4. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chiếm 1 ký tự \`A\`, \`B\`, \`C\`, \`D\` hoặc \`E\`).
 5. Mỗi câu có đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`- Nguồn tài liệu:\`.
 
 ## 4. Quy cách xuất file

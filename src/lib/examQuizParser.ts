@@ -1,5 +1,5 @@
 import type { ExamScope, StudyTrack } from "@/types";
-import type { QuizOptionKey, QuizQuestion, QuizSourceExam } from "@/types/quiz";
+import type { QuizOptionKey, QuizOptionsMap, QuizQuestion, QuizSourceExam } from "@/types/quiz";
 import { sanitizeExternalUrl } from "@/lib/utils";
 
 export interface ParsedExamMetadata {
@@ -112,12 +112,12 @@ function expandCollapsedQuestionLines(lines: string[]): string[] {
       const s = seg.trim();
       if (!s) continue;
 
-      // If this segment starts with option A. and also has inline B./C./D., split them onto separate lines
+      // If this segment starts with option A. and also has inline B./C./D./E., split them onto separate lines
       if (
         /^(?:[-*]\s+)?A\s*[.)：:]\s+/i.test(s) &&
         /\s+B\s*[.)：:]\s+/i.test(s)
       ) {
-        const optParts = s.split(/\s+(?=[BCD]\s*[.)：:]\s+)/);
+        const optParts = s.split(/\s+(?=[BCDE]\s*[.)：:]\s+)/);
         for (const p of optParts) {
           const pt = p.trim();
           if (pt) result.push(pt);
@@ -208,9 +208,9 @@ function parseMetadata(text: string): ParsedExamMetadata {
     sourceExams: [],
   };
 
-  // Restrict metadata parsing to header section before "## Phần câu hỏi" or first "Câu 1."
+  // Restrict metadata parsing to header section before "## Phần câu hỏi" / "# Danh sách câu hỏi" or first "Câu 1"
   const splitMatch = text.match(
-    /^(?:#{1,3}\s*(?:PHẦN CÂU HỎI|PHAN CAU HOI)\b|(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*1\s*[.:：)\-])/im
+    /^(?:#{1,3}\s*(?:PHẦN CÂU HỎI|PHAN CAU HOI|DANH SÁCH CÂU HỎI|DANH SACH CAU HOI)\b|(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*1(?:\s*[.:：)\-]|\s*$))/im
   );
   const headerText =
     splitMatch && typeof splitMatch.index === "number"
@@ -293,10 +293,15 @@ function parseMetadata(text: string): ParsedExamMetadata {
     }
 
     if (inSourcesBlock) {
-      // Stop if another top-level heading or another metadata key starts
+      // Stop if another top-level heading or another top-level metadata key starts (e.g. "- Giáo trình & Slide đối chiếu:", "- Bài học:", "- Tiêu đề:")
+      const isTopLevelBulletKey =
+        /^[-*]\s+[^[\n]+[:：]\s*$/.test(rawLine) &&
+        !/https?:\/\//i.test(trimmed) &&
+        !/\[[^\]]+\]\([^)]+\)/.test(trimmed);
       if (
         /^#{1,4}\s+/.test(trimmed) ||
-        /^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de|Môn|Mon|Môn học|Mon hoc|Loại đề|Loai de|Phạm vi|Pham vi|Năm|Nam|Năm thi|Nam thi|Khối|Khoi|Khối thi|Khoi thi)\s*[:：]/i.test(
+        isTopLevelBulletKey ||
+        /^(?:[-*]\s+)?(?:Tiêu đề|Tieu de|Tên đề|Ten de|Môn|Mon|Môn học|Mon hoc|Bài học|Bai hoc|Loại đề|Loai de|Phạm vi|Pham vi|Năm|Nam|Năm thi|Nam thi|Khối|Khoi|Khối thi|Khoi thi|Thời gian|Thoi gian|Số câu|So cau|Giáo trình|Giao trinh|Tài liệu|Tai lieu)\b[^:\n]*[:：]/i.test(
           trimmed
         )
       ) {
@@ -355,8 +360,8 @@ function extractAnswerKeyMap(answerSection: string): Record<
     if (currentNum === null) return;
     const block = currentLines.join("\n").trim();
     const ansMatch =
-      block.match(/(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Chọn|Chon)\s*[:：\-]?\s*([ABCD])\b/i) ||
-      block.match(/^(?:Câu|Cau)\s*\d+\s*[:：.\-\s]+\s*([ABCD])\b/i);
+      block.match(/(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Chọn|Chon)\s*[:：\-]?\s*([ABCDE])\b/i) ||
+      block.match(/^(?:Câu|Cau)\s*\d+\s*[:：.\-\s]+\s*([ABCDE])\b/i);
     const correctAnswer = ansMatch ? (ansMatch[1].toUpperCase() as QuizOptionKey) : null;
 
     const qSourceMatch = block.match(/\[(?:Nguồn đề|Nguon de|Nguồn|Nguon)\s*[:：]\s*([^\]]+)\]/i);
@@ -442,7 +447,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
 
     // Track section / TAB labels (ignore standard header headings)
     if (
-      /^#{1,3}\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI|NGUỒN ĐỀ TỔNG HỢP|NGUỒN ĐỀ GỐC|DANH SÁCH ĐỀ GỐC|LINK ĐỀ GỐC)\s*$/i.test(
+      /^#{1,3}\s*(?:THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI|DANH SÁCH CÂU HỎI|NGUỒN ĐỀ TỔNG HỢP|NGUỒN ĐỀ GỐC|DANH SÁCH ĐỀ GỐC|LINK ĐỀ GỐC)\s*$/i.test(
         trimmed
       )
     ) {
@@ -450,19 +455,20 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
     }
     if (
       /^(?:TAB\s+\d+|PHẦN\s+[A-Z0-9]+|===\s*[^=]+===)/i.test(trimmed) &&
-      !/THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI/i.test(trimmed)
+      !/THÔNG TIN ĐỀ THI|PHẦN CÂU HỎI|DANH SÁCH CÂU HỎI/i.test(trimmed)
     ) {
       currentSection = trimmed.replace(/^=+\s*|\s*=+$/g, "").trim();
       continue;
     }
 
-    const qMatch = trimmed.match(/^(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*(\d+)\s*[.:：)\-]\s*(.*)$/i);
+    const qMatch = trimmed.match(/^(?:#{1,4}\s+)?(?:Câu|Cau|Question|Q)\s*(\d+)(?:\s*[.:：)\-]\s*(.*)|\s*)$/i);
     if (qMatch) {
       if (currentBlock) rawBlocks.push(currentBlock);
+      const inlineStem = (qMatch[2] || "").trim();
       currentBlock = {
         number: Number.parseInt(qMatch[1], 10),
         sectionLabel: currentSection,
-        lines: [qMatch[2]],
+        lines: inlineStem ? [inlineStem] : [],
       };
     } else if (/^#{2,3}\s+\S/.test(trimmed)) {
       currentSection = trimmed.replace(/^#{2,3}\s+/, "").trim();
@@ -477,7 +483,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
 
   for (let i = 0; i < rawBlocks.length; i++) {
     const blk = rawBlocks[i];
-    const options: Record<QuizOptionKey, string> = { A: "", B: "", C: "", D: "" };
+    const options: QuizOptionsMap = { A: "", B: "", C: "", D: "" };
     const stemLines: string[] = [];
     let activeField: "stem" | QuizOptionKey | "explanation" | "reference" | "source" = "stem";
     let correctAnswer: QuizOptionKey | null = null;
@@ -491,7 +497,7 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       if (!t) continue;
 
       // Check inline metadata fields
-      const ansMatch = t.match(/^(?:[-*]\s+)?(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Answer)\s*[:：\-]\s*([ABCD])\b(.*)$/i);
+      const ansMatch = t.match(/^(?:[-*]\s+)?(?:Đáp án(?:\s*đúng)?|Dap an(?:\s*dung)?|Answer)\s*[:：\-]\s*([ABCDE])\b(.*)$/i);
       if (ansMatch) {
         correctAnswer = ansMatch[1].toUpperCase() as QuizOptionKey;
         const rest = ansMatch[2].trim();
@@ -527,9 +533,9 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
         continue;
       }
 
-      // Check A. / B. / C. / D. options (only before explanation/reference starts)
-      if (activeField === "stem" || activeField === "A" || activeField === "B" || activeField === "C" || activeField === "D") {
-        const optMatch = t.match(/^(?:[-*]\s+)?([ABCD])\s*[.)：:]\s*(.+)$/i);
+      // Check A. / B. / C. / D. / E. options (only before explanation/reference starts)
+      if (activeField === "stem" || activeField === "A" || activeField === "B" || activeField === "C" || activeField === "D" || activeField === "E") {
+        const optMatch = t.match(/^(?:[-*]\s+)?([ABCDE])\s*[.)：:]\s*(.+)$/i);
         if (optMatch) {
           const key = optMatch[1].toUpperCase() as QuizOptionKey;
           options[key] = optMatch[2].trim();
@@ -541,8 +547,8 @@ export function parseQuizFromText(rawText: string): ParsedQuizDocument {
       // Continuation lines
       if (activeField === "stem") {
         stemLines.push(t);
-      } else if (activeField === "A" || activeField === "B" || activeField === "C" || activeField === "D") {
-        options[activeField] = `${options[activeField]} ${t}`.trim();
+      } else if (activeField === "A" || activeField === "B" || activeField === "C" || activeField === "D" || activeField === "E") {
+        options[activeField] = `${options[activeField] || ""} ${t}`.trim();
       } else if (activeField === "explanation") {
         explanationLines.push(t);
       } else if (activeField === "reference") {
