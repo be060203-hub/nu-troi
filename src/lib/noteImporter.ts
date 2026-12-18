@@ -328,6 +328,9 @@ function inlineMarkdownToHtml(text: string): string {
     }
   );
 
+  // Preserve HTML line breaks (<br>, <br/>, <br />, and escaped &lt;br&gt;)
+  raw = raw.replace(/(?:<br\s*\/?>|&lt;br\s*\/?&gt;)/gi, () => stash("<br />"));
+
   // Preserve Notion inline <span color="...">...</span>, <b>, <i>, <u>, <br>
   raw = raw.replace(
     /<span\s+color=["']([^"']+)["']\s*>([\s\S]*?)<\/span>/gi,
@@ -1233,6 +1236,41 @@ function parseImageFilename(src: string, alt?: string | null): string {
   return (alt || "").trim() || "image.png";
 }
 
+function normalizeLiteralBrTagsInDom(doc: Document) {
+  const literalBrRe = /(?:<br\s*\/?>|&lt;br\s*\/?&gt;)/gi;
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let cur = walker.nextNode();
+  while (cur) {
+    const parentEl = cur.parentElement;
+    if (
+      parentEl &&
+      !parentEl.closest(
+        "code, pre, [data-math-inline], [data-math-block], script, style"
+      ) &&
+      cur.nodeValue &&
+      /(?:<br\s*\/?>|&lt;br\s*\/?&gt;)/i.test(cur.nodeValue)
+    ) {
+      textNodes.push(cur as Text);
+    }
+    cur = walker.nextNode();
+  }
+
+  for (const tn of textNodes) {
+    const val = tn.nodeValue || "";
+    const parts = val.split(literalBrRe);
+    if (parts.length <= 1) continue;
+    const frag = doc.createDocumentFragment();
+    parts.forEach((part, idx) => {
+      if (part) frag.appendChild(doc.createTextNode(part));
+      if (idx < parts.length - 1) {
+        frag.appendChild(doc.createElement("br"));
+      }
+    });
+    tn.replaceWith(frag);
+  }
+}
+
 function normalizeTextDelimitersInDom(doc: Document) {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   const textNodes: Text[] = [];
@@ -1621,6 +1659,9 @@ export function sanitizePastedHtml(
 
   // 1. Extract KaTeX / MathML BEFORE stripping unknown tags!
   extractKatexElements(doc);
+
+  // 1b. Convert literal "<br>" / "&lt;br&gt;" text nodes (outside code/math) into real <br> elements
+  normalizeLiteralBrTagsInDom(doc);
 
   // 2. Unwrap Google Docs docs-internal-guid wrappers
   doc.querySelectorAll('[id^="docs-internal-guid"]').forEach((el) => {
