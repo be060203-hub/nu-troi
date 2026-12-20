@@ -1158,9 +1158,9 @@ function UnifiedDocumentsContent() {
                           {group.dateISO && (
                             <span
                               className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
-                              title="Deadline có đề tự động trước 1 ngày so với deadline bài soạn & họp sửa đề"
+                              title="Deadline có đề tự động trước 3 ngày so với deadline bài soạn & họp sửa đề"
                             >
-                              Có đề: {formatDateVN(addDaysISO(group.dateISO, -1))}
+                              Có đề: {formatDateVN(addDaysISO(group.dateISO, -3))}
                             </span>
                           )}
                           {diff !== null && !isPastReview && (
