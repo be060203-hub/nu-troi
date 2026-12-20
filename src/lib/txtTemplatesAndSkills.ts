@@ -148,23 +148,25 @@ export const AI_SKILL_DE_THI_FILENAME = "SKILL.md";
 
 export const AI_SKILL_SOAN_BAI_MD = `---
 name: soan-bai-nu-troi
-description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng Markdown (.md) phân cấp rõ ràng để import trực tiếp vào web Nụ Trối.
+description: Soạn bài học y khoa ôn thi BSNT chuẩn định dạng Markdown (.md) phân cấp rõ ràng để import trực tiếp vào web Nụ Trối. Giữ đầy đủ nguyên văn tất cả các phần trong tài liệu nguồn (chỉ chỉnh sửa câu từ cho mạch lạc), đề mục linh hoạt tùy theo từng bài.
 ---
 
 # Quy tắc soạn bài chuẩn Import Web Nụ Trối (.md)
 
 Khi người dùng yêu cầu soạn bài học y khoa từ giáo trình, slide bộ môn hoặc tài liệu đính kèm:
 
-## 1. Nguyên tắc học thuật
-- **Bám sát 100% tài liệu nguồn**: Chỉ sử dụng kiến thức từ giáo trình và slide bộ môn người dùng cung cấp. Ghi rõ tên sách/slide và số trang/slide khi nêu mốc số liệu, tiêu chuẩn chẩn đoán, phân độ hoặc phác đồ điều trị.
-- **Không tự bịa đặt**: Không tự suy diễn liều thuốc, tiêu chuẩn hay tỷ lệ % ngoài tài liệu.
+## 1. Nguyên tắc nội dung & độ đầy đủ
+- **Soạn đầy đủ tất cả các phần trong tài liệu nguồn**: Phải soạn trọn vẹn toàn bộ các phần có trong tài liệu người dùng gửi lên hoặc chỉ định muốn soạn. Không tự ý cắt xén, rút gọn quá mức hay bỏ sót chi tiết, số liệu, bảng biểu, ghi chú nguồn, ca lâm sàng hoặc bẫy đề trong tài liệu.
+- **Giữ nguyên văn, chỉ trau chuốt câu từ**: Bám sát và giữ nguyên văn nội dung kiến thức từ tài liệu nguồn; chỉ biên tập, chỉnh sửa câu từ và sắp xếp lại cấu trúc trình bày cho mạch lạc, dễ đọc, đúng chuẩn văn phong y khoa.
+- **Không tự bịa đặt**: Tuyệt đối không tự suy diễn liều thuốc, tiêu chuẩn chẩn đoán, phân độ hay tỷ lệ % ngoài tài liệu nguồn. Ghi rõ tên sách/slide hoặc ký hiệu nguồn nếu tài liệu gốc có nêu.
+- **Đề mục linh hoạt theo từng bài**: Không ép cứng vào một khung mục cố định. Tên và số lượng các đề mục lớn (\`# \`) cũng như mục con (\`### \`) thay đổi linh hoạt theo đúng bố cục và đặc thù của từng bài trong tài liệu gốc.
 
 ## 2. Cấu trúc Markdown (.md) bắt buộc
-- **Mục lớn (\`# \`)**: Mỗi phần lớn bắt đầu bằng đúng 1 dòng \`# <Số thứ tự>. <Tên mục>\` (web Nụ Trối tự động tách mỗi dòng \`# ...\` thành 1 mục Toggle riêng trong Bài soạn chung).
-- **Mục con (\`### \`)**: Khi trong 1 phần lớn có nhiều nhóm ý (VD: *Triệu chứng cơ năng*, *Triệu chứng thực thể*, *Cận lâm sàng*), bắt buộc dùng \`### \` kèm 1 dòng trống phía trước.
+- **Mục lớn (\`# \`)**: Mỗi đề mục lớn bắt đầu bằng đúng 1 dòng \`# <Số thứ tự>. <Tên mục>\` (web Nụ Trối tự động tách mỗi dòng \`# ...\` thành 1 mục Toggle riêng trong Bài soạn chung).
+- **Mục con (\`### \`)**: Khi trong 1 phần lớn có nhiều nhóm ý, bắt buộc dùng \`### \` kèm 1 dòng trống phía trước để phân tách rõ ràng.
 - **Thụt lề nhiều cấp (\`- \`, \`  - \`, \`    - \`)**: Không liệt kê phẳng toàn bộ cùng 1 cấp. Dùng 2 dấu cách cho ý con cấp 2 và 4 dấu cách cho chi tiết cấp 3.
 - **Nhấn mạnh & Định dạng nâng cao**:
-  - In đậm \`**từ khóa**\` cho mốc số liệu, tiêu chuẩn vàng, chẩn đoán xác định.
+  - In đậm \`**từ khóa**\` cho mốc số liệu, tiêu chuẩn vàng, chẩn đoán xác định, điểm quan trọng.
   - Bảng so sánh dùng cú pháp Markdown table \`| Cột 1 | Cột 2 |\`.
   - Công thức toán/lâm sàng dùng LaTeX \`$...$\` (trong dòng) hoặc \`$$...$$\` (khối riêng).
   - Hộp Callout cảnh báo/bẫy đề dùng cú pháp:
@@ -173,7 +175,9 @@ Khi người dùng yêu cầu soạn bài học y khoa từ giáo trình, slide 
     - \`> [!WARNING] Lưu ý lâm sàng...\`
     - \`> [!DANGER] Bẫy đề thi hay gặp...\`
 
-## 3. Mẫu chuẩn bài soạn (.md)
+## 3. Ví dụ minh họa cấu trúc (.md)
+
+*(Số lượng và tên các mục \`# \` thay đổi linh hoạt tùy theo từng bài học cụ thể)*
 
 \`\`\`markdown
 ${STUDY_NOTE_MD_TEMPLATE.trim()}
