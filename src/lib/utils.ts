@@ -714,10 +714,53 @@ export function encodePersonalEventNote(
   return clean ? `${PERSONAL_EVENT_PREFIX} ${clean}` : PERSONAL_EVENT_PREFIX;
 }
 
+export interface MeetingDetails {
+  time: string;
+  location: string;
+  note: string;
+}
+
+const MEETING_META_REGEX = /^\[meeting_meta:(\{.*?\})\]\s*/;
+
+export function parseMeetingDetails(rawNote?: string | null): MeetingDetails {
+  const clean = stripPersonalEventTag(rawNote);
+  const match = clean.match(MEETING_META_REGEX);
+  if (!match) {
+    return { time: "", location: "", note: clean };
+  }
+  const rest = clean.slice(match[0].length).trim();
+  let time = "";
+  let location = "";
+  try {
+    const parsed = JSON.parse(match[1]) as { t?: string; l?: string };
+    if (typeof parsed.t === "string") time = parsed.t.trim();
+    if (typeof parsed.l === "string") location = parsed.l.trim();
+  } catch {
+    // ignore malformed meta
+  }
+  return { time, location, note: rest };
+}
+
+export function encodeMeetingDetails(details: {
+  time?: string;
+  location?: string;
+  note?: string;
+}): string {
+  const time = (details.time || "").trim();
+  const location = (details.location || "").trim();
+  const note = (details.note || "").trim();
+  if (!time && !location) return note;
+  const meta = JSON.stringify({
+    ...(time ? { t: time } : {}),
+    ...(location ? { l: location } : {}),
+  });
+  return note ? `[meeting_meta:${meta}] ${note}` : `[meeting_meta:${meta}]`;
+}
+
 export function getDisplayEventNote(note?: string | null): string {
   const clean = stripPersonalEventTag(note);
   if (clean.startsWith("exam:") || clean.startsWith("topic:")) {
     return "";
   }
-  return clean;
+  return parseMeetingDetails(clean).note;
 }

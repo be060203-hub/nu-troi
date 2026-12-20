@@ -1030,6 +1030,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       topicsByNoteDate.set(noteDate, list);
     }
 
+    // Map any saved overrides for auto-generated group meetings
+    const savedMeetingById = new Map<string, TimelineEvent>();
+    for (const ev of state.timelineEvents) {
+      if (
+        (ev.track || "ngoai") === activeTrack &&
+        ev.id.startsWith("te_auto_group_meeting_")
+      ) {
+        savedMeetingById.set(ev.id, ev);
+      }
+    }
+    const baseEventsFiltered = baseEvents.filter(
+      (ev) => !ev.id.startsWith("te_auto_group_meeting_")
+    );
+
     // 2) Group review meeting ("Buổi họp sửa đề") on every distinct noteDeadline date
     for (const [dateISO, groupItems] of topicsByNoteDate.entries()) {
       const countsBySubject = new Map<string, number>();
@@ -1054,21 +1068,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const moreSuffix =
         groupItems.length > 4 ? ` (+${groupItems.length - 4} bài)` : "";
 
-      derivedEvents.push({
-        id: `te_auto_group_meeting_${dateISO}_${activeTrack}`,
-        title: `Buổi họp sửa đề: ${subjectSummary}`,
-        category: "meeting",
-        startDate: dateISO,
-        endDate: dateISO,
-        timeSlot: "all_day",
-        note: `Đồng bộ từ deadline bài soạn: ${topicPreview}${moreSuffix}`,
-        subjectId: firstSubjectId,
-        track: activeTrack,
-        createdBy: "",
-      });
+      const meetingId = `te_auto_group_meeting_${dateISO}_${activeTrack}`;
+      const savedOverride = savedMeetingById.get(meetingId);
+      const defaultNote = `Đồng bộ từ deadline bài soạn: ${topicPreview}${moreSuffix}`;
+
+      if (savedOverride) {
+        derivedEvents.push({
+          ...savedOverride,
+          title: savedOverride.title?.trim() || `Buổi họp sửa đề: ${subjectSummary}`,
+          category: "meeting",
+          startDate: savedOverride.startDate || dateISO,
+          endDate: savedOverride.endDate || savedOverride.startDate || dateISO,
+          timeSlot: savedOverride.timeSlot || "all_day",
+          note: savedOverride.note || defaultNote,
+          subjectId: savedOverride.subjectId ?? firstSubjectId,
+          track: activeTrack,
+        });
+      } else {
+        derivedEvents.push({
+          id: meetingId,
+          title: `Buổi họp sửa đề: ${subjectSummary}`,
+          category: "meeting",
+          startDate: dateISO,
+          endDate: dateISO,
+          timeSlot: "all_day",
+          note: defaultNote,
+          subjectId: firstSubjectId,
+          track: activeTrack,
+          createdBy: "",
+        });
+      }
     }
 
-    return [...baseEvents, ...derivedEvents];
+    return [...baseEventsFiltered, ...derivedEvents];
   }, [
     state.timelineEvents,
     state.studyNotes,
@@ -2282,12 +2314,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateTimelineEvent = useCallback(
     (event: TimelineEvent) => {
-      setUserState((prev) => ({
-        ...prev,
-        timelineEvents: prev.timelineEvents.map((e) =>
-          e.id === event.id ? event : e
-        ),
-      }));
+      setUserState((prev) => {
+        const exists = prev.timelineEvents.some((e) => e.id === event.id);
+        return {
+          ...prev,
+          timelineEvents: exists
+            ? prev.timelineEvents.map((e) => (e.id === event.id ? event : e))
+            : [...prev.timelineEvents, event],
+        };
+      });
       void persistToCloud((client, userId) =>
         upsertTimelineEventRow(client, event, userId)
       );

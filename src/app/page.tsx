@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Check,
   Lock,
+  MapPin,
   MessageCircleQuestion,
   Pencil,
   Users,
@@ -21,6 +22,7 @@ import {
   formatDateVN,
   getTodayISO,
   isPersonalTimelineEvent,
+  parseMeetingDetails,
   topicHref,
 } from "@/lib/utils";
 import { ClinicQAPanel } from "@/components/ClinicQAPanel";
@@ -49,6 +51,8 @@ type DeadlineItem = {
   badgeLabel: string;
   isPersonal: boolean;
   href: string;
+  meetingTime?: string;
+  meetingLocation?: string;
 };
 
 export default function DashboardPage() {
@@ -257,6 +261,7 @@ export default function DashboardPage() {
           href: "/timeline",
         });
       } else if (!isPersonal && ev.category === "meeting") {
+        const meta = parseMeetingDetails(ev.note);
         group.push({
           id: ev.id,
           title: ev.title,
@@ -266,6 +271,8 @@ export default function DashboardPage() {
           badgeLabel: "Họp sửa đề",
           isPersonal: false,
           href: "/timeline",
+          meetingTime: meta.time || undefined,
+          meetingLocation: meta.location || undefined,
         });
       }
     }
@@ -538,11 +545,18 @@ export default function DashboardPage() {
                       </span>
                       <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {formatDateVN(item.dueDate)}
+                        {item.meetingTime ? ` · ${item.meetingTime}` : ""}
                       </span>
                     </div>
                     <p className="mt-1 truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                       {item.title}
                     </p>
+                    {item.meetingLocation && (
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                        <MapPin className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{item.meetingLocation}</span>
+                      </p>
+                    )}
                   </div>
 
                   <span

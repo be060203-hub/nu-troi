@@ -11,6 +11,7 @@ import {
   Flag,
   Layers,
   Lock,
+  MapPin,
   Plus,
   Search,
   Trash2,
@@ -30,12 +31,14 @@ import type {
 import {
   cn,
   daysBetween,
+  encodeMeetingDetails,
   encodePersonalEventNote,
   formatDateVN,
   getDisplayEventNote,
   getTodayISO,
   isPersonalTimelineEvent,
   normalizeVN,
+  parseMeetingDetails,
   TIME_SLOT_META,
   TIMELINE_EVENT_META,
   TRACK_META,
@@ -141,6 +144,8 @@ export default function TimelinePage() {
   const [evTimeSlot, setEvTimeSlot] = useState<TimelineTimeSlot>("all_day");
   const [evSubjectId, setEvSubjectId] = useState<string>("");
   const [evNotes, setEvNotes] = useState("");
+  const [evMeetingTime, setEvMeetingTime] = useState("");
+  const [evMeetingLocation, setEvMeetingLocation] = useState("");
   const [evIsPersonal, setEvIsPersonal] = useState(false);
 
   // Phase modal state (compact optional)
@@ -185,6 +190,8 @@ export default function TimelinePage() {
     setEvTimeSlot(slot);
     setEvSubjectId("");
     setEvNotes("");
+    setEvMeetingTime("");
+    setEvMeetingLocation("");
     setEvIsPersonal(false);
     setEventModalOpen(true);
   };
@@ -194,10 +201,8 @@ export default function TimelinePage() {
       router.push("/exams");
       return;
     }
-    if (ev.id.startsWith("te_auto_group_meeting_")) {
-      router.push("/syllabus");
-      return;
-    }
+    const meetingMeta =
+      ev.category === "meeting" ? parseMeetingDetails(ev.note) : null;
     setEditingEvent(ev);
     setEvTitle(ev.title);
     setEvCategory(ev.category);
@@ -205,7 +210,9 @@ export default function TimelinePage() {
     setEvEndDate(ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : "");
     setEvTimeSlot(ev.timeSlot || "all_day");
     setEvSubjectId(ev.subjectId || "");
-    setEvNotes(getDisplayEventNote(ev.note));
+    setEvNotes(meetingMeta ? meetingMeta.note : getDisplayEventNote(ev.note));
+    setEvMeetingTime(meetingMeta?.time || "");
+    setEvMeetingLocation(meetingMeta?.location || "");
     setEvIsPersonal(isPersonalTimelineEvent(ev));
     setEventModalOpen(true);
   };
@@ -221,10 +228,31 @@ export default function TimelinePage() {
       editingEvent &&
       (editingEvent.id.startsWith("te_dl_exam_") ||
         editingEvent.id.startsWith("te_dl_note_"));
+    const isAutoGroupMeeting = Boolean(
+      editingEvent && editingEvent.id.startsWith("te_auto_group_meeting_")
+    );
+
+    const encodedNote =
+      evCategory === "meeting"
+        ? encodeMeetingDetails({
+            time: evMeetingTime,
+            location: evMeetingLocation,
+            note: evNotes,
+          })
+        : evNotes;
+
+    const resolvedSlot: TimelineTimeSlot =
+      evCategory === "meeting" && evMeetingTime
+        ? evMeetingTime < "12:00"
+          ? "morning"
+          : "afternoon"
+        : evTimeSlot;
 
     const finalNote = isAutoLinkedDeadline
       ? editingEvent.note
-      : encodePersonalEventNote(evNotes, evIsPersonal);
+      : isAutoGroupMeeting
+        ? encodedNote
+        : encodePersonalEventNote(encodedNote, evIsPersonal);
 
     if (editingEvent) {
       updateTimelineEvent({
@@ -233,18 +261,22 @@ export default function TimelinePage() {
         category: evCategory,
         startDate: evStartDate,
         endDate: cleanEnd,
-        timeSlot: evTimeSlot,
+        timeSlot: resolvedSlot,
         subjectId: evSubjectId || null,
         note: finalNote,
       });
-      flashSaved("Đã tự động cập nhật sự kiện");
+      flashSaved(
+        isAutoGroupMeeting
+          ? "Đã cập nhật giờ & địa điểm buổi họp sửa đề"
+          : "Đã tự động cập nhật sự kiện"
+      );
     } else {
       addTimelineEvent({
         title: evTitle.trim(),
         category: evCategory,
         startDate: evStartDate,
         endDate: cleanEnd,
-        timeSlot: evTimeSlot,
+        timeSlot: resolvedSlot,
         subjectId: evSubjectId || null,
         note: finalNote,
         track: activeTrack,
@@ -352,7 +384,13 @@ export default function TimelinePage() {
     const slot = ev.timeSlot || "all_day";
     const diff = daysBetween(today, ev.startDate);
     const isPersonal = isPersonalTimelineEvent(ev);
-    const displayNote = getDisplayEventNote(ev.note);
+    const isAutoGroupMeeting = ev.id.startsWith("te_auto_group_meeting_");
+    const meetingMeta =
+      ev.category === "meeting" ? parseMeetingDetails(ev.note) : null;
+    const displayNote = meetingMeta
+      ? meetingMeta.note
+      : getDisplayEventNote(ev.note);
+    const timeLabel = meetingMeta?.time || TIME_SLOT_META[slot].shortLabel;
     const rangeText =
       ev.endDate && ev.endDate !== ev.startDate
         ? `${formatDateVN(ev.startDate)} → ${formatDateVN(ev.endDate)}`
@@ -392,12 +430,18 @@ export default function TimelinePage() {
               </span>
             )}
             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              {rangeText} · {TIME_SLOT_META[slot].shortLabel}
+              {rangeText} · {timeLabel}
             </span>
           </div>
           <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
             {ev.title}
           </p>
+          {meetingMeta?.location && (
+            <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-sky-700 dark:text-sky-300">
+              <MapPin className="h-3 w-3 shrink-0" />
+              <span className="truncate">{meetingMeta.location}</span>
+            </p>
+          )}
           {displayNote && (
             <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
               {displayNote}
@@ -411,7 +455,20 @@ export default function TimelinePage() {
               Còn {diff} ngày
             </span>
           )}
-          {ev.id.startsWith("te_auto_") ? (
+          {isAutoGroupMeeting ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openEditEvent(ev);
+              }}
+              title="Sửa giờ & địa điểm buổi họp"
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-700 transition hover:bg-sky-500/25 dark:bg-sky-500/20 dark:text-sky-300 dark:hover:bg-sky-500/30"
+            >
+              <Edit3 className="h-3 w-3" />
+              <span className="hidden sm:inline">Sửa giờ/địa điểm</span>
+            </button>
+          ) : ev.id.startsWith("te_auto_") ? (
             <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               Tự đồng bộ
             </span>
@@ -835,6 +892,42 @@ export default function TimelinePage() {
                 </div>
               </div>
 
+              {evCategory === "meeting" && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 rounded-xl border border-sky-200/80 bg-sky-50/50 p-3 dark:border-sky-800/60 dark:bg-sky-950/30">
+                  <div>
+                    <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-sky-900 dark:text-sky-200">
+                      <Clock className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      Giờ họp
+                    </label>
+                    <input
+                      type="time"
+                      value={evMeetingTime}
+                      onChange={(e) => {
+                        const t = e.target.value;
+                        setEvMeetingTime(t);
+                        if (t) {
+                          setEvTimeSlot(t < "12:00" ? "morning" : "afternoon");
+                        }
+                      }}
+                      className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-sky-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-sky-900 dark:text-sky-200">
+                      <MapPin className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      Địa điểm họp / Link
+                    </label>
+                    <input
+                      type="text"
+                      value={evMeetingLocation}
+                      onChange={(e) => setEvMeetingLocation(e.target.value)}
+                      placeholder="VD: Thư viện YDS, Google Meet, Café..."
+                      className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-sky-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Môn học liên quan
@@ -855,13 +948,40 @@ export default function TimelinePage() {
                 <input
                   value={evNotes}
                   onChange={(e) => setEvNotes(e.target.value)}
-                  placeholder="Link họp, địa điểm, chương mục cần ôn..."
+                  placeholder={
+                    evCategory === "meeting"
+                      ? "Nội dung cần bàn, người chủ trì..."
+                      : "Link họp, địa điểm, chương mục cần ôn..."
+                  }
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-surgical-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-2">
-                {editingEvent ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {editingEvent &&
+                editingEvent.id.startsWith("te_auto_group_meeting_") ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEventModalOpen(false);
+                        router.push("/syllabus");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      Xem bài soạn
+                    </button>
+                    {state.timelineEvents.some((e) => e.id === editingEvent.id) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEvent(editingEvent.id)}
+                        className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        Đặt lại mặc định
+                      </button>
+                    )}
+                  </div>
+                ) : editingEvent ? (
                   <button
                     type="button"
                     onClick={() => handleDeleteEvent(editingEvent.id)}

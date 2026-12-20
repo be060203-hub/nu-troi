@@ -24,6 +24,7 @@ import {
   getTodayISO,
   isPersonalTimelineEvent,
   isProgressCompleted,
+  parseMeetingDetails,
   SUBJECT_COLOR_HEX,
   TIME_SLOT_META,
   TRACK_META,
@@ -101,6 +102,7 @@ type DayItem = {
   slot: TimelineTimeSlot;
   accentClass: string;
   badgeText: string;
+  location?: string;
   onClick?: () => void;
 };
 
@@ -237,17 +239,26 @@ export function TimelineChart({
                   ? "exam"
                   : null;
           if (!filterKey || !filters[filterKey]) continue;
-          const slot: TimelineTimeSlot = ev.timeSlot || "all_day";
+          const meetingMeta =
+            ev.category === "meeting" ? parseMeetingDetails(ev.note) : null;
+          const slot: TimelineTimeSlot =
+            meetingMeta?.time
+              ? meetingMeta.time < "12:00"
+                ? "morning"
+                : "afternoon"
+              : ev.timeSlot || "all_day";
           const personal = isPersonalTimelineEvent(ev);
+          const slotText = meetingMeta?.time
+            ? meetingMeta.time
+            : TIME_SLOT_META[slot].shortLabel;
           items.push({
             id: `ev_${ev.id}`,
             title: ev.title,
             slot,
             accentClass:
               EVENT_CHIP_STYLE[ev.category] || EVENT_CHIP_STYLE.meeting,
-            badgeText: personal
-              ? `Cá nhân · ${TIME_SLOT_META[slot].shortLabel}`
-              : TIME_SLOT_META[slot].shortLabel,
+            badgeText: personal ? `Cá nhân · ${slotText}` : slotText,
+            location: meetingMeta?.location || undefined,
             onClick: () => onEditEvent(ev),
           });
         }
@@ -587,6 +598,11 @@ export function TimelineChart({
                         <span className="line-clamp-2 font-medium break-words">
                           {item.title}
                         </span>
+                        {item.location && (
+                          <span className="mt-0.5 block truncate text-[10px] opacity-80">
+                            📍 {item.location}
+                          </span>
+                        )}
                       </button>
                     ))}
 
@@ -702,6 +718,11 @@ export function TimelineChart({
                             <span className="line-clamp-2 font-medium break-words">
                               {item.title}
                             </span>
+                            {item.location && (
+                              <span className="mt-0.5 block truncate text-[10px] opacity-80">
+                                📍 {item.location}
+                              </span>
+                            )}
                           </button>
                         ))}
                       </div>
@@ -799,6 +820,11 @@ export function TimelineChart({
                     {item.badgeText}
                   </span>
                   <span className="font-semibold">{item.title}</span>
+                  {item.location && (
+                    <span className="mt-0.5 block truncate text-[11px] opacity-80">
+                      📍 {item.location}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
