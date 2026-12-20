@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lộ trình Ôn thi BSNT 2026–2028 — Nhóm Nụ Trối</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            slatebg: '#0f172a',
+            slatecard: '#1e293b',
+            accentBlue: '#38bdf8',
+            accentPurple: '#a78bfa',
+            accentOrange: '#fb923c',
+            accentGreen: '#4ade80',
+            accentRose: '#fb7185',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html { scroll-behavior: smooth; }
+    .accordion-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.35s ease-in-out, opacity 0.3s ease;
+      opacity: 0;
+    }
+    .accordion-item.open .accordion-content {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .accordion-inner { overflow: hidden; }
+    .accordion-item.open .chevron-icon { transform: rotate(180deg); }
+    .chevron-icon { transition: transform 0.3s ease; }
+    .phase-card { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+    .phase-card:hover { transform: translateY(-2px); }
+    /* Custom scrollbar for schedule table */
+    .table-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+    .table-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#0f172a] dark:text-slate-100 font-sans antialiased transition-colors duration-300 min-h-screen">
+
+  <!-- Background subtle glow -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden -z-10">
+    <div class="absolute -top-40 -right-40 w-96 h-96 bg-[#38bdf8]/10 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/3 -left-40 w-96 h-96 bg-[#a78bfa]/10 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-[#4ade80]/10 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Sticky Header / Navbar -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-white/85 dark:bg-[#0f172a]/85 border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#38bdf8] via-[#a78bfa] to-[#4ade80] flex items-center justify-center shadow-lg shadow-[#38bdf8]/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div>
+          <span class="font-bold text-sm sm:text-base tracking-tight block leading-none">BSNT 2026–2028</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">Nhóm Nụ Trối · ĐHYK PNT</span>
+        </div>
+      </div>
+
+      <!-- Dark/Light Mode Toggle -->
+      <button
+        id="themeToggle"
+        type="button"
+        aria-label="Chuyển đổi giao diện Sáng/Tối"
+        class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 dark:bg-[#1e293b] dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+      >
+        <svg class="w-4 h-4 text-amber-400 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+        <svg class="w-4 h-4 text-slate-600 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+        </svg>
+        <span id="themeText" class="hidden sm:inline">Sáng</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+
+    <!-- 1. Hero Header & KPI Cards -->
+    <section class="space-y-6">
+      <div class="text-center sm:text-left space-y-3">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#38bdf8]/15 text-[#0284c7] dark:text-[#38bdf8] border border-[#38bdf8]/30">
+          <span class="w-2 h-2 rounded-full bg-[#38bdf8] animate-pulse"></span>
+          Đã thống nhất nhịp độ song song 2 tuần Sản – 1 tuần Ngoại
+        </div>
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
+          Lộ trình Ôn thi BSNT 2026–2028
+        </h1>
+        <p class="text-slate-600 dark:text-slate-400 text-sm sm:text-base max-w-3xl">
+          Nhóm Nụ Trối · ĐHYK Phạm Ngọc Thạch · Mục tiêu kỳ thi <strong>10/2028</strong>
+        </p>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">75 bài GĐ1</div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span class="text-3xl font-extrabold text-[#38bdf8]">75</span>
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">bài</span>
+          </div>
+          <p class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+            <span class="font-semibold text-[#fb7185]">65 Sản</span> + <span class="font-semibold text-[#38bdf8]">10 Ngoại</span>
+          </p>
+        </div>
+
+        <div class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">25 tuần GĐ1</div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span class="text-3xl font-extrabold text-[#a78bfa]">25</span>
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">tuần (3 bài/tuần)</span>
+          </div>
+          <p class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">21/12/2026 – 13/06/2027</p>
+        </div>
+
+        <div class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">5 môn GĐ2</div>
+          <div class="mt-2 text-base font-extrabold text-[#fb923c] leading-snug">
+            Hóa sinh → Sinh lý → Toán XSTK → Di truyền → Giải phẫu
+          </div>
+          <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">+ Đánh đề Ngoại–Sản hàng tuần</p>
+        </div>
+
+        <div class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Quy tắc soạn đề</div>
+          <div class="mt-2 text-2xl font-extrabold text-[#4ade80]">
+            Quét hết các năm
+          </div>
+          <p class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Không chừa đề nào → Gửi Dương up web</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Overview Horizontal Flowchart / Gantt Bar -->
+    <section class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-3xl p-5 sm:p-7 shadow-sm space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg sm:text-xl font-bold flex items-center gap-2">
+            <svg class="w-5 h-5 text-[#38bdf8]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
+            </svg>
+            Sơ đồ khối ngang tổng quan (Bấm để lọc / nhảy nhanh)
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">GĐ1a → GĐ1b → GĐ2 → GĐ3 đến kỳ thi BSNT tháng 10/2028.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 relative">
+        <!-- GĐ1a -->
+        <button type="button" onclick="selectFilterAndScroll('gd1a')" class="group relative text-left rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border-2 border-[#38bdf8]/40 hover:border-[#38bdf8] transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#38bdf8]">GĐ1a</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">12 tuần</span>
+          </div>
+          <div class="font-bold text-sm sm:text-base">Chu kỳ 2 Sản – 1 Ngoại</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">21/12/2026 – 14/03/2027</div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-2">Hết 10 bài Ngoại + 26 bài Sản (3 bài/tuần).</p>
+          <div class="mt-3 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden flex">
+            <div class="h-full bg-[#fb7185] w-2/3"></div>
+            <div class="h-full bg-[#38bdf8] w-1/3"></div>
+          </div>
+          <div class="hidden lg:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 items-center justify-center text-slate-400 group-hover:text-[#38bdf8]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </div>
+        </button>
+
+        <!-- GĐ1b -->
+        <button type="button" onclick="selectFilterAndScroll('gd1b')" class="group relative text-left rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border-2 border-[#fb7185]/40 hover:border-[#fb7185] transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#fb7185]/20 text-[#e11d48] dark:text-[#fb7185]">GĐ1b</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">13 tuần</span>
+          </div>
+          <div class="font-bold text-sm sm:text-base">Dứt điểm 39 bài Sản</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">15/03/2027 – 13/06/2027</div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-2">3 bài Sản/tuần + đánh đề Ngoại định kỳ.</p>
+          <div class="mt-3 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+            <div class="h-full bg-[#fb7185] w-full"></div>
+          </div>
+          <div class="hidden lg:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 items-center justify-center text-slate-400 group-hover:text-[#fb7185]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </div>
+        </button>
+
+        <!-- GĐ2 -->
+        <button type="button" onclick="selectFilterAndScroll('gd2')" class="group relative text-left rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border-2 border-[#a78bfa]/40 hover:border-[#a78bfa] transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa]">GĐ2</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">~14 tuần</span>
+          </div>
+          <div class="font-bold text-sm sm:text-base">5 Môn Cơ sở &amp; Toán</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">14/06/2027 – 09/2027</div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-2">Hóa sinh → Sinh lý → Toán → Di truyền → Giải phẫu.</p>
+          <div class="mt-3 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+            <div class="h-full bg-[#a78bfa] w-full"></div>
+          </div>
+          <div class="hidden lg:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white dark:bg-[#1e293b] border border-slate-300 dark:border-slate-600 items-center justify-center text-slate-400 group-hover:text-[#a78bfa]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </div>
+        </button>
+
+        <!-- GĐ3 -->
+        <button type="button" onclick="selectFilterAndScroll('gd3')" class="group relative text-left rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border-2 border-[#4ade80]/40 hover:border-[#4ade80] transition-all cursor-pointer">
+          <div class="flex items-center justify-between mb-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#4ade80]/20 text-[#16a34a] dark:text-[#4ade80]">GĐ3</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">~13 tháng</span>
+          </div>
+          <div class="font-bold text-sm sm:text-base">Quét Vòng 2 &amp; Tổng ôn</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">09/2027 – 10/2028</div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-2">Bẫy đề, phân độ, phác đồ &amp; luyện đề tổng hợp.</p>
+          <div class="mt-3 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+            <div class="h-full bg-[#4ade80] w-full"></div>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Filter Tabs -->
+    <section class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Lọc nội dung lộ trình">
+      <button type="button" data-filter="all" class="filter-btn active px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#38bdf8] text-[#0f172a] shadow-sm transition-all cursor-pointer">Tất cả</button>
+      <button type="button" data-filter="gd1a" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#38bdf8] transition-all cursor-pointer">GĐ1a (Song song)</button>
+      <button type="button" data-filter="gd1b" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#fb7185] transition-all cursor-pointer">GĐ1b (Dứt điểm Sản)</button>
+      <button type="button" data-filter="gd2" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#a78bfa] transition-all cursor-pointer">GĐ2 (Cơ sở &amp; Toán)</button>
+      <button type="button" data-filter="gd3" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#4ade80] transition-all cursor-pointer">GĐ3 (Vòng 2)</button>
+      <button type="button" data-filter="schedule" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#fb923c] transition-all cursor-pointer">Lịch 25 tuần chi tiết</button>
+      <button type="button" data-filter="materials" class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 hover:border-[#4ade80] transition-all cursor-pointer">Tài liệu &amp; Quy tắc</button>
+    </section>
+
+    <!-- 4. Section: Lịch chi tiết 25 tuần GĐ1 (Interactive + localStorage) -->
+    <section id="sec-schedule" data-section="schedule gd1a gd1b" class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-3xl p-5 sm:p-7 shadow-sm space-y-5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-bold flex items-center gap-2">
+            <svg class="w-5 h-5 text-[#fb923c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            Lịch chi tiết 25 tuần GĐ1 (21/12/2026 – 13/06/2027)
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Tích chọn <strong>"Đã xong"</strong> để tự động lưu tiến độ trên trình duyệt (localStorage).
+          </p>
+        </div>
+
+        <!-- Progress summary + Legend + Reset -->
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2 text-xs font-medium bg-slate-100 dark:bg-[#0f172a] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#fb7185]"></span> Sản
+            <span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8] ml-1.5"></span> Ngoại
+            <span class="w-2.5 h-2.5 rounded-full bg-[#a78bfa] ml-1.5"></span> Kết hợp (T12)
+          </div>
+          <div id="progressBadge" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-[#4ade80]/15 text-[#16a34a] dark:text-[#4ade80] border border-[#4ade80]/30">
+            0 / 25 tuần
+          </div>
+          <button id="resetProgressBtn" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-500 underline underline-offset-2 cursor-pointer">
+            Đặt lại
+          </button>
+        </div>
+      </div>
+
+      <!-- Progress bar -->
+      <div class="w-full h-2.5 bg-slate-200 dark:bg-slate-700/80 rounded-full overflow-hidden">
+        <div id="progressBar" class="h-full bg-gradient-to-r from-[#fb7185] via-[#38bdf8] to-[#4ade80] transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <!-- Table -->
+      <div class="table-scroll overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700/80">
+        <table class="w-full text-left border-collapse min-w-[640px]">
+          <thead>
+            <tr class="bg-slate-100 dark:bg-[#0f172a] text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+              <th class="py-3.5 px-4 w-24">Tuần</th>
+              <th class="py-3.5 px-4 w-44">Thời gian</th>
+              <th class="py-3.5 px-4">Nội dung (3 bài/tuần)</th>
+              <th class="py-3.5 px-4 w-44 text-center">Còn lại (Ngoại / Sản)</th>
+              <th class="py-3.5 px-4 w-28 text-center">Đã xong</th>
+            </tr>
+          </thead>
+          <tbody id="scheduleTableBody" class="divide-y divide-slate-200 dark:divide-slate-700/70 text-sm">
+            <!-- Populated by JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. Section: Thống nhất Tài liệu & Quy tắc soạn đề -->
+    <section id="sec-materials" data-section="materials" class="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-3xl p-5 sm:p-7 shadow-sm space-y-6">
+      <div>
+        <h2 class="text-lg sm:text-xl font-bold flex items-center gap-2">
+          <svg class="w-5 h-5 text-[#4ade80]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+          Thống nhất Tài liệu &amp; Quy tắc soạn đề
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">Toàn nhóm bám sát đúng bộ nguồn tài liệu chuẩn và quy trình bàn giao đề thi bên dưới.</p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Sản Phụ Khoa -->
+        <div class="rounded-2xl p-5 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#fb7185]/35 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-base text-[#e11d48] dark:text-[#fb7185]">Sản Phụ Khoa</h3>
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#fb7185]/15 text-[#e11d48] dark:text-[#fb7185]">65 bài</span>
+          </div>
+          <ul class="space-y-2 text-sm text-slate-700 dark:text-slate-300">
+            <li class="flex items-start gap-2"><span class="text-[#fb7185] font-bold">•</span> Sách giáo trình Sản PNT</li>
+            <li class="flex items-start gap-2"><span class="text-[#fb7185] font-bold">•</span> Slide trường</li>
+            <li class="flex items-start gap-2"><span class="text-[#fb7185] font-bold">•</span> Phác đồ BV Hùng Vương</li>
+            <li class="flex items-start gap-2"><span class="text-[#fb7185] font-bold">•</span> Phác đồ BV Từ Dũ</li>
+          </ul>
+        </div>
+
+        <!-- Ngoại Tổng Quát -->
+        <div class="rounded-2xl p-5 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#38bdf8]/35 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-base text-[#0284c7] dark:text-[#38bdf8]">Ngoại Tổng Quát</h3>
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#38bdf8]/15 text-[#0284c7] dark:text-[#38bdf8]">10 bài còn lại</span>
+          </div>
+          <ul class="space-y-2 text-sm text-slate-700 dark:text-slate-300">
+            <li class="flex items-start gap-2"><span class="text-[#38bdf8] font-bold">•</span> Điều trị Ngoại PNT 2023</li>
+            <li class="flex items-start gap-2"><span class="text-[#38bdf8] font-bold">•</span> Bệnh học Ngoại PNT 2023</li>
+            <li class="flex items-start gap-2"><span class="text-[#38bdf8] font-bold">•</span> Sách Ngoại khoa Tiêu hóa YDS</li>
+            <li class="flex items-start gap-2"><span class="text-[#38bdf8] font-bold">•</span> Slide trường</li>
+          </ul>
+        </div>
+
+        <!-- Quy tắc soạn đề -->
+        <div class="rounded-2xl p-5 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#4ade80]/35 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-base text-[#16a34a] dark:text-[#4ade80]">Quy tắc tổng hợp đề</h3>
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-[#4ade80]/15 text-[#16a34a] dark:text-[#4ade80]">Bắt buộc</span>
+          </div>
+          <ul class="space-y-2 text-sm text-slate-700 dark:text-slate-300">
+            <li class="flex items-start gap-2"><span class="text-[#4ade80] font-bold">1.</span> <span>Quét và soạn <strong>HẾT các năm</strong>, không chừa đề nào.</span></li>
+            <li class="flex items-start gap-2"><span class="text-[#4ade80] font-bold">2.</span> <span>Ghi rõ đề và <strong>nguồn đề</strong> (tên đề, số câu/vị trí, link Drive).</span></li>
+            <li class="flex items-start gap-2"><span class="text-[#4ade80] font-bold">3.</span> <span>Hoàn thiện gửi cho <strong>Dương</strong> upload lên web Nụ Trối.</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Section: Accordion Timeline GĐ2 & GĐ3 -->
+    <section id="sec-timeline" data-section="gd2 gd3" class="space-y-5">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg sm:text-xl font-bold flex items-center gap-2">
+          <svg class="w-5 h-5 text-[#a78bfa]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          Chi tiết Giai đoạn 2 &amp; Giai đoạn 3 (2027–2028)
+        </h2>
+        <button id="toggleAllAccordion" type="button" class="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-[#38bdf8] underline underline-offset-4 cursor-pointer">
+          Thu gọn tất cả
+        </button>
+      </div>
+
+      <!-- GĐ2 Accordion -->
+      <article id="card-gd2" data-section="gd2" class="accordion-item open phase-card bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-3xl overflow-hidden shadow-sm">
+        <button type="button" class="accordion-trigger w-full text-left p-5 sm:p-6 flex items-start sm:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa]">GIAI ĐOẠN 2</span>
+              <span class="text-xs font-medium px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">14/06/2027 – 09/2027</span>
+            </div>
+            <h3 class="text-lg sm:text-xl font-bold">GĐ2: 5 Môn Cơ sở &amp; Toán XSTK + Đánh đề Ngoại–Sản định kỳ</h3>
+          </div>
+          <svg class="chevron-icon w-5 h-5 text-slate-400 shrink-0 mt-1 sm:mt-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <div class="accordion-content">
+          <div class="accordion-inner px-5 sm:px-6 pb-6 pt-1 space-y-4">
+            <div class="h-px bg-slate-200 dark:bg-slate-700/70"></div>
+            <p class="text-sm text-slate-600 dark:text-slate-300">Học lần lượt theo đúng thứ tự 5 môn dưới đây để xây nền vững trước khi bước vào vòng 2:</p>
+
+            <!-- 5 Subjects Flow -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div class="relative rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#a78bfa]/40">
+                <div class="w-6 h-6 rounded-full bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa] text-xs font-extrabold flex items-center justify-center mb-2">1</div>
+                <div class="font-bold text-base">Hóa sinh</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Chuyển hóa, enzym, xét nghiệm</div>
+              </div>
+              <div class="relative rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#a78bfa]/40">
+                <div class="w-6 h-6 rounded-full bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa] text-xs font-extrabold flex items-center justify-center mb-2">2</div>
+                <div class="font-bold text-base">Sinh lý</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Cơ chế bệnh sinh &amp; điều hòa</div>
+              </div>
+              <div class="relative rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#38bdf8]/40">
+                <div class="w-6 h-6 rounded-full bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#38bdf8] text-xs font-extrabold flex items-center justify-center mb-2">3</div>
+                <div class="font-bold text-base">Toán XSTK</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Xác suất, kiểm định &amp; công thức</div>
+              </div>
+              <div class="relative rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#a78bfa]/40">
+                <div class="w-6 h-6 rounded-full bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa] text-xs font-extrabold flex items-center justify-center mb-2">4</div>
+                <div class="font-bold text-base">Di truyền</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Quy luật, phả hệ &amp; bất thường NST</div>
+              </div>
+              <div class="relative rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#a78bfa]/40">
+                <div class="w-6 h-6 rounded-full bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa] text-xs font-extrabold flex items-center justify-center mb-2">5</div>
+                <div class="font-bold text-base">Giải phẫu</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Chi tiết vùng, mạch máu, thần kinh</div>
+              </div>
+            </div>
+
+            <!-- Reminder Banner -->
+            <div class="flex items-start gap-3 p-4 rounded-2xl bg-[#fb7185]/10 border border-[#fb7185]/30 text-sm text-slate-800 dark:text-slate-200">
+              <svg class="w-5 h-5 text-[#fb7185] shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span><strong>Lưu ý giữ nhịp:</strong> Song song suốt GĐ2, cả nhóm duy trì <strong>đánh định kỳ 1–2 đề Ngoại–Sản mỗi tuần</strong> để không quên kiến thức và giữ phản xạ làm bài.</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- GĐ3 Accordion -->
+      <article id="card-gd3" data-section="gd3" class="accordion-item open phase-card bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 rounded-3xl overflow-hidden shadow-sm">
+        <button type="button" class="accordion-trigger w-full text-left p-5 sm:p-6 flex items-start sm:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-[#4ade80]/20 text-[#16a34a] dark:text-[#4ade80]">GIAI ĐOẠN 3</span>
+              <span class="text-xs font-medium px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">09/2027 – 10/2028</span>
+            </div>
+            <h3 class="text-lg sm:text-xl font-bold">GĐ3: Quét Vòng 2 Ngoại–Sản &amp; Tổng ôn luyện đề</h3>
+          </div>
+          <svg class="chevron-icon w-5 h-5 text-slate-400 shrink-0 mt-1 sm:mt-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <div class="accordion-content">
+          <div class="accordion-inner px-5 sm:px-6 pb-6 pt-1 space-y-4">
+            <div class="h-px bg-slate-200 dark:bg-slate-700/70"></div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#4ade80]/30">
+                <div class="font-bold text-sm text-[#16a34a] dark:text-[#4ade80] mb-1">Quét Vòng 2 Ngoại–Sản</div>
+                <p class="text-sm text-slate-700 dark:text-slate-300">Tổng hợp bẫy đề, phân độ bệnh lý, chỉ định phẫu thuật &amp; phác đồ điều trị chuẩn theo BV Hùng Vương, Từ Dũ, PNT.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#4ade80]/30">
+                <div class="font-bold text-sm text-[#16a34a] dark:text-[#4ade80] mb-1">Sửa đề &amp; Phản biện nhóm</div>
+                <p class="text-sm text-slate-700 dark:text-slate-300">Thảo luận các câu hỏi tranh cãi từ bộ đề tất cả các năm đã upload lên web Nụ Trối.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-[#0f172a]/70 border border-[#4ade80]/30">
+                <div class="font-bold text-sm text-[#16a34a] dark:text-[#4ade80] mb-1">Luyện đề tổng hợp nước rút</div>
+                <p class="text-sm text-slate-700 dark:text-slate-300">Bấm giờ sát cấu trúc đề thi thật BSNT, rà soát sổ tay lỗi sai hướng tới mục tiêu <strong>10/2028</strong>.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Footer -->
+    <footer class="pt-6 pb-10 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800">
+      <p>Lộ trình Ôn thi BSNT 2026–2028 · <strong>Nhóm Nụ Trối</strong> · ĐHYK Phạm Ngọc Thạch</p>
+      <p class="mt-1 text-xs">Sẵn sàng upload thẳng lên GitHub Pages · Tiến độ 25 tuần được lưu tự động trên trình duyệt của bạn.</p>
+    </footer>
+  </main>
+
+  <script>
+    // 1. Dark / Light mode toggle
+    const htmlEl = document.documentElement;
+    const themeToggle = document.getElementById('themeToggle');
+    const themeText = document.getElementById('themeText');
+
+    function updateThemeLabel() {
+      themeText.textContent = htmlEl.classList.contains('dark') ? 'Sáng' : 'Tối';
+    }
+    themeToggle.addEventListener('click', () => {
+      htmlEl.classList.toggle('dark');
+      updateThemeLabel();
+    });
+    updateThemeLabel();
+
+    // 2. Schedule Data (25 weeks: 21/12/2026 - 13/06/2027)
+    const scheduleData = [
+      { id: 'T1', label: 'T1', dates: '21/12 – 27/12/2026', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '10 / 62' },
+      { id: 'T2', label: 'T2', dates: '28/12 – 03/01/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '10 / 59' },
+      { id: 'T3', label: 'T3', dates: '04/01 – 10/01/2027', type: 'ngoai', phase: 'gd1a', content: 'Ngoại (3 bài)', remain: '7 / 59' },
+      { id: 'T4', label: 'T4', dates: '11/01 – 17/01/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '7 / 56' },
+      { id: 'T5', label: 'T5', dates: '18/01 – 24/01/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '7 / 53' },
+      { id: 'T6', label: 'T6', dates: '25/01 – 31/01/2027', type: 'ngoai', phase: 'gd1a', content: 'Ngoại (3 bài)', remain: '4 / 53' },
+      { id: 'T7', label: 'T7', dates: '01/02 – 07/02/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '4 / 50' },
+      { id: 'T8', label: 'T8', dates: '08/02 – 14/02/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '4 / 47' },
+      { id: 'T9', label: 'T9', dates: '15/02 – 21/02/2027', type: 'ngoai', phase: 'gd1a', content: 'Ngoại (3 bài)', remain: '1 / 47' },
+      { id: 'T10', label: 'T10', dates: '22/02 – 28/02/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '1 / 44' },
+      { id: 'T11', label: 'T11', dates: '01/03 – 07/03/2027', type: 'san', phase: 'gd1a', content: 'Sản (3 bài)', remain: '1 / 41' },
+      { id: 'T12', label: 'T12', dates: '08/03 – 14/03/2027', type: 'combo', phase: 'gd1a', content: '1 Ngoại (hết 10/10) + 2 Sản', remain: '0 / 39' },
+      { id: 'T13', label: 'T13', dates: '15/03 – 21/03/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 36' },
+      { id: 'T14', label: 'T14', dates: '22/03 – 28/03/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 33' },
+      { id: 'T15', label: 'T15', dates: '29/03 – 04/04/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 30' },
+      { id: 'T16', label: 'T16', dates: '05/04 – 11/04/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 27' },
+      { id: 'T17', label: 'T17', dates: '12/04 – 18/04/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 24' },
+      { id: 'T18', label: 'T18', dates: '19/04 – 25/04/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 21' },
+      { id: 'T19', label: 'T19', dates: '26/04 – 02/05/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 18' },
+      { id: 'T20', label: 'T20', dates: '03/05 – 09/05/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 15' },
+      { id: 'T21', label: 'T21', dates: '10/05 – 16/05/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 12' },
+      { id: 'T22', label: 'T22', dates: '17/05 – 23/05/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 9' },
+      { id: 'T23', label: 'T23', dates: '24/05 – 30/05/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 6' },
+      { id: 'T24', label: 'T24', dates: '31/05 – 06/06/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) + đề Ngoại định kỳ', remain: '0 / 3' },
+      { id: 'T25', label: 'T25', dates: '07/06 – 13/06/2027', type: 'san', phase: 'gd1b', content: 'Sản (3 bài) — Xong GĐ1!', remain: '0 / 0' },
+    ];
+
+    const STORAGE_KEY = 'nu_troi_bsnt_25weeks_done';
+    let completedWeeks = {};
+    try {
+      completedWeeks = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    } catch (e) {
+      completedWeeks = {};
+    }
+
+    const tbody = document.getElementById('scheduleTableBody');
+    const progressBadge = document.getElementById('progressBadge');
+    const progressBar = document.getElementById('progressBar');
+
+    function updateProgressUI() {
+      const doneCount = scheduleData.filter((w) => completedWeeks[w.id]).length;
+      const pct = Math.round((doneCount / scheduleData.length) * 100);
+      progressBadge.textContent = `${doneCount} / ${scheduleData.length} tuần (${pct}%)`;
+      progressBar.style.width = `${pct}%`;
+    }
+
+    function renderSchedule(filterPhase = 'all') {
+      tbody.innerHTML = '';
+      scheduleData.forEach((week) => {
+        if ((filterPhase === 'gd1a' || filterPhase === 'gd1b') && week.phase !== filterPhase) return;
+
+        const isDone = !!completedWeeks[week.id];
+        let badgeHtml = '';
+        let rowBg = '';
+        if (week.type === 'san') {
+          badgeHtml = '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[#fb7185]/15 text-[#e11d48] dark:text-[#fb7185]">Sản</span>';
+          rowBg = 'hover:bg-[#fb7185]/5';
+        } else if (week.type === 'ngoai') {
+          badgeHtml = '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[#38bdf8]/15 text-[#0284c7] dark:text-[#38bdf8]">Ngoại</span>';
+          rowBg = 'bg-[#38bdf8]/5 hover:bg-[#38bdf8]/10';
+        } else {
+          badgeHtml = '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[#a78bfa]/20 text-[#7c3aed] dark:text-[#a78bfa]">Kết hợp</span>';
+          rowBg = 'bg-[#a78bfa]/10 hover:bg-[#a78bfa]/15';
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = `${rowBg} transition-colors ${isDone ? 'opacity-60' : ''}`;
+        tr.innerHTML = `
+          <td class="py-3 px-4 font-bold whitespace-nowrap">
+            <span class="mr-1.5">${week.label}</span>
+            <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${week.phase === 'gd1a' ? '1a' : '1b'}</span>
+          </td>
+          <td class="py-3 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">${week.dates}</td>
+          <td class="py-3 px-4">
+            <div class="flex flex-wrap items-center gap-2">
+              ${badgeHtml}
+              <span class="font-medium ${isDone ? 'line-through' : ''}">${week.content}</span>
+            </div>
+          </td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">${week.remain}</td>
+          <td class="py-3 px-4 text-center">
+            <input type="checkbox" data-week="${week.id}" ${isDone ? 'checked' : ''} aria-label="Đánh dấu hoàn thành ${week.label}" class="week-checkbox w-4 h-4 accent-[#4ade80] rounded cursor-pointer" />
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.querySelectorAll('.week-checkbox').forEach((cb) => {
+        cb.addEventListener('change', (e) => {
+          const id = e.target.getAttribute('data-week');
+          if (e.target.checked) completedWeeks[id] = true;
+          else delete completedWeeks[id];
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(completedWeeks));
+          } catch (err) {}
+          updateProgressUI();
+          renderSchedule(currentFilter);
+        });
+      });
+    }
+
+    document.getElementById('resetProgressBtn').addEventListener('click', () => {
+      completedWeeks = {};
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (err) {}
+      updateProgressUI();
+      renderSchedule(currentFilter);
+    });
+
+    // 3. Accordion toggle
+    const accordionItems = document.querySelectorAll('.accordion-item');
+    accordionItems.forEach((item) => {
+      const trigger = item.querySelector('.accordion-trigger');
+      trigger.addEventListener('click', () => {
+        item.classList.toggle('open');
+        syncToggleAllLabel();
+      });
+    });
+
+    const toggleAllAccordion = document.getElementById('toggleAllAccordion');
+    function syncToggleAllLabel() {
+      const allOpen = Array.from(accordionItems).every((el) => el.classList.contains('open'));
+      toggleAllAccordion.textContent = allOpen ? 'Thu gọn tất cả' : 'Mở tất cả';
+    }
+    toggleAllAccordion.addEventListener('click', () => {
+      const allOpen = Array.from(accordionItems).every((el) => el.classList.contains('open'));
+      accordionItems.forEach((el) => (allOpen ? el.classList.remove('open') : el.classList.add('open')));
+      syncToggleAllLabel();
+    });
+
+    // 4. Filter Tabs Logic
+    let currentFilter = 'all';
+    const filterButtons = document.querySelectorAll('.filter-btn');
+    const secSchedule = document.getElementById('sec-schedule');
+    const secMaterials = document.getElementById('sec-materials');
+    const secTimeline = document.getElementById('sec-timeline');
+    const cardGd2 = document.getElementById('card-gd2');
+    const cardGd3 = document.getElementById('card-gd3');
+
+    function applyFilter(filter) {
+      currentFilter = filter;
+      filterButtons.forEach((b) => {
+        const isActive = b.getAttribute('data-filter') === filter;
+        if (isActive) {
+          b.classList.add('active', 'bg-[#38bdf8]', 'text-[#0f172a]', 'shadow-sm');
+          b.classList.remove('bg-white', 'dark:bg-[#1e293b]', 'border', 'border-slate-200', 'dark:border-slate-700');
+        } else {
+          b.classList.remove('active', 'bg-[#38bdf8]', 'text-[#0f172a]', 'shadow-sm');
+          b.classList.add('bg-white', 'dark:bg-[#1e293b]', 'border', 'border-slate-200', 'dark:border-slate-700');
+        }
+      });
+
+      // Toggle section visibility
+      secSchedule.classList.toggle('hidden', !['all', 'gd1a', 'gd1b', 'schedule'].includes(filter));
+      secMaterials.classList.toggle('hidden', !['all', 'materials'].includes(filter));
+      secTimeline.classList.toggle('hidden', !['all', 'gd2', 'gd3'].includes(filter));
+      cardGd2.classList.toggle('hidden', !['all', 'gd2'].includes(filter));
+      cardGd3.classList.toggle('hidden', !['all', 'gd3'].includes(filter));
+
+      if (filter === 'gd2') cardGd2.classList.add('open');
+      if (filter === 'gd3') cardGd3.classList.add('open');
+
+      renderSchedule(filter);
+    }
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener('click', () => applyFilter(btn.getAttribute('data-filter')));
+    });
+
+    function selectFilterAndScroll(filter) {
+      applyFilter(filter);
+      let target = secSchedule;
+      if (filter === 'gd2') target = cardGd2;
+      else if (filter === 'gd3') target = cardGd3;
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // Initial render
+    updateProgressUI();
+    renderSchedule('all');
+  </script>
+</body>
+</html>

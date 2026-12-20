@@ -471,6 +471,15 @@ export default function TimelinePage() {
               Thi BSNT: {remainingDays > 0 ? `còn ${remainingDays} ngày` : formatDateVN(trackExamDate)}
             </span>
           </div>
+          <a
+            href="../lo-trinh-bsnt-2026-2028.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            Lộ trình 25 tuần
+          </a>
           <button
             type="button"
             onClick={() => setShowPhases((v) => !v)}
