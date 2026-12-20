@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BookMarked,
   BookOpen,
   Check,
@@ -9,10 +10,13 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
+  FileUp,
   Flag,
   FolderOpen,
   ImagePlus,
@@ -29,6 +33,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Sparkles,
   StickyNote,
   Trash2,
   Undo2,
@@ -40,6 +45,17 @@ import {
 import {
   exportQuizToGoogleDoc,
 } from "@/lib/examQuizExporter";
+import {
+  parseQuizFromText,
+  SAMPLE_GOOGLE_DOC_TEMPLATE,
+  SAMPLE_MULTI_LESSON_TEMPLATE,
+} from "@/lib/examQuizParser";
+import {
+  AI_SKILL_DE_THI_FILENAME,
+  AI_SKILL_DE_THI_MD,
+  copyTextToClipboard,
+  downloadTextFile,
+} from "@/lib/txtTemplatesAndSkills";
 import { useStore } from "@/context/StoreContext";
 import { normalizeVN, sanitizeExternalUrl } from "@/lib/utils";
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
@@ -54,6 +70,7 @@ import {
 import {
   loadMemberHighlightColor,
   loadQuizAttempt,
+  mergeQuizSourceExams,
   saveQuizAttempt,
   saveQuizBankItem,
   type HighlightColor,
@@ -473,6 +490,28 @@ export function ExamQuizRunner({
   const [editDraft, setEditDraft] = useState<QuestionEditDraft | null>(null);
   const [uploadingImgField, setUploadingImgField] = useState<string | null>(null);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
+
+  // Append-import additional .md questions directly into this active exam
+  const [appendImportOpen, setAppendImportOpen] = useState(false);
+  const [appendRawText, setAppendRawText] = useState("");
+  const [appendLessonLabel, setAppendLessonLabel] = useState("");
+  const [appendError, setAppendError] = useState<string | null>(null);
+  const [copiedAppendSkill, setCopiedAppendSkill] = useState(false);
+  const appendFileRef = useRef<HTMLInputElement | null>(null);
+
+  const appendParsed = useMemo(() => {
+    if (!appendRawText.trim()) return null;
+    return parseQuizFromText(appendRawText);
+  }, [appendRawText]);
+
+  const appendParsedLessonCount = useMemo(() => {
+    if (!appendParsed) return 0;
+    return new Set(
+      appendParsed.questions
+        .map((q) => q.sectionLabel?.trim())
+        .filter((v): v is string => Boolean(v))
+    ).size;
+  }, [appendParsed]);
 
   // Grading dropdown menu state ("Chấm điểm" -> "Chấm điểm các câu đã chọn" | "Mở hết đáp án")
   const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
@@ -1193,6 +1232,7 @@ export function ExamQuizRunner({
       explanation: "",
       questionSource: "",
       referenceSource: "",
+      ...(selectedLesson !== "all" ? { sectionLabel: selectedLesson } : {}),
     };
     const updatedQuiz: QuizBankItem = {
       ...quiz,
@@ -1207,6 +1247,99 @@ export function ExamQuizRunner({
         .getElementById(`mcq-card-${newQ.id}`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 60);
+  };
+
+  const openAppendImportModal = () => {
+    setAppendRawText("");
+    setAppendError(null);
+    setAppendLessonLabel(selectedLesson !== "all" ? selectedLesson : "");
+    setAppendImportOpen(true);
+  };
+
+  const handleAppendFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    setAppendError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      setAppendRawText(txt);
+    } catch (err) {
+      setAppendError(
+        err instanceof Error
+          ? `Không đọc được file: ${err.message}`
+          : "Không đọc được file .md đã chọn."
+      );
+    }
+    e.target.value = "";
+  };
+
+  const handleConfirmAppendImport = () => {
+    setAppendError(null);
+    if (!appendParsed || appendParsed.questions.length === 0) {
+      setAppendError("Chưa nhận diện được câu hỏi hợp lệ từ file/nội dung .md.");
+      return;
+    }
+
+    pushUndoSnapshot(quiz, attempt);
+
+    const now = Date.now();
+    const startNum = quiz.questions.length;
+    const fallbackLesson = appendLessonLabel.trim();
+
+    const appendedQuestions: QuizQuestion[] = appendParsed.questions.map(
+      (q, idx) => {
+        const finalSection = q.sectionLabel?.trim() || fallbackLesson || undefined;
+        return {
+          ...q,
+          id: `q_imp_${now}_${idx}`,
+          number: startNum + idx + 1,
+          ...(finalSection ? { sectionLabel: finalSection } : {}),
+        };
+      }
+    );
+
+    const mergedSources = mergeQuizSourceExams([
+      quiz.sourceExams,
+      appendParsed.metadata.sourceExams,
+    ]);
+
+    const updatedQuiz: QuizBankItem = {
+      ...quiz,
+      ...(mergedSources.length > 0 ? { sourceExams: mergedSources } : {}),
+      questions: [...quiz.questions, ...appendedQuestions],
+    };
+
+    setQuiz(updatedQuiz);
+    saveQuizBankItem(updatedQuiz);
+    onUpdateQuiz?.(updatedQuiz);
+
+    // Ensure newly appended questions are visible if user was filtering a different lesson
+    if (selectedLesson !== "all") {
+      const allMatchSelected = appendedQuestions.every(
+        (q) => (q.sectionLabel?.trim() || "Phần chung") === selectedLesson
+      );
+      if (!allMatchSelected) {
+        setSelectedLesson("all");
+      }
+    }
+
+    setAppendImportOpen(false);
+    setAppendRawText("");
+    setAppendLessonLabel("");
+    showToast(
+      `Đã thêm ${appendedQuestions.length} câu vào đề (tổng ${updatedQuiz.questions.length} câu) — Ctrl+Z để hoàn tác`
+    );
+
+    const firstAddedId = appendedQuestions[0]?.id;
+    if (firstAddedId) {
+      setTimeout(() => {
+        document
+          .getElementById(`mcq-card-${firstAddedId}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 80);
+    }
   };
 
   const scrollToQuestion = (qId: string, lessonLabel?: string) => {
@@ -1424,6 +1557,17 @@ export function ExamQuizRunner({
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span>Bài soạn</span>
+            </button>
+
+            {/* Append-Import More Questions (.md) Button */}
+            <button
+              type="button"
+              onClick={openAppendImportModal}
+              title="Import thêm file .md để nối tiếp câu hỏi vào đề đang làm"
+              className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 dark:border-teal-400/40 dark:bg-teal-500/20 dark:text-teal-200 dark:hover:bg-teal-500/30"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Import thêm</span>
             </button>
 
             {/* Grading Dropdown */}
@@ -2642,15 +2786,25 @@ export function ExamQuizRunner({
             </div>
           )}
 
-          {/* Quick Add Question button at the bottom */}
-          <button
-            type="button"
-            onClick={handleAddNewQuestion}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 dark:border-slate-700 dark:bg-slate-900/70 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:text-sky-300"
-          >
-            <Plus className="h-4 w-4" />
-            Thêm câu hỏi mới vào đề này
-          </button>
+          {/* Quick Add Question & Append-Import buttons at the bottom */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={handleAddNewQuestion}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 py-3.5 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900/70 dark:text-sky-300 dark:hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" />
+              Thêm 1 câu hỏi thủ công
+            </button>
+            <button
+              type="button"
+              onClick={openAppendImportModal}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/40 py-3.5 text-xs font-semibold text-teal-800 transition hover:border-teal-500 hover:bg-teal-50 dark:border-teal-500/45 dark:bg-teal-950/30 dark:text-teal-200 dark:hover:bg-teal-950/55"
+            >
+              <FileUp className="h-4 w-4" />
+              Import thêm đề (.md) vào đề này
+            </button>
+          </div>
         </main>
 
         {/* Right Sticky Quick Jump Palette (hidden when Split-Screen Study Note is open) */}
@@ -3103,6 +3257,249 @@ export function ExamQuizRunner({
           </section>
         )}
       </div>
+
+      {/* Modal: Append-Import Additional Questions (.md) into Current Exam */}
+      {appendImportOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-xs sm:p-5"
+          onClick={() => setAppendImportOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-sky-300/20 dark:bg-[#13233d]"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-sky-300/15">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+                  <FileUp className="h-5 w-5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <span className="truncate">Import thêm câu hỏi vào đề đang làm</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">
+                  Đề hiện tại có <strong>{quiz.questions.length} câu</strong> · Câu mới sẽ nối tiếp từ{" "}
+                  <strong>Câu {quiz.questions.length + 1}</strong>, giữ nguyên toàn bộ đáp án &amp; ghi chú đã làm.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAppendImportOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1e3459]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
+              {/* File picker + Templates + Unified AI Skill */}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/60 px-3.5 py-2.5 text-xs dark:border-teal-500/30 dark:bg-teal-950/35">
+                <input
+                  ref={appendFileRef}
+                  type="file"
+                  accept=".md,.txt"
+                  onChange={handleAppendFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => appendFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  Chọn file .md từ máy
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(
+                      "mau-de-thi-nu-troi.md",
+                      SAMPLE_GOOGLE_DOC_TEMPLATE
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-sky-300/25 dark:bg-[#192c4a] dark:text-sky-200 dark:hover:bg-[#223b63]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Mẫu (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(
+                      "mau-de-nhieu-bai-nu-troi.md",
+                      SAMPLE_MULTI_LESSON_TEMPLATE
+                    )
+                  }
+                  title="Tải mẫu đề cả môn sắp xếp theo bài học (## Bài ...)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/40 dark:bg-[#192c4a] dark:text-emerald-300 dark:hover:bg-[#223b63]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Mẫu theo bài (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
+                  }
+                  title="Tải file SKILL.md đồng nhất cho cả đề theo bài & đề cả môn sắp xếp theo bài"
+                  className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-200 dark:hover:bg-purple-500/25"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Tải SKILL.md
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(AI_SKILL_DE_THI_MD);
+                    if (ok) {
+                      setCopiedAppendSkill(true);
+                      setTimeout(() => setCopiedAppendSkill(false), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30"
+                >
+                  {copiedAppendSkill ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedAppendSkill ? "Đã copy Skill" : "Copy Skill AI"}
+                </button>
+              </div>
+
+              {/* Optional Lesson Label (for subject-by-lesson exams or grouping appended batch) */}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Nhãn bài học cho đợt câu hỏi này (tuỳ chọn)
+                </label>
+                <input
+                  type="text"
+                  list="runner-append-lesson-list"
+                  value={appendLessonLabel}
+                  onChange={(e) => setAppendLessonLabel(e.target.value)}
+                  placeholder="VD: Bài 3: Viêm ruột thừa cấp (để trống nếu không chia bài hoặc file đã có ## Bài ...)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-sky-300/20 dark:bg-[#101e34] dark:text-slate-100"
+                />
+                {lessonGroups.length > 0 && (
+                  <datalist id="runner-append-lesson-list">
+                    {lessonGroups.map((g) => (
+                      <option key={g.label} value={g.label} />
+                    ))}
+                  </datalist>
+                )}
+              </div>
+
+              {/* Paste Markdown textarea */}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Hoặc dán trực tiếp nội dung chuẩn .md vào ô bên dưới:
+                </label>
+                <textarea
+                  rows={9}
+                  value={appendRawText}
+                  onChange={(e) => {
+                    setAppendRawText(e.target.value);
+                    setAppendError(null);
+                  }}
+                  placeholder={`## Bài 3: Tên bài học (tuỳ chọn cho đề sắp xếp theo bài)\n\n### Câu 1. Nội dung câu hỏi...\n- A. Phương án A\n- B. Phương án B\n- C. Phương án C\n- D. Phương án D\n- Đáp án: B\n- Giải thích: ...\n- Nguồn đề: ...\n- Nguồn tài liệu: ...`}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 font-mono text-xs leading-relaxed text-slate-800 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-sky-300/20 dark:bg-[#101e34] dark:text-slate-100"
+                />
+              </div>
+
+              {/* Live Parsed Summary */}
+              {appendParsed && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs dark:border-sky-300/20 dark:bg-[#101e34]/80">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Nhận diện {appendParsed.questions.length} câu sẽ thêm (Câu{" "}
+                      {quiz.questions.length + 1}–
+                      {quiz.questions.length + appendParsed.questions.length})
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-300">
+                      Có đáp án:{" "}
+                      <strong>
+                        {
+                          appendParsed.questions.filter((q) => !!q.correctAnswer)
+                            .length
+                        }
+                      </strong>{" "}
+                      · Có giải thích:{" "}
+                      <strong>
+                        {
+                          appendParsed.questions.filter(
+                            (q) => !!q.explanation.trim()
+                          ).length
+                        }
+                      </strong>
+                      {appendParsedLessonCount > 0 && (
+                        <>
+                          {" "}
+                          · Chia bài:{" "}
+                          <strong className="text-indigo-700 dark:text-indigo-300">
+                            {appendParsedLessonCount} bài
+                          </strong>
+                        </>
+                      )}
+                      {appendParsed.metadata.sourceExams.length > 0 && (
+                        <>
+                          {" "}
+                          · Gộp nguồn đề:{" "}
+                          <strong className="text-sky-700 dark:text-sky-300">
+                            +{appendParsed.metadata.sourceExams.length}
+                          </strong>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {appendParsed.warnings.length > 0 && (
+                    <div className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {appendParsed.warnings.slice(0, 2).join(" • ")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {appendError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300">
+                  {appendError}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3.5 dark:border-sky-300/15">
+              <span className="text-xs text-slate-500 dark:text-slate-300">
+                {appendParsed && appendParsed.questions.length > 0
+                  ? `Sau khi thêm: ${
+                      quiz.questions.length + appendParsed.questions.length
+                    } câu`
+                  : "Chọn file .md hoặc dán nội dung câu hỏi"}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAppendImportOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-sky-300/20 dark:text-slate-300 dark:hover:bg-[#1e3459]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={!appendParsed || appendParsed.questions.length === 0}
+                  onClick={handleConfirmAppendImport}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  Thêm {appendParsed?.questions.length || 0} câu vào đề
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Send Question to Sổ Hỏi Thầy/Cô */}
       {askClinicModal && (

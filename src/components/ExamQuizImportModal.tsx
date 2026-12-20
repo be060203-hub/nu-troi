@@ -544,8 +544,8 @@ export function ExamQuizImportModal({
 
               <div className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 {subjectLayoutMode === "by_lesson"
-                  ? "Cả 1 môn trong 1 đề, tự chia mục lục theo từng bài (## Bài ...) để chọn bài làm liên tục."
-                  : "Đề cả môn liền mạch (không cần gắn vào từng bài trong Đề cương)."}
+                  ? "Cả 1 môn trong 1 đề, dùng chung 1 Skill AI đồng nhất — chỉ cần thêm dòng ## Bài ... để tự chia mục lục theo từng bài."
+                  : "Đề cả môn liền mạch (dùng chung Skill AI; có thể bấm Import thêm ngay khi đang làm đề)."}
               </div>
             </div>
           )}

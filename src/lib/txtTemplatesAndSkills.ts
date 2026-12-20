@@ -135,6 +135,43 @@ export const EXAM_QUIZ_MD_TEMPLATE = `# Thông tin đề thi
 - Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
 `;
 
+export const EXAM_QUIZ_BY_LESSON_MD_TEMPLATE = `# Thông tin đề thi
+- Tiêu đề: Đề thi BSNT Ngoại Tổng Quát PNT (Sắp xếp theo bài học)
+- Môn: Ngoại Tổng Quát
+- Loại đề: Full
+- Năm: 2025
+- Khối: Ngoại
+- Nguồn đề tổng hợp:
+  - [Đề Y20B Ca 1](https://drive.google.com/file/d/1example_de_y20b_ca1/view)
+  - [Đề SDH Y20 Ngoại Tổng Quát](https://drive.google.com/file/d/1example_de_sdh_y20/view)
+
+## Phần câu hỏi
+
+## Bài 1: Nhiễm trùng đường mật cấp
+
+### Câu 1. Bệnh nhân nam 72 tuổi nhập viện vì đau hạ sườn phải, sốt 39.5°C, vàng da, huyết áp 80/50 mmHg, tiểu cầu 85.000/mm³. Chẩn đoán phân độ và xử trí ưu tiên theo Tokyo Guidelines 2018?
+- A. Nhiễm trùng đường mật Độ II — Kháng sinh tĩnh mạch đơn thuần
+- B. Nhiễm trùng đường mật Độ III — Hồi sức + Kháng sinh + Giải áp đường mật khẩn cấp (ERCP)
+- C. Nhiễm trùng đường mật Độ II — Phẫu thuật mở thám sát ống mật chủ cấp cứu
+- D. Nhiễm trùng đường mật Độ I — Theo dõi nội khoa 48 giờ rồi đánh giá lại
+- Đáp án: B
+- Giải thích: Bệnh nhân có tam chứng Charcot kèm tụt huyết áp và giảm tiểu cầu <100.000/mm³ -> Độ III (Nặng) theo TG18. Xử trí bắt buộc là hồi sức tích cực, kháng sinh phổ rộng và giải áp đường mật khẩn cấp (ưu tiên ERCP).
+- Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+- Nguồn tài liệu: Sách Ngoại Tiêu Hóa PNT 2024 - Bài Nhiễm trùng đường mật cấp, Trang 114-118; Tokyo Guidelines 2018.
+
+## Bài 2: Viêm túi mật cấp
+
+### Câu 2. Tiêu chuẩn nào sau đây thuộc nhóm B (Dấu hiệu viêm toàn thân) trong chẩn đoán Viêm túi mật cấp theo Tokyo Guidelines 2018?
+- A. Dấu Murphy dương tính
+- B. Dày thành túi mật >= 4 mm trên siêu âm
+- C. CRP tăng >= 3 mg/dL hoặc Bạch cầu > 10.000/mm³
+- D. Đau hoặc ấn đau vùng hạ sườn phải
+- Đáp án: C
+- Giải thích: Theo TG18, Nhóm A là dấu hiệu viêm tại chỗ; Nhóm B là dấu hiệu viêm toàn thân (Sốt, CRP tăng, tăng bạch cầu); Nhóm C là hình ảnh học đặc hiệu.
+- Nguồn đề: Câu 19 (Trang 3) - Đề Y20B Ca 1
+- Nguồn tài liệu: Slide Viêm túi mật cấp - BM Ngoại ĐHYK PNT, Slide 14; Tokyo Guidelines 2018.
+`;
+
 export const SYLLABUS_TOPICS_MD_TEMPLATE = `Áp xe gan | high | BV Bình Dân
 Viêm túi mật do sỏi | high | BV Gia Định
 Nhiễm trùng đường mật cấp | high | TG18
@@ -189,38 +226,48 @@ ${STUDY_NOTE_MD_TEMPLATE.trim()}
 
 export const AI_SKILL_DE_THI_MD = `---
 name: tong-hop-de-theo-bai-nu-troi
-description: Tổng hợp đề thi nội trú (BSNT) theo từng bài học từ toàn bộ đề trong Google Drive (20–30 câu không trùng, ưu tiên đề mới nhất, giữ nguyên văn 100% đề gốc), kèm danh sách nguồn đề + link Drive ở đầu file và đối chiếu Giáo trình/Slide để import trực tiếp vào web Nụ Trối.
+description: Tổng hợp đề thi nội trú (BSNT) chuẩn đồng nhất cho cả đề theo từng bài học, đề cả môn sắp xếp theo bài (dùng tiêu đề ## Bài ...) và đề bổ sung để import trực tiếp vào web Nụ Trối (lọc trùng, ưu tiên đề mới nhất, giữ nguyên văn 100% đề gốc, kèm nguồn đề + link Drive ở đầu file và đối chiếu Giáo trình/Slide).
 ---
 
 # Quy tắc tổng hợp & soạn đề thi chuẩn Import Web Nụ Trối (.md)
 
-Khi người dùng yêu cầu tổng hợp, biên soạn hoặc giải chi tiết đề thi trắc nghiệm theo bài để import vào web Nụ Trối:
+Áp dụng **đồng nhất 1 chuẩn duy nhất** cho cả 3 trường hợp:
+- **Chế độ 1 — Đề theo 1 bài học / Đề lẻ**: liệt kê các câu hỏi ngay dưới \`## Phần câu hỏi\`.
+- **Chế độ 2 — Đề cả môn sắp xếp theo bài học**: dùng **y hệt toàn bộ quy tắc** của Chế độ 1, chỉ chèn thêm dòng \`## Bài <số>: <Tên bài học>\` ngay phía trên nhóm câu hỏi của từng bài dưới \`## Phần câu hỏi\` để web Nụ Trối tự tạo Mục lục từng bài.
+- **Chế độ 3 — Import thêm câu hỏi nối tiếp vào đề đang làm**: xuất đúng cấu trúc \`.md\` này (có thể kèm \`## Bài <số>: <Tên bài>\` nếu đang bổ sung cho đề sắp xếp theo bài) để bấm **Import thêm** ngay trong màn hình làm đề.
 
 ## 1. Nguyên tắc học thuật & chất lượng
-- **Quét toàn bộ đề trong Drive, chọn 20–30 câu không trùng**: Ưu tiên lấy từ các đề **mới nhất** trước (lùi dần về các khóa cũ hơn / trắc nghiệm cuối sách) cho đến khi đạt **tối thiểu 20 câu, tối đa 30 câu** không trùng lặp (trùng giữa các đề thì chỉ giữ 1 bản mới nhất và đầy đủ nhất).
+- **Quét toàn bộ đề trong Drive & lọc trùng**: Ưu tiên lấy từ các đề **mới nhất** trước (lùi dần về các khóa cũ hơn / trắc nghiệm cuối sách); khi tổng hợp theo 1 bài chọn **20–30 câu** không trùng lặp; khi tổng hợp đề cả môn sắp xếp theo bài thì gom đầy đủ theo từng bài trong đề cương (trùng giữa các đề chỉ giữ 1 bản mới nhất và đầy đủ nhất).
 - **Giữ nguyên văn 100% đề thi gốc**: Chép đúng nguyên văn câu dẫn và các phương án A/B/C/D (hoặc E nếu đề gốc có 5 phương án); không tự ý sửa chữ, không đảo thứ tự đáp án A/B/C/D, loại bỏ mọi ghi chú/gợi ý sinh viên trong phương án.
-- **Sắp xếp tuần tự từng đề (từ mới đến cũ)** và giữ đúng thứ tự câu trong từng đề.
+- **Sắp xếp tuần tự**: Với đề lẻ/theo 1 bài, sắp xếp theo tuần tự từng đề (từ mới đến cũ). Với đề cả môn sắp xếp theo bài, sắp xếp theo đúng thứ tự các bài học (\`## Bài 1: ...\`, \`## Bài 2: ...\`), trong mỗi bài sắp xếp các câu theo tuần tự đề từ mới đến cũ và đánh số \`### Câu X.\` liên tục.
 - **Đối chiếu trực tiếp Giáo trình & Slide**: Kiểm chứng độc lập từng đáp án theo Giáo trình/Slide chính gốc (không chép mù quáng đáp án khoanh sẵn trong đề cũ). Giải thích súc tích vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
-- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để web Nụ Trối hiển thị trong khung Nguồn đề thu gọn ở góc trái tựa đề.
+- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để web Nụ Trối hiển thị trong khung Nguồn đề thu gọn ở góc trái tựa đề (và tự gộp khi Import thêm).
 - **Ghi rõ 2 loại nguồn dưới mỗi câu hỏi**:
   - \`- Nguồn đề:\` Chỉ ghi số câu (kèm số trang nếu có) và tên đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`), **không gắn link Drive dưới từng câu**.
   - \`- Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, mục, trang hoặc số slide đối chiếu.
 
 ## 2. Cấu trúc Markdown (.md) bắt buộc
 
+### 2.1. Mẫu đề theo 1 bài / đề liền mạch
 \`\`\`markdown
 ${EXAM_QUIZ_MD_TEMPLATE.trim()}
 \`\`\`
 
+### 2.2. Mẫu đề cả môn sắp xếp theo bài học (đồng nhất cấu trúc, thêm \`## Bài ...\`)
+\`\`\`markdown
+${EXAM_QUIZ_BY_LESSON_MD_TEMPLATE.trim()}
+\`\`\`
+
 ## 3. Quy tắc kiểm tra trước khi xuất
 1. Dưới \`# Thông tin đề thi\` có đúng các khóa \`- Tiêu đề:\`, \`- Môn:\`, \`- Loại đề:\`, \`- Năm:\`, \`- Khối:\`, và \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\` (không trộn link giáo trình/slide vào dưới \`- Nguồn đề tổng hợp:\`).
-2. Dùng tiêu đề \`## Phần câu hỏi\` và mỗi câu bắt đầu bằng \`### Câu <số>. <Nội dung câu hỏi>\` (có dấu chấm sau số câu).
-3. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (và \`- E.\` nếu đề gốc có 5 phương án; có dấu \`- \` để tránh gộp dòng khi xuất/copy Markdown).
-4. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chiếm 1 ký tự \`A\`, \`B\`, \`C\`, \`D\` hoặc \`E\`).
-5. Mỗi câu có đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`- Nguồn tài liệu:\`.
+2. Dùng tiêu đề \`## Phần câu hỏi\`. Nếu là **đề cả môn sắp xếp theo bài**, mỗi nhóm bài bắt đầu bằng đúng 1 dòng \`## Bài <số>: <Tên bài học>\` ngay trước các câu hỏi của bài đó.
+3. Mỗi câu bắt đầu bằng \`### Câu <số>. <Nội dung câu hỏi>\` (có dấu chấm sau số câu).
+4. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (và \`- E.\` nếu đề gốc có 5 phương án; có dấu \`- \` để tránh gộp dòng khi xuất/copy Markdown).
+5. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chiếm 1 ký tự \`A\`, \`B\`, \`C\`, \`D\` hoặc \`E\`).
+6. Mỗi câu có đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`- Nguồn tài liệu:\`.
 
 ## 4. Quy cách xuất file
-- Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** trên web Nụ Trối.
+- Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** hoặc bấm **Import thêm** ngay trong màn hình làm đề trên web Nụ Trối.
 `;
 
 /**
