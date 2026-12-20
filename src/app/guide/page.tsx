@@ -33,8 +33,11 @@ import {
   AI_SKILL_DE_THI_MD,
   AI_SKILL_SOAN_BAI_FILENAME,
   AI_SKILL_SOAN_BAI_MD,
+  AI_SKILL_THEM_DE_FILENAME,
+  AI_SKILL_THEM_DE_MD,
   copyTextToClipboard,
   downloadTextFile,
+  EXAM_QUIZ_BY_LESSON_MD_TEMPLATE,
   EXAM_QUIZ_MD_TEMPLATE,
   STUDY_NOTE_MD_TEMPLATE,
 } from "@/lib/txtTemplatesAndSkills";
@@ -164,10 +167,10 @@ export default function GuidePage() {
           <div className="glass-card border-l-4 border-l-purple-500 p-4 sm:p-5">
             <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
               <Sparkles className="h-4 w-4 text-purple-600" />
-              Bộ 2 Skill AI chuẩn Nụ Trối (Thống nhất định dạng .md)
+              Bộ 3 Skill AI chuẩn Nụ Trối (Đồng bộ 100% với Gemini Skills)
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Cả <strong>Bài soạn chung</strong> và <strong>Ngân hàng đề thi</strong> đều đã đồng bộ chung 1 định dạng import là <strong>Markdown (.md)</strong>. Bất kỳ ai cũng có thể tải hoặc copy 2 file Skill dưới đây nạp vào Gemini / ChatGPT / Claude để AI tự động xuất file <code>.md</code> chuẩn xác, import 1 chạm lên web.
+              Tất cả <strong>Bài soạn chung</strong>, <strong>Tạo đề mới (de moi HLH)</strong> và <strong>Thêm câu vào đề có sẵn (them de HLH)</strong> đều dùng chung 1 chuẩn Markdown (<strong>.md</strong>) và YAML frontmatter hợp lệ để mọi thành viên tải về upload trực tiếp lên Gemini Skills không bị lỗi.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
@@ -257,23 +260,23 @@ export default function GuidePage() {
               </div>
             </section>
 
-            {/* Skill 2: Soạn đề thi */}
+            {/* Skill 2: de moi HLH */}
             <section className="glass-card flex flex-col justify-between p-4 sm:p-5 space-y-4">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                     <FileText className="h-3.5 w-3.5" />
-                    Skill 2 · Ngân hàng đề thi
+                    Skill 2 · de moi HLH (Tạo đề mới)
                   </span>
                   <span className="font-mono text-[11px] text-slate-400">
                     {AI_SKILL_DE_THI_FILENAME}
                   </span>
                 </div>
                 <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                  Skill AI Soạn &amp; Tổng Hợp Đề Thi (.md)
+                  Skill AI de moi HLH — Tạo Đề Mới (Cả 3 Kiểu)
                 </h4>
                 <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  Hướng dẫn AI xuất ngân hàng câu hỏi trắc nghiệm 4 phương án A/B/C/D chuẩn <code>.md</code>, đầy đủ metadata môn học, đáp án đúng, giải thích chi tiết từng câu, nguồn đề gốc và nguồn giáo trình đối chiếu.
+                  Đồng nhất 1 chuẩn <code>.md</code> cho cả 3 kiểu: <strong>đề 1 bài</strong>, <strong>đề cả môn sắp xếp theo bài</strong> (<code>## Bài ...</code>), và <strong>đề cả môn liền mạch</strong>. Hỗ trợ 4–5 phương án A–E, giữ nguyên văn đề gốc và nguồn Drive.
                 </p>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 max-h-44 overflow-y-auto whitespace-pre-wrap">
                   {EXAM_QUIZ_MD_TEMPLATE}
@@ -289,7 +292,7 @@ export default function GuidePage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải SKILL.md (Đề thi)
+                  Tải de moi HLH (.md)
                 </button>
                 <button
                   type="button"
@@ -318,6 +321,74 @@ export default function GuidePage() {
                 >
                   <FileCode2 className="h-3.5 w-3.5" />
                   Tải file mẫu (.md)
+                </button>
+              </div>
+            </section>
+
+            {/* Skill 3: them de HLH */}
+            <section className="glass-card flex flex-col justify-between p-4 sm:p-5 space-y-4 lg:col-span-2">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Skill 3 · them de HLH (Import thêm vào đề có sẵn)
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {AI_SKILL_THEM_DE_FILENAME}
+                  </span>
+                </div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Skill AI them de HLH — Nối Thêm Câu Mới Vào Đề Có Sẵn (Tự Gộp Đúng Bài)
+                </h4>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Dùng khi bấm <strong>Import thêm</strong> ngay trong màn hình làm đề. Với đề cả môn sắp xếp theo bài, các câu có tiêu đề <code>## &lt;Tên bài&gt;</code> khớp bài có sẵn sẽ tự động chèn vào cuối đúng bài đó; bài chưa có sẽ tự tạo nhóm bài mới và đánh lại số câu liên tục.
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                  {EXAM_QUIZ_BY_LESSON_MD_TEMPLATE}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(AI_SKILL_THEM_DE_FILENAME, AI_SKILL_THEM_DE_MD)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải them de HLH (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(AI_SKILL_THEM_DE_MD);
+                    if (ok) {
+                      setCopiedId("skill_them_de");
+                      setTimeout(() => setCopiedId(null), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-300"
+                >
+                  {copiedId === "skill_them_de" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedId === "skill_them_de" ? "Đã copy Skill" : "Copy nội dung Skill"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(
+                      "mau-de-nhieu-bai-nu-troi.md",
+                      EXAM_QUIZ_BY_LESSON_MD_TEMPLATE
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  Tải file mẫu nhiều bài (.md)
                 </button>
               </div>
             </section>

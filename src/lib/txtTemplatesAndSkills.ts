@@ -180,8 +180,9 @@ Ung thư đại tràng | medium | BM Ngoại PNT
 
 export const SYLLABUS_TOPICS_TXT_TEMPLATE = SYLLABUS_TOPICS_MD_TEMPLATE;
 
-export const AI_SKILL_SOAN_BAI_FILENAME = "SKILL.md";
-export const AI_SKILL_DE_THI_FILENAME = "SKILL.md";
+export const AI_SKILL_SOAN_BAI_FILENAME = "soan-bai-nu-troi-SKILL.md";
+export const AI_SKILL_DE_THI_FILENAME = "de-moi-hlh-SKILL.md";
+export const AI_SKILL_THEM_DE_FILENAME = "them-de-hlh-SKILL.md";
 
 export const AI_SKILL_SOAN_BAI_MD = `---
 name: soan-bai-nu-troi
@@ -225,49 +226,146 @@ ${STUDY_NOTE_MD_TEMPLATE.trim()}
 `;
 
 export const AI_SKILL_DE_THI_MD = `---
-name: tong-hop-de-theo-bai-nu-troi
-description: Tổng hợp đề thi nội trú (BSNT) chuẩn đồng nhất cho cả đề theo từng bài học, đề cả môn sắp xếp theo bài (dùng tiêu đề ## Bài ...) và đề bổ sung để import trực tiếp vào web Nụ Trối (lọc trùng, ưu tiên đề mới nhất, giữ nguyên văn 100% đề gốc, kèm nguồn đề + link Drive ở đầu file và đối chiếu Giáo trình/Slide).
+name: de-moi-hlh
+description: "Tổng hợp và định dạng lại đề thi BSNT từ Google Drive (đề thi, nguồn đề, đáp án, giáo trình, slide) thành 1 file Markdown (.md) chuẩn duy nhất để import lên web Nụ Trối cho cả 3 kiểu: đề 1 bài, đề cả môn sắp xếp theo nhiều bài, và đề cả môn liền mạch. Sử dụng khi người dùng gọi de moi HLH, yêu cầu tạo đề mới, tổng hợp đề theo bài hoặc đề cả môn để up lên web Nụ Trối."
 ---
+# de moi HLH - Tạo đề thi mới chuẩn Import Web Nụ Trối (.md)
 
-# Quy tắc tổng hợp & soạn đề thi chuẩn Import Web Nụ Trối (.md)
+Skill này chuyển đổi toàn bộ tài liệu người dùng gửi từ Google Drive (đề thi, nguồn đề, đáp án, giáo trình/slide) thành **1 file Markdown (.md) chuẩn duy nhất** để web Nụ Trối tự động nhận diện cả 3 kiểu đề mà không bị lỗi.
 
-Áp dụng **đồng nhất 1 chuẩn duy nhất** cho cả 3 trường hợp:
-- **Chế độ 1 — Đề theo 1 bài học / Đề lẻ**: liệt kê các câu hỏi ngay dưới \`## Phần câu hỏi\`.
-- **Chế độ 2 — Đề cả môn sắp xếp theo bài học**: dùng **y hệt toàn bộ quy tắc** của Chế độ 1, chỉ chèn thêm dòng \`## Bài <số>: <Tên bài học>\` ngay phía trên nhóm câu hỏi của từng bài dưới \`## Phần câu hỏi\` để web Nụ Trối tự tạo Mục lục từng bài.
-- **Chế độ 3 — Import thêm câu hỏi nối tiếp vào đề đang làm**: xuất đúng cấu trúc \`.md\` này (có thể kèm \`## Bài <số>: <Tên bài>\` nếu đang bổ sung cho đề sắp xếp theo bài) để bấm **Import thêm** ngay trong màn hình làm đề.
+## 1. Nhận diện 3 kiểu đề (1 chuẩn duy nhất)
 
-## 1. Nguyên tắc học thuật & chất lượng
-- **Quét toàn bộ đề trong Drive & lọc trùng**: Ưu tiên lấy từ các đề **mới nhất** trước (lùi dần về các khóa cũ hơn / trắc nghiệm cuối sách); khi tổng hợp theo 1 bài chọn **20–30 câu** không trùng lặp; khi tổng hợp đề cả môn sắp xếp theo bài thì gom đầy đủ theo từng bài trong đề cương (trùng giữa các đề chỉ giữ 1 bản mới nhất và đầy đủ nhất).
-- **Giữ nguyên văn 100% đề thi gốc**: Chép đúng nguyên văn câu dẫn và các phương án A/B/C/D (hoặc E nếu đề gốc có 5 phương án); không tự ý sửa chữ, không đảo thứ tự đáp án A/B/C/D, loại bỏ mọi ghi chú/gợi ý sinh viên trong phương án.
-- **Sắp xếp tuần tự**: Với đề lẻ/theo 1 bài, sắp xếp theo tuần tự từng đề (từ mới đến cũ). Với đề cả môn sắp xếp theo bài, sắp xếp theo đúng thứ tự các bài học (\`## Bài 1: ...\`, \`## Bài 2: ...\`), trong mỗi bài sắp xếp các câu theo tuần tự đề từ mới đến cũ và đánh số \`### Câu X.\` liên tục.
-- **Đối chiếu trực tiếp Giáo trình & Slide**: Kiểm chứng độc lập từng đáp án theo Giáo trình/Slide chính gốc (không chép mù quáng đáp án khoanh sẵn trong đề cũ). Giải thích súc tích vì sao đáp án đúng và vì sao loại trừ các phương án nhiễu.
-- **Ghi rõ danh sách nguồn đề + link Drive ở trên cùng**: Dưới mục \`# Thông tin đề thi\`, bắt buộc có mục \`- Nguồn đề tổng hợp:\` liệt kê toàn bộ các đề gốc đã tổng hợp kèm link Google Drive dạng \`  - [Tên đề gốc](https://drive.google.com/...)\` để web Nụ Trối hiển thị trong khung Nguồn đề thu gọn ở góc trái tựa đề (và tự gộp khi Import thêm).
-- **Ghi rõ 2 loại nguồn dưới mỗi câu hỏi**:
-  - \`- Nguồn đề:\` Chỉ ghi số câu (kèm số trang nếu có) và tên đề gốc (VD: \`Câu 12 (Trang 2) - Đề Y20B Ca 1\`), **không gắn link Drive dưới từng câu**.
-  - \`- Nguồn tài liệu:\` Tên giáo trình/slide bộ môn, tên bài, mục, trang hoặc số slide đối chiếu.
+1. **Kiểu 1 - Đề theo 1 bài (chỉ 1 bài học)**:
+   - Ghi \`- Loại đề: Bài\`.
+   - Dưới \`## Phần câu hỏi\`, liệt kê trực tiếp \`### Câu 1.\`, \`### Câu 2.\`... (không dùng dòng \`## Bài ...\`).
+2. **Kiểu 2 - Đề cả môn sắp xếp theo nhiều bài**:
+   - Ghi \`- Loại đề: Full\`.
+   - Dưới \`## Phần câu hỏi\`, phân nhóm từng bài bằng dòng \`## Bài <số>: <Tên bài học>\` ngay phía trên các câu thuộc bài đó.
+   - Đánh số \`### Câu 1.\`, \`### Câu 2.\`... **liên tục xuyên suốt cả file** (không reset về Câu 1 khi sang bài mới).
+3. **Kiểu 3 - Đề cả môn không sắp xếp theo bài**:
+   - Ghi \`- Loại đề: Full\`.
+   - Dưới \`## Phần câu hỏi\`, liệt kê liền mạch \`### Câu 1.\` đến \`### Câu N.\` (không chèn \`## Bài ...\`).
 
-## 2. Cấu trúc Markdown (.md) bắt buộc
+## 2. Nguyên tắc xử lý nguồn tài liệu người dùng gửi
 
-### 2.1. Mẫu đề theo 1 bài / đề liền mạch
+- **Ưu tiên nguồn đề, đáp án và tài liệu có sẵn trong Drive**: Sử dụng trực tiếp dữ liệu người dùng gửi; nếu nguồn đã có đủ câu hỏi, nguồn đề, đáp án và giải thích thì chuẩn hóa đúng định dạng \`.md\` và kiểm tra lại độ chính xác với giáo trình/slide nếu được cung cấp.
+- **Lọc trùng và ưu tiên đề mới nhất**: Nếu gom từ nhiều đề gốc, ưu tiên đề mới nhất trước; câu trùng nhau chỉ giữ 1 bản đầy đủ nhất từ đề mới nhất.
+- **Giữ nguyên văn 100% đề gốc**: Không tự ý sửa chữ trong câu dẫn và các phương án \`A\`, \`B\`, \`C\`, \`D\` (hỗ trợ cả phương án \`E\` nếu đề gốc có 5 phương án), không đảo thứ tự đáp án. Xóa bỏ các dấu khoanh sẵn hoặc ghi chú lộ đáp án trong phương án.
+- **Tách rõ 2 loại nguồn**:
+  - Trên đầu file (\`- Nguồn đề tổng hợp:\`): chỉ liệt kê các link Google Drive của file đề gốc dạng \`  - [Tên đề gốc](link Drive)\`. Không trộn link giáo trình/slide vào mục này.
+  - Dưới mỗi câu hỏi: \`- Nguồn đề:\` chỉ ghi văn bản thuần gồm số câu (và trang nếu có) + tên đề gốc, không gắn link Drive; \`- Nguồn tài liệu:\` ghi tên sách/slide, bài, mục, trang/slide đối chiếu.
+
+## 3. Cấu trúc Markdown (.md) bắt buộc
+
 \`\`\`markdown
-${EXAM_QUIZ_MD_TEMPLATE.trim()}
+# Thông tin đề thi
+- Tiêu đề: <Tên đề thi đầy đủ>
+- Môn: <Ngoại Tổng Quát / Sản Phụ Khoa / Nội Tổng Quát / Nhi Khoa / Toán XSTK / Môn Tổng Hợp>
+- Loại đề: <Full hoặc Bài>
+- Năm: <Năm mới nhất, VD: 2026>
+- Khối: <Ngoại hoặc Nội>
+- Nguồn đề tổng hợp:
+  - [<Tên file đề gốc 1>](<Link Google Drive đề 1>)
+  - [<Tên file đề gốc 2>](<Link Google Drive đề 2>)
+
+## Phần câu hỏi
+
+## Bài 1: <Tên bài học 1 - chỉ ghi dòng này khi làm Kiểu 2 sắp xếp theo bài>
+
+### Câu 1. <Nguyên văn 100% nội dung câu dẫn trên cùng 1 dòng>
+- A. <Nguyên văn phương án A>
+- B. <Nguyên văn phương án B>
+- C. <Nguyên văn phương án C>
+- D. <Nguyên văn phương án D>
+- Đáp án: B
+- Giải thích: <Giải thích súc tích vì sao đúng và loại trừ phương án nhiễu>
+- Nguồn đề: Câu 12 (Trang 2) - Đề Y20B Ca 1
+- Nguồn tài liệu: <Tên sách / Slide chính gốc - bài, mục, trang/slide>
+
+## Bài 2: <Tên bài học 2 - chỉ ghi khi làm Kiểu 2>
+
+### Câu 2. <Nguyên văn câu 5 phương án nếu đề gốc có E>
+- A. <Phương án A>
+- B. <Phương án B>
+- C. <Phương án C>
+- D. <Phương án D>
+- E. <Phương án E>
+- Đáp án: E
+- Giải thích: <Giải thích chi tiết>
+- Nguồn đề: Câu 19 - Đề Y21
+- Nguồn tài liệu: <Tên sách / Slide chính gốc>
 \`\`\`
 
-### 2.2. Mẫu đề cả môn sắp xếp theo bài học (đồng nhất cấu trúc, thêm \`## Bài ...\`)
+## 4. Checklist kiểm tra trước khi xuất file
+
+1. Đủ 6 dòng thông tin dưới \`# Thông tin đề thi\`, link Drive chỉ nằm ở \`- Nguồn đề tổng hợp:\`.
+2. Mọi câu hỏi bắt đầu bằng \`### Câu <số>. <Nội dung>\` (có dấu chấm và cùng dòng), số câu tăng liên tục từ 1 đến hết file.
+3. Mọi phương án có gạch đầu dòng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (thêm \`- E.\` nếu có 5 phương án).
+4. Mọi câu có đủ \`- Đáp án:\` (1 ký tự duy nhất A/B/C/D/E), \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
+5. Xuất thành 1 file \`.md\` (UTF-8) để người dùng bấm **Thêm đề thi -> Chọn file .md** trên web Nụ Trối.
+`;
+
+export const AI_SKILL_THEM_DE_MD = `---
+name: them-de-hlh
+description: "Soạn và định dạng các câu hỏi mới từ Google Drive thành file Markdown (.md) để bấm Import thêm trực tiếp vào một đề thi đang có sẵn trên web Nụ Trối (tự động gộp câu mới vào đúng bài có sẵn hoặc tạo bài mới trong đề cả môn sắp xếp theo bài). Sử dụng khi người dùng gọi them de HLH, yêu cầu thêm câu hỏi mới, cập nhật đề mới vào đề có sẵn, hoặc nối thêm bài mới vào đề trên web Nụ Trối."
+---
+# them de HLH - Thêm câu hỏi vào đề có sẵn trên Web Nụ Trối (.md)
+
+Skill này dùng khi bạn đã có sẵn một đề thi trên web Nụ Trối (đề 1 bài, đề cả môn liền mạch, hoặc **đề cả môn sắp xếp theo bài**) và muốn **Import thêm** câu hỏi mới vào đề đó mà không cần tạo đề mới từ đầu.
+
+## 1. Quy tắc gộp bài thông minh với Web Nụ Trối
+
+- **Khớp đúng bài đã có sẵn**: Khi bổ sung câu hỏi cho một bài đã có trong đề, đặt các câu đó dưới dòng \`## <Tên bài có sẵn>\` (ví dụ \`## Bài 1: Nhiễm trùng đường mật cấp\` hoặc \`## Nhiễm trùng đường mật cấp\`). Web Nụ Trối sẽ tự nhận diện tên bài trùng khớp và **chèn câu mới ngay vào cuối nhóm bài đó**, không đẩy xuống cuối đề.
+- **Tự thêm bài mới nếu chưa có**: Nếu câu mới thuộc một bài chưa có trong đề hiện tại, đặt dưới dòng \`## Bài <số>: <Tên bài mới>\` (hoặc \`## <Tên bài mới>\`). Web sẽ tự tạo nhóm bài mới ở cuối đề.
+- **Đề không chia bài (đề 1 bài hoặc đề cả môn liền mạch)**: Bỏ qua dòng \`## Bài ...\`, liệt kê trực tiếp các câu mới dưới \`## Phần câu hỏi\`.
+- **Tự đánh lại số câu và gộp nguồn đề**: Trong file xuất thêm, chỉ cần đánh số từ \`### Câu 1.\`, \`### Câu 2.\`... liên tục cho đợt câu mới; khi bấm **Import thêm**, web sẽ tự đánh lại số thứ tự toàn đề và tự gộp thêm link nguồn đề mới vào mục \`Nguồn đề tổng hợp\`.
+
+## 2. Nguyên tắc xử lý dữ liệu nguồn
+
+- Chỉ xuất **các câu hỏi mới cần thêm** (tránh lặp lại các câu đã có trong đề cũ nếu người dùng gửi kèm danh sách câu cũ).
+- Giữ nguyên văn 100% câu dẫn và phương án \`A\`, \`B\`, \`C\`, \`D\` (và \`E\` nếu có 5 phương án), không đảo đáp án, bỏ dấu khoanh sẵn/gợi ý lộ đáp án.
+- Đối chiếu đáp án theo nguồn đáp án và giáo trình/slide người dùng gửi.
+- Nếu có nguồn đề mới từ Google Drive, liệt kê ở mục \`- Nguồn đề tổng hợp:\` trên đầu file để web tự gộp vào danh sách nguồn của đề đang làm.
+
+## 3. Cấu trúc Markdown (.md) bắt buộc khi Import thêm
+
 \`\`\`markdown
-${EXAM_QUIZ_BY_LESSON_MD_TEMPLATE.trim()}
+# Thông tin đề thi
+- Nguồn đề tổng hợp:
+  - [<Tên file đề mới bổ sung>](<Link Google Drive đề mới>)
+
+## Phần câu hỏi
+
+## <Tên bài đã có sẵn trong đề - web tự chèn vào đúng bài này>
+
+### Câu 1. <Nguyên văn 100% nội dung câu hỏi mới>
+- A. <Phương án A>
+- B. <Phương án B>
+- C. <Phương án C>
+- D. <Phương án D>
+- Đáp án: A
+- Giải thích: <Giải thích súc tích theo giáo trình/slide>
+- Nguồn đề: Câu 5 (Trang 1) - Đề BSNT 2026
+- Nguồn tài liệu: <Tên sách / Slide chính gốc>
+
+## <Tên bài mới chưa có trong đề - web tự tạo bài mới>
+
+### Câu 2. <Nguyên văn 100% nội dung câu hỏi thuộc bài mới>
+- A. <Phương án A>
+- B. <Phương án B>
+- C. <Phương án C>
+- D. <Phương án D>
+- Đáp án: C
+- Giải thích: <Giải thích súc tích>
+- Nguồn đề: Câu 18 (Trang 3) - Đề BSNT 2026
+- Nguồn tài liệu: <Tên sách / Slide chính gốc>
 \`\`\`
 
-## 3. Quy tắc kiểm tra trước khi xuất
-1. Dưới \`# Thông tin đề thi\` có đúng các khóa \`- Tiêu đề:\`, \`- Môn:\`, \`- Loại đề:\`, \`- Năm:\`, \`- Khối:\`, và \`- Nguồn đề tổng hợp:\` liệt kê đầy đủ tên đề + link Google Drive dạng \`  - [Tên đề](link Drive)\` (không trộn link giáo trình/slide vào dưới \`- Nguồn đề tổng hợp:\`).
-2. Dùng tiêu đề \`## Phần câu hỏi\`. Nếu là **đề cả môn sắp xếp theo bài**, mỗi nhóm bài bắt đầu bằng đúng 1 dòng \`## Bài <số>: <Tên bài học>\` ngay trước các câu hỏi của bài đó.
-3. Mỗi câu bắt đầu bằng \`### Câu <số>. <Nội dung câu hỏi>\` (có dấu chấm sau số câu).
-4. Các phương án nằm trên từng dòng riêng bắt đầu bằng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (và \`- E.\` nếu đề gốc có 5 phương án; có dấu \`- \` để tránh gộp dòng khi xuất/copy Markdown).
-5. Dòng đáp án đúng phải đúng cú pháp \`- Đáp án: A\` (chiếm 1 ký tự \`A\`, \`B\`, \`C\`, \`D\` hoặc \`E\`).
-6. Mỗi câu có đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\` (chỉ ghi số câu và tên đề, không gắn link), \`- Nguồn tài liệu:\`.
+## 4. Checklist trước khi xuất file
 
-## 4. Quy cách xuất file
-- Xuất toàn bộ đề thi thành **1 file \`.md\` (UTF-8)** (hoặc đặt trong 1 khối mã Markdown) để người dùng bấm **Thêm đề thi → Chọn file .md** hoặc bấm **Import thêm** ngay trong màn hình làm đề trên web Nụ Trối.
+1. Tên bài sau \`## \` viết chuẩn, sạch (nếu muốn gộp vào bài đã có thì viết khớp tên bài trong đề đang mở).
+2. Mọi câu đều dùng \`### Câu <số>. <Nội dung>\`, phương án \`- A.\` đến \`- D.\` (hoặc \`- E.\`), kèm đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
+3. Xuất thành 1 file \`.md\` (UTF-8) để người dùng mở đề đang làm trên web Nụ Trối và bấm **Import thêm**.
 `;
 
 /**

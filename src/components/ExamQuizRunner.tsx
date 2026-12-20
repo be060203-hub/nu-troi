@@ -51,8 +51,8 @@ import {
   SAMPLE_MULTI_LESSON_TEMPLATE,
 } from "@/lib/examQuizParser";
 import {
-  AI_SKILL_DE_THI_FILENAME,
-  AI_SKILL_DE_THI_MD,
+  AI_SKILL_THEM_DE_FILENAME,
+  AI_SKILL_THEM_DE_MD,
   copyTextToClipboard,
   downloadTextFile,
 } from "@/lib/txtTemplatesAndSkills";
@@ -1275,6 +1275,14 @@ export function ExamQuizRunner({
     e.target.value = "";
   };
 
+  const normalizeLessonMatchKey = (label: string): string => {
+    const stripped = label
+      .trim()
+      .replace(/^(?:bài|bai|chương|chuong|phần|phan)\s*\d+\s*[:.\-–—]\s*/i, "")
+      .trim();
+    return normalizeVN(stripped || label).replace(/\s+/g, " ").trim();
+  };
+
   const handleConfirmAppendImport = () => {
     setAppendError(null);
     if (!appendParsed || appendParsed.questions.length === 0) {
@@ -1285,20 +1293,117 @@ export function ExamQuizRunner({
     pushUndoSnapshot(quiz, attempt);
 
     const now = Date.now();
-    const startNum = quiz.questions.length;
     const fallbackLesson = appendLessonLabel.trim();
 
-    const appendedQuestions: QuizQuestion[] = appendParsed.questions.map(
-      (q, idx) => {
-        const finalSection = q.sectionLabel?.trim() || fallbackLesson || undefined;
-        return {
-          ...q,
-          id: `q_imp_${now}_${idx}`,
-          number: startNum + idx + 1,
-          ...(finalSection ? { sectionLabel: finalSection } : {}),
-        };
+    // Build canonical lookup for existing lesson sections in the current exam
+    const existingKeyToLabel = new Map<string, string>();
+    const existingLastIndexByLabel = new Map<string, number>();
+    quiz.questions.forEach((q, idx) => {
+      const lbl = q.sectionLabel?.trim();
+      if (!lbl) return;
+      const key = normalizeLessonMatchKey(lbl);
+      if (key && !existingKeyToLabel.has(key)) {
+        existingKeyToLabel.set(key, lbl);
       }
-    );
+      existingLastIndexByLabel.set(lbl, idx);
+    });
+    const hasExistingLessons = existingKeyToLabel.size > 0;
+
+    // Classify incoming questions into: existing lessons vs new lessons (or ungrouped)
+    const additionsForExisting = new Map<string, QuizQuestion[]>();
+    const newLessonOrder: string[] = [];
+    const additionsForNewLessons = new Map<string, QuizQuestion[]>();
+    const ungroupedAdditions: QuizQuestion[] = [];
+    const matchedLessonLabels = new Set<string>();
+    const createdLessonLabels = new Set<string>();
+    const newlyCreatedIds: string[] = [];
+
+    appendParsed.questions.forEach((q, idx) => {
+      const rawLabel = q.sectionLabel?.trim() || fallbackLesson;
+      const newId = `q_imp_${now}_${idx}`;
+      newlyCreatedIds.push(newId);
+
+      if (rawLabel) {
+        const key = normalizeLessonMatchKey(rawLabel);
+        const canonicalExisting = key ? existingKeyToLabel.get(key) : undefined;
+        if (canonicalExisting) {
+          const item: QuizQuestion = {
+            ...q,
+            id: newId,
+            sectionLabel: canonicalExisting,
+          };
+          const bucket = additionsForExisting.get(canonicalExisting) || [];
+          bucket.push(item);
+          additionsForExisting.set(canonicalExisting, bucket);
+          matchedLessonLabels.add(canonicalExisting);
+        } else {
+          // Avoid duplicating two slightly different new lesson names in the same import batch
+          const existingNew = newLessonOrder.find(
+            (lbl) => normalizeLessonMatchKey(lbl) === key
+          );
+          const finalNewLabel = existingNew || rawLabel;
+          if (!existingNew) {
+            newLessonOrder.push(finalNewLabel);
+          }
+          const item: QuizQuestion = {
+            ...q,
+            id: newId,
+            sectionLabel: finalNewLabel,
+          };
+          const bucket = additionsForNewLessons.get(finalNewLabel) || [];
+          bucket.push(item);
+          additionsForNewLessons.set(finalNewLabel, bucket);
+          createdLessonLabels.add(finalNewLabel);
+        }
+      } else if (hasExistingLessons) {
+        const defaultNewLabel = "Bài bổ sung";
+        if (!newLessonOrder.includes(defaultNewLabel)) {
+          newLessonOrder.push(defaultNewLabel);
+        }
+        const item: QuizQuestion = {
+          ...q,
+          id: newId,
+          sectionLabel: defaultNewLabel,
+        };
+        const bucket = additionsForNewLessons.get(defaultNewLabel) || [];
+        bucket.push(item);
+        additionsForNewLessons.set(defaultNewLabel, bucket);
+        createdLessonLabels.add(defaultNewLabel);
+      } else {
+        ungroupedAdditions.push({
+          ...q,
+          id: newId,
+        });
+      }
+    });
+
+    // Rebuild questions list: insert matched items right at the end of their existing lesson block
+    const mergedRaw: QuizQuestion[] = [];
+    quiz.questions.forEach((q, idx) => {
+      mergedRaw.push(q);
+      const lbl = q.sectionLabel?.trim();
+      if (
+        lbl &&
+        existingLastIndexByLabel.get(lbl) === idx &&
+        additionsForExisting.has(lbl)
+      ) {
+        mergedRaw.push(...(additionsForExisting.get(lbl) || []));
+      }
+    });
+
+    // Append brand-new lessons (and ungrouped questions if exam isn't lesson-grouped)
+    for (const newLbl of newLessonOrder) {
+      mergedRaw.push(...(additionsForNewLessons.get(newLbl) || []));
+    }
+    if (ungroupedAdditions.length > 0) {
+      mergedRaw.push(...ungroupedAdditions);
+    }
+
+    // Renumber sequentially 1..N across the entire exam
+    const mergedQuestions: QuizQuestion[] = mergedRaw.map((q, idx) => ({
+      ...q,
+      number: idx + 1,
+    }));
 
     const mergedSources = mergeQuizSourceExams([
       quiz.sourceExams,
@@ -1308,7 +1413,7 @@ export function ExamQuizRunner({
     const updatedQuiz: QuizBankItem = {
       ...quiz,
       ...(mergedSources.length > 0 ? { sourceExams: mergedSources } : {}),
-      questions: [...quiz.questions, ...appendedQuestions],
+      questions: mergedQuestions,
     };
 
     setQuiz(updatedQuiz);
@@ -1317,10 +1422,11 @@ export function ExamQuizRunner({
 
     // Ensure newly appended questions are visible if user was filtering a different lesson
     if (selectedLesson !== "all") {
-      const allMatchSelected = appendedQuestions.every(
-        (q) => (q.sectionLabel?.trim() || "Phần chung") === selectedLesson
-      );
-      if (!allMatchSelected) {
+      const targetLabels = new Set([
+        ...Array.from(matchedLessonLabels),
+        ...Array.from(createdLessonLabels),
+      ]);
+      if (targetLabels.size !== 1 || !targetLabels.has(selectedLesson)) {
         setSelectedLesson("all");
       }
     }
@@ -1328,11 +1434,33 @@ export function ExamQuizRunner({
     setAppendImportOpen(false);
     setAppendRawText("");
     setAppendLessonLabel("");
+
+    const matchedCount = Array.from(additionsForExisting.values()).reduce(
+      (sum, arr) => sum + arr.length,
+      0
+    );
+    const createdCount = Array.from(additionsForNewLessons.values()).reduce(
+      (sum, arr) => sum + arr.length,
+      0
+    );
+    const summaryParts: string[] = [];
+    if (matchedCount > 0) {
+      summaryParts.push(
+        `+${matchedCount} vào ${matchedLessonLabels.size} bài có sẵn`
+      );
+    }
+    if (createdCount > 0) {
+      summaryParts.push(
+        `+${createdCount} vào ${createdLessonLabels.size} bài mới`
+      );
+    }
+    const detailSuffix =
+      summaryParts.length > 0 ? ` (${summaryParts.join(", ")})` : "";
     showToast(
-      `Đã thêm ${appendedQuestions.length} câu vào đề (tổng ${updatedQuiz.questions.length} câu) — Ctrl+Z để hoàn tác`
+      `Đã thêm ${appendParsed.questions.length} câu${detailSuffix} · tổng ${updatedQuiz.questions.length} câu (Ctrl+Z để hoàn tác)`
     );
 
-    const firstAddedId = appendedQuestions[0]?.id;
+    const firstAddedId = newlyCreatedIds[0];
     if (firstAddedId) {
       setTimeout(() => {
         document
@@ -3338,18 +3466,18 @@ export function ExamQuizRunner({
                 <button
                   type="button"
                   onClick={() =>
-                    downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
+                    downloadTextFile(AI_SKILL_THEM_DE_FILENAME, AI_SKILL_THEM_DE_MD)
                   }
-                  title="Tải file SKILL.md đồng nhất cho cả đề theo bài & đề cả môn sắp xếp theo bài"
+                  title="Tải file Skill them de HLH (them-de-hlh) để soạn câu mới tự gộp vào đúng bài có sẵn hoặc thêm bài mới"
                   className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-200 dark:hover:bg-purple-500/25"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  Tải SKILL.md
+                  Tải Skill them de HLH
                 </button>
                 <button
                   type="button"
                   onClick={async () => {
-                    const ok = await copyTextToClipboard(AI_SKILL_DE_THI_MD);
+                    const ok = await copyTextToClipboard(AI_SKILL_THEM_DE_MD);
                     if (ok) {
                       setCopiedAppendSkill(true);
                       setTimeout(() => setCopiedAppendSkill(false), 2000);
@@ -3362,7 +3490,7 @@ export function ExamQuizRunner({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedAppendSkill ? "Đã copy Skill" : "Copy Skill AI"}
+                  {copiedAppendSkill ? "Đã copy them de HLH" : "Copy them de HLH"}
                 </button>
               </div>
 

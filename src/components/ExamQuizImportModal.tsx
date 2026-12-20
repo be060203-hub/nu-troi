@@ -623,11 +623,11 @@ export function ExamQuizImportModal({
                     onClick={() =>
                       downloadTextFile(AI_SKILL_DE_THI_FILENAME, AI_SKILL_DE_THI_MD)
                     }
-                    title="Tải file Skill để nạp vào AI (Gemini/Claude/ChatGPT) soạn đề đúng chuẩn import .md"
+                    title="Tải file Skill de moi HLH (de-moi-hlh) chuẩn Gemini để tạo đề 1 bài, đề cả môn theo bài, hoặc đề cả môn liền mạch"
                     className="inline-flex items-center gap-1 rounded-lg border border-purple-400/50 bg-purple-50 px-2.5 py-1.5 font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/40 dark:bg-purple-500/15 dark:text-purple-300 dark:hover:bg-purple-500/25"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Tải SKILL.md
+                    Tải Skill de moi HLH
                   </button>
                   <button
                     type="button"
@@ -641,7 +641,7 @@ export function ExamQuizImportModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
                   >
                     {copiedSkill ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedSkill ? "Đã copy Skill" : "Copy Skill AI"}
+                    {copiedSkill ? "Đã copy de moi HLH" : "Copy de moi HLH"}
                   </button>
                 </div>
 
@@ -693,23 +693,21 @@ export function ExamQuizImportModal({
               {/* Parsed Summary */}
               {parsed && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs dark:border-slate-700 dark:bg-slate-800/60">
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="h-4 w-4" />
                       Nhận diện được {parsed.questions.length} câu hỏi
                     </span>
+                    <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-300">
+                      {isTopicScopeMode
+                        ? "Kiểu 1: Đề 1 bài"
+                        : parsedLessonCount > 0
+                        ? `Kiểu 2: Đề cả môn · ${parsedLessonCount} bài`
+                        : "Kiểu 3: Đề cả môn liền mạch"}
+                    </span>
                     <span className="text-slate-500 dark:text-slate-400">
                       Có đáp án: <strong>{withAnswerCount}</strong> · Có giải
                       thích: <strong>{withExplanationCount}</strong>
-                      {parsedLessonCount > 0 && (
-                        <>
-                          {" "}
-                          · Chia bài:{" "}
-                          <strong className="text-indigo-700 dark:text-indigo-300">
-                            {parsedLessonCount} bài
-                          </strong>
-                        </>
-                      )}
                       {parsed.metadata.sourceExams.length > 0 && (
                         <>
                           {" "}
