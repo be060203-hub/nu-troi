@@ -275,6 +275,8 @@ interface NotionSectionEditorProps {
   onChange: (html: string) => void;
   onSaveShortcut?: () => void;
   placeholder?: string;
+  minHeightClass?: string;
+  openFindRef?: React.MutableRefObject<((withReplace?: boolean) => void) | null>;
   currentMember?: {
     id: string;
     name: string;
@@ -287,6 +289,8 @@ export function NotionSectionEditor({
   onChange,
   onSaveShortcut,
   placeholder = "Gõ / để chèn nhanh khối, hoặc dán từ Notion / Word / PDF / ảnh...",
+  minHeightClass = "min-h-[180px]",
+  openFindRef,
   currentMember,
 }: NotionSectionEditorProps) {
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
@@ -2031,7 +2035,8 @@ export function NotionSectionEditor({
     editorProps: {
       attributes: {
         class: cn(
-          "min-h-[180px] py-3 sm:py-4 focus:outline-none",
+          minHeightClass,
+          "py-3 sm:py-4 focus:outline-none",
           RICH_NOTE_PROSE_CLASS
         ),
       },
@@ -2354,6 +2359,16 @@ export function NotionSectionEditor({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  useEffect(() => {
+    if (!openFindRef) return;
+    openFindRef.current = (withReplace = false) => {
+      openFindBar(withReplace);
+    };
+    return () => {
+      openFindRef.current = null;
+    };
+  }, [openFindRef, openFindBar]);
 
   useEffect(() => {
     if (!editor) return;
