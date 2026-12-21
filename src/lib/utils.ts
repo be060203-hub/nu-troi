@@ -392,8 +392,22 @@ export const SUBJECT_PRESETS = {
     label: "Khối Nội",
     subjectIds: ["sub_noi", "sub_nhi", "sub_toan", "sub_tonghop"],
   },
+  y5: {
+    label: "Y5 · Học kỳ 2",
+    subjectIds: [
+      "sub_y5_lao",
+      "sub_y5_tmh",
+      "sub_y5_lao_khoa",
+      "sub_y5_dalieu",
+      "sub_y5_tamthan",
+      "sub_y5_huyethoc",
+      "sub_y5_mat",
+      "sub_y5_ngoaitk",
+      "sub_y5_noitk",
+    ],
+  },
   all: {
-    label: "Tất cả 6 môn",
+    label: "Tất cả môn",
     subjectIds: [
       "sub_ngoai",
       "sub_san",
@@ -401,6 +415,15 @@ export const SUBJECT_PRESETS = {
       "sub_nhi",
       "sub_toan",
       "sub_tonghop",
+      "sub_y5_lao",
+      "sub_y5_tmh",
+      "sub_y5_lao_khoa",
+      "sub_y5_dalieu",
+      "sub_y5_tamthan",
+      "sub_y5_huyethoc",
+      "sub_y5_mat",
+      "sub_y5_ngoaitk",
+      "sub_y5_noitk",
     ],
   },
 } as const;
@@ -485,6 +508,14 @@ export const TRACK_META: Record<
     badgeClass:
       "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800",
   },
+  y5: {
+    label: "Y5 · Học kỳ 2 (9 môn)",
+    shortLabel: "Y5",
+    description:
+      "Lao, Tai Mũi Họng, Lão khoa, Da Liễu, Tâm Thần, Huyết Học, Mắt, Ngoại TK & Nội TK",
+    badgeClass:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
+  },
 };
 
 export const REFERENCE_TIER_META: Record<
@@ -539,6 +570,15 @@ export const SUBJECT_COLOR_HEX: Record<string, string> = {
   sub_nhi: "#0D927E",
   sub_toan: "#7A49C3",
   sub_tonghop: "#B97C06",
+  sub_y5_lao: "#0F766E",
+  sub_y5_tmh: "#0284C7",
+  sub_y5_lao_khoa: "#B45309",
+  sub_y5_dalieu: "#DB2777",
+  sub_y5_tamthan: "#7C3AED",
+  sub_y5_huyethoc: "#DC2626",
+  sub_y5_mat: "#2563EB",
+  sub_y5_ngoaitk: "#4F46E5",
+  sub_y5_noitk: "#059669",
 };
 
 export const SUBJECT_CATEGORY_LABEL: Record<SubjectCategory, string> = {
@@ -628,6 +668,23 @@ export function parseExamImport(rawText: string): Array<{
   const mapSubject = (raw?: string): string | null => {
     const val = (raw || "").trim().toLowerCase();
     if (!val) return null;
+    if (val.includes("ngoai than kinh") || val.includes("ngoại thần kinh") || val.includes("ngoai tk") || val.includes("ngoại tk")) {
+      return "sub_y5_ngoaitk";
+    }
+    if (val.includes("noi than kinh") || val.includes("nội thần kinh") || val.includes("noi tk") || val.includes("nội tk")) {
+      return "sub_y5_noitk";
+    }
+    if (val.includes("lão") || val.includes("lao khoa")) return "sub_y5_lao_khoa";
+    if (val === "lao" || val.includes("bệnh lao")) return "sub_y5_lao";
+    if (val.includes("tmh") || val.includes("tai mũi họng") || val.includes("tai mui hong")) {
+      return "sub_y5_tmh";
+    }
+    if (val.includes("da liễu") || val.includes("da lieu")) return "sub_y5_dalieu";
+    if (val.includes("tâm thần") || val.includes("tam than")) return "sub_y5_tamthan";
+    if (val.includes("huyết học") || val.includes("huyet hoc")) return "sub_y5_huyethoc";
+    if (val === "mắt" || val === "mat" || val.includes("nhãn khoa") || val.includes("nhan khoa")) {
+      return "sub_y5_mat";
+    }
     if (val.includes("ngoai") || val.includes("ngoại")) return "sub_ngoai";
     if (val.includes("san") || val.includes("sản")) return "sub_san";
     if (val.includes("noi") || val.includes("nội")) return "sub_noi";

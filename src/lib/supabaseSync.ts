@@ -54,16 +54,18 @@ function normalizeRole(raw?: string | null): MemberRole {
 }
 
 function normalizeStudyTrack(raw?: string | null): StudyTrack {
-  return raw === "noi" ? "noi" : "ngoai";
+  if (raw === "noi") return "noi";
+  if (raw === "y5") return "y5";
+  return "ngoai";
 }
 
 function normalizeResourceTrack(raw?: string | null): ResourceTrack {
-  if (raw === "noi" || raw === "ngoai") return raw;
+  if (raw === "noi" || raw === "ngoai" || raw === "y5") return raw;
   return "both";
 }
 
 const CLINIC_ASSIGNEE_TAG_RE = /\[assignee:([^\]]+)\]\s*/;
-const CLINIC_TRACK_TAG_RE = /\[track:(noi|ngoai)\]\s*/;
+const CLINIC_TRACK_TAG_RE = /\[track:(noi|ngoai|y5)\]\s*/;
 
 export function encodeClinicTarget(
   targetLecturer: string,
@@ -75,7 +77,7 @@ export function encodeClinicTarget(
     .replace(CLINIC_TRACK_TAG_RE, "")
     .trim();
   const prefixes: string[] = [];
-  if (track === "noi" || track === "ngoai") {
+  if (track === "noi" || track === "ngoai" || track === "y5") {
     prefixes.push(`[track:${track}]`);
   }
   if (assignedTo && assignedTo.trim()) {

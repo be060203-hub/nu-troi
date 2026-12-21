@@ -133,6 +133,20 @@ function expandCollapsedQuestionLines(lines: string[]): string[] {
 function detectSubjectId(raw: string): string | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
+  if (s.includes("ngoại thần kinh") || s.includes("ngoai than kinh") || s.includes("ngoại tk") || s.includes("ngoai tk"))
+    return "sub_y5_ngoaitk";
+  if (s.includes("nội thần kinh") || s.includes("noi than kinh") || s.includes("nội tk") || s.includes("noi tk"))
+    return "sub_y5_noitk";
+  if (s.includes("lão") || s.includes("lao khoa")) return "sub_y5_lao_khoa";
+  if (s === "lao" || s.includes("bệnh lao") || s.includes("lao phổi") || s.includes("lao phoi"))
+    return "sub_y5_lao";
+  if (s.includes("tmh") || s.includes("tai mũi họng") || s.includes("tai mui hong"))
+    return "sub_y5_tmh";
+  if (s.includes("da liễu") || s.includes("da lieu")) return "sub_y5_dalieu";
+  if (s.includes("tâm thần") || s.includes("tam than")) return "sub_y5_tamthan";
+  if (s.includes("huyết học") || s.includes("huyet hoc")) return "sub_y5_huyethoc";
+  if (s === "mắt" || s === "mat" || s.includes("nhãn khoa") || s.includes("nhan khoa"))
+    return "sub_y5_mat";
   if (s.includes("ngoại") || s.includes("ngoai")) return "sub_ngoai";
   if (s.includes("sản") || s.includes("san") || s.includes("phụ khoa")) return "sub_san";
   if (s.includes("nội") || s.includes("noi")) return "sub_noi";
@@ -235,7 +249,8 @@ function parseMetadata(text: string): ParsedExamMetadata {
   const trackMatch = headerText.match(/^(?:[-*]\s+)?(?:Khối|Khoi|Khối thi|Khoi thi)\s*[:：]\s*(.+)$/im);
   if (trackMatch) {
     const v = trackMatch[1].toLowerCase();
-    if (v.includes("nội") || v.includes("noi")) meta.track = "noi";
+    if (v.includes("y5")) meta.track = "y5";
+    else if (v.includes("nội") || v.includes("noi")) meta.track = "noi";
     else if (v.includes("ngoại") || v.includes("ngoai")) meta.track = "ngoai";
   }
 

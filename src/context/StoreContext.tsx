@@ -108,6 +108,7 @@ import {
 const STORAGE_KEY = "nu-troi-store-v5";
 const LEGACY_STORAGE_KEY = "nu-troi-store-v4";
 const ACTIVE_MEMBER_KEY = "nu-troi-active-member";
+const ACTIVE_TRACK_KEY = "nu-troi-active-track";
 const THEME_KEY = "nu-troi-theme";
 const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
 
@@ -383,6 +384,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const ngoaiY6SeedCleanedRef = useRef(false);
   const legacySeedSessionsCleanedRef = useRef(false);
   const topicNumbersCleanedRef = useRef(false);
+  const y5SeedSyncedRef = useRef(false);
   const undoStackRef = useRef<AppState[]>([]);
   const redoStackRef = useRef<AppState[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -652,10 +654,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? cloud.sessions.filter((s) => !LEGACY_SEED_SESSION_IDS.has(s.id))
               : cloud.sessions;
 
+          const seedForY5 = createSeedState();
+          const cloudSubjectIds = new Set(cloud.subjects.map((s) => s.id));
+          const missingY5Subjects = seedForY5.subjects.filter(
+            (s) => s.id.startsWith("sub_y5_") && !cloudSubjectIds.has(s.id)
+          );
+          const mergedCloudSubjects =
+            missingY5Subjects.length > 0
+              ? [...cloud.subjects, ...missingY5Subjects]
+              : cloud.subjects;
+
+          const cloudSectionIds = new Set(
+            cleanedCloudSections.map((s) => s.id)
+          );
+          const missingY5Sections = seedForY5.sections.filter(
+            (s) => s.id.startsWith("sec_y5_") && !cloudSectionIds.has(s.id)
+          );
+          const mergedCloudSections =
+            missingY5Sections.length > 0
+              ? [...cleanedCloudSections, ...missingY5Sections]
+              : cleanedCloudSections;
+
           setState((prev) => ({
             members: cloud.members,
-            subjects: cloud.subjects,
-            sections: cleanedCloudSections,
+            subjects: mergedCloudSubjects,
+            sections: mergedCloudSections,
             topics: cleanedCloudTopics,
             progress: cloud.progress,
             resources: cloud.resources,
@@ -669,6 +692,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             studyNotes: cloud.studyNotes,
             settings: cloud.settings ?? prev.settings,
           }));
+
+          // Auto-sync missing Y5 subjects & default sections to Supabase once per session
+          if (
+            !y5SeedSyncedRef.current &&
+            (missingY5Subjects.length > 0 || missingY5Sections.length > 0)
+          ) {
+            y5SeedSyncedRef.current = true;
+            void (async () => {
+              try {
+                if (missingY5Subjects.length > 0) {
+                  await client.from("subjects").upsert(
+                    missingY5Subjects.map((s) => ({
+                      id: s.id,
+                      name: s.name,
+                      category: s.category,
+                      description: s.description,
+                      sort_order: s.sortOrder,
+                    })),
+                    { onConflict: "id" }
+                  );
+                }
+                for (const sec of missingY5Sections) {
+                  await insertSectionRow(client, sec);
+                }
+              } catch {
+                // Non-blocking: Y5 subjects/sections are already merged locally until SQL migration runs
+              }
+            })();
+          }
 
           // Auto-delete legacy dummy seed sessions from Supabase once per session
           if (
@@ -834,26 +886,49 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const isTrackAdmin = activeMember?.role === "track_admin";
   const canManageTrackMembers = isSuperAdmin || isTrackAdmin;
 
-  const [superAdminTrackOverride, setSuperAdminTrackOverride] =
-    useState<StudyTrack | null>(null);
+  const [trackOverride, setTrackOverride] = useState<StudyTrack | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedTrack = localStorage.getItem(ACTIVE_TRACK_KEY);
+      if (savedTrack === "ngoai" || savedTrack === "noi" || savedTrack === "y5") {
+        setTrackOverride(savedTrack);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const activeTrack: StudyTrack = useMemo(() => {
-    if (isSuperAdmin && superAdminTrackOverride) {
-      return superAdminTrackOverride;
+    const memberTrack: StudyTrack =
+      activeMember?.track === "noi" ? "noi" : "ngoai";
+    if (trackOverride === "y5") return "y5";
+    if (isSuperAdmin && trackOverride) {
+      return trackOverride;
     }
-    return activeMember?.track === "noi" ? "noi" : "ngoai";
-  }, [isSuperAdmin, superAdminTrackOverride, activeMember?.track]);
+    return memberTrack;
+  }, [isSuperAdmin, trackOverride, activeMember?.track]);
 
   const setActiveTrack = useCallback(
     (track: StudyTrack) => {
-      if (!isSuperAdmin) return;
-      setSuperAdminTrackOverride(track);
+      const memberTrack: StudyTrack =
+        activeMember?.track === "noi" ? "noi" : "ngoai";
+      if (!isSuperAdmin && track !== "y5" && track !== memberTrack) return;
+      setTrackOverride(track);
+      try {
+        localStorage.setItem(ACTIVE_TRACK_KEY, track);
+      } catch {
+        // ignore
+      }
     },
-    [isSuperAdmin]
+    [isSuperAdmin, activeMember?.track]
   );
 
   const trackMembers = useMemo(
-    () => state.members.filter((m) => (m.track || "ngoai") === activeTrack),
+    () =>
+      activeTrack === "y5"
+        ? state.members
+        : state.members.filter((m) => (m.track || "ngoai") === activeTrack),
     [state.members, activeTrack]
   );
 
@@ -928,7 +1003,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (createdBy: string | null | undefined, moduleSyncOn: boolean) => {
       if (!createdBy || createdBy === activeMemberId) return true;
       const creator = state.members.find((m) => m.id === createdBy);
-      if (creator && (creator.track || "ngoai") !== activeTrack) return false;
+      if (
+        activeTrack !== "y5" &&
+        creator &&
+        (creator.track || "ngoai") !== activeTrack
+      ) {
+        return false;
+      }
       if (!moduleSyncOn) return false;
       if (mySyncPrefs.syncAllMembers) return true;
       return mySyncPrefs.syncedMemberIds.includes(createdBy);
@@ -1140,13 +1221,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       state.members.map((m) => [m.id, m.track || "ngoai"])
     );
     return state.resources.filter((res) => {
-      if (res.track === "ngoai" || res.track === "noi") {
+      if (res.track === "ngoai" || res.track === "noi" || res.track === "y5") {
         if (res.track !== activeTrack) return false;
       } else {
-        if (res.subjectId === "sub_ngoai" || res.subjectId === "sub_san") {
+        if (res.subjectId?.startsWith("sub_y5_")) {
+          if (activeTrack !== "y5") return false;
+        } else if (res.subjectId === "sub_ngoai" || res.subjectId === "sub_san") {
           if (activeTrack !== "ngoai") return false;
         } else if (res.subjectId === "sub_noi" || res.subjectId === "sub_nhi") {
           if (activeTrack !== "noi") return false;
+        } else if (activeTrack === "y5") {
+          return false;
         } else if (res.createdBy) {
           const creatorTrack = memberTrackMap.get(res.createdBy);
           if (creatorTrack && creatorTrack !== activeTrack) return false;
@@ -1169,11 +1254,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return state.clinicQuestions.filter((q) => {
       const resolvedTrack: StudyTrack =
         q.track ||
-        (q.subjectId === "sub_ngoai" || q.subjectId === "sub_san"
-          ? "ngoai"
-          : q.subjectId === "sub_noi" || q.subjectId === "sub_nhi"
-            ? "noi"
-            : (q.askedBy && memberTrackMap.get(q.askedBy)) || "ngoai");
+        (q.subjectId?.startsWith("sub_y5_")
+          ? "y5"
+          : q.subjectId === "sub_ngoai" || q.subjectId === "sub_san"
+            ? "ngoai"
+            : q.subjectId === "sub_noi" || q.subjectId === "sub_nhi"
+              ? "noi"
+              : (q.askedBy && memberTrackMap.get(q.askedBy)) || "ngoai");
       return resolvedTrack === activeTrack;
     });
   }, [state.clinicQuestions, state.members, activeTrack]);

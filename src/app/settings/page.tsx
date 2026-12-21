@@ -76,7 +76,9 @@ export default function SettingsPage() {
   const [newMemPassword, setNewMemPassword] = useState("");
   const [newMemColor, setNewMemColor] = useState("#2350C6");
   const [newMemRole, setNewMemRole] = useState<MemberRole>("member");
-  const [newMemTrack, setNewMemTrack] = useState<StudyTrack>(activeTrack);
+  const [newMemTrack, setNewMemTrack] = useState<StudyTrack>(
+    activeTrack === "noi" ? "noi" : "ngoai"
+  );
   const [creatingMember, setCreatingMember] = useState(false);
 
   const myRoleBadge = (() => {

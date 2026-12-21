@@ -64,6 +64,72 @@ export const SYLLABUS_SUBJECTS: Subject[] = [
       "Thi kết hợp 1 đề gồm cả 4 môn: Hóa Sinh - SHPT, Sinh Lý, Giải Phẫu và Di Truyền.",
     sortOrder: 6,
   },
+  // =========================================================================
+  // Y5 HỌC KỲ 2 (ĐHYK Phạm Ngọc Thạch — 9 học phần lâm sàng chuyên khoa)
+  // =========================================================================
+  {
+    id: "sub_y5_lao",
+    name: "Lao",
+    category: "chuyen_nganh",
+    description: "Học phần Lao (Y5 HK2 — LAO_030123 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 101,
+  },
+  {
+    id: "sub_y5_tmh",
+    name: "Tai Mũi Họng",
+    category: "chuyen_nganh",
+    description: "Học phần Tai Mũi Họng (Y5 HK2 — TMH_030121 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 102,
+  },
+  {
+    id: "sub_y5_lao_khoa",
+    name: "Lão khoa",
+    category: "chuyen_nganh",
+    description: "Học phần Lão khoa (Y5 HK2 — LKH_030127 · 2 TC: 15 tiết LT, 2 tuần TH). Tên bài học sẽ cập nhật sau.",
+    sortOrder: 103,
+  },
+  {
+    id: "sub_y5_dalieu",
+    name: "Da Liễu",
+    category: "chuyen_nganh",
+    description: "Học phần Da Liễu (Y5 HK2 — DLH_030117 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 104,
+  },
+  {
+    id: "sub_y5_tamthan",
+    name: "Tâm Thần",
+    category: "chuyen_nganh",
+    description: "Học phần Tâm Thần (Y5 HK2 — TTH_030118 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 105,
+  },
+  {
+    id: "sub_y5_huyethoc",
+    name: "Huyết Học",
+    category: "chuyen_nganh",
+    description: "Học phần Huyết Học (Y5 HK2 — HUH_030119 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 106,
+  },
+  {
+    id: "sub_y5_mat",
+    name: "Mắt",
+    category: "chuyen_nganh",
+    description: "Học phần Mắt (Y5 HK2 — MAT_030120 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 107,
+  },
+  {
+    id: "sub_y5_ngoaitk",
+    name: "Ngoại Thần Kinh",
+    category: "chuyen_nganh",
+    description: "Học phần Ngoại Thần Kinh (Y5 HK2 — NGT_030128 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 108,
+  },
+  {
+    id: "sub_y5_noitk",
+    name: "Nội Thần Kinh",
+    category: "chuyen_nganh",
+    description: "Học phần Nội Thần Kinh (Y5 HK2 — NTK_030124 · 2 TC: 15 tiết LT, 2 tuần TH).",
+    sortOrder: 109,
+  },
 ];
 
 export const SYLLABUS_SECTIONS: Section[] = [
@@ -222,6 +288,17 @@ export const SYLLABUS_SECTIONS: Section[] = [
     name: "Di Truyền · Đơn gen, Đa yếu tố & Chẩn đoán",
     sortOrder: 16,
   },
+
+  // Y5 Học kỳ 2 — Nhóm bài giảng mặc định cho 9 môn
+  { id: "sec_y5_lao_lt", subjectId: "sub_y5_lao", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_tmh_lt", subjectId: "sub_y5_tmh", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_laokhoa_lt", subjectId: "sub_y5_lao_khoa", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_dalieu_lt", subjectId: "sub_y5_dalieu", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_tamthan_lt", subjectId: "sub_y5_tamthan", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_huyethoc_lt", subjectId: "sub_y5_huyethoc", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_mat_lt", subjectId: "sub_y5_mat", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_ngoaitk_lt", subjectId: "sub_y5_ngoaitk", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
+  { id: "sec_y5_noitk_lt", subjectId: "sub_y5_noitk", name: "Bài giảng Lý thuyết", track: "y5", sortOrder: 1 },
 ];
 
 export const SYLLABUS_TOPICS: Topic[] = [

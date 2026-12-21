@@ -165,7 +165,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return { label: "Cloud · Đã đồng bộ", dot: "bg-emerald-400" };
   })();
 
-  const trackShort = activeTrack === "noi" ? "Nội" : "Ngoại";
+  const ownTrack = activeMember?.track === "noi" ? "noi" : "ngoai";
+  const ownTrackLabel = ownTrack === "noi" ? "Nội" : "Ngoại";
   const isTopicPage = pathname.startsWith("/topics");
 
   return (
@@ -225,11 +226,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     Nội
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTrack("y5")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 transition",
+                      activeTrack === "y5"
+                        ? "bg-white text-emerald-800 dark:bg-emerald-600 dark:text-white"
+                        : "text-blue-100/80 hover:text-white dark:text-slate-300"
+                    )}
+                  >
+                    Y5
+                  </button>
                 </div>
               ) : (
-                <span className="hidden rounded bg-crimson-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white sm:inline-block">
-                  Khối {trackShort}
-                </span>
+                <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold dark:bg-slate-800/90">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTrack(ownTrack)}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 transition",
+                      activeTrack === ownTrack
+                        ? "bg-white text-surgical-900 dark:bg-surgical-500 dark:text-white"
+                        : "text-blue-100/80 hover:text-white dark:text-slate-300"
+                    )}
+                  >
+                    {ownTrackLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTrack("y5")}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 transition",
+                      activeTrack === "y5"
+                        ? "bg-white text-emerald-800 dark:bg-emerald-600 dark:text-white"
+                        : "text-blue-100/80 hover:text-white dark:text-slate-300"
+                    )}
+                  >
+                    Y5
+                  </button>
+                </div>
               )}
             </div>
 

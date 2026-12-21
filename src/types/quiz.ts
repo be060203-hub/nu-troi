@@ -1,3 +1,4 @@
+import type { StudyTrack } from "@/types";
 import { sanitizeExternalUrl } from "@/lib/utils";
 
 export type QuizOptionKey = "A" | "B" | "C" | "D" | "E";
@@ -88,7 +89,7 @@ export interface SharedMemberQuizAttempt {
   examPaperId: string;
   memberId: string;
   memberName: string;
-  track: "ngoai" | "noi";
+  track: StudyTrack;
   highlightColor: HighlightColor;
   selectedAnswers: Record<string, QuizOptionKey>;
   textHighlights: Record<string, Record<string, TextHighlight[]>>;

@@ -1,8 +1,8 @@
 export type SubjectCategory = "chuyen_nganh" | "co_so" | "toan";
 
-export type StudyTrack = "noi" | "ngoai";
+export type StudyTrack = "noi" | "ngoai" | "y5";
 
-export type ResourceTrack = "noi" | "ngoai" | "both";
+export type ResourceTrack = "noi" | "ngoai" | "y5" | "both";
 
 export type ReferenceTier = "primary" | "secondary";
 

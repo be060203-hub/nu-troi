@@ -32,7 +32,7 @@ create table if not exists public.sections (
   id text primary key,
   subject_id text not null references public.subjects(id) on delete cascade,
   name text not null,
-  track text not null default 'both' check (track in ('noi', 'ngoai', 'both')),
+  track text not null default 'both' check (track in ('noi', 'ngoai', 'y5', 'both')),
   owner_id uuid references public.profiles(id) on delete cascade,
   sort_order int not null default 0
 );
@@ -44,7 +44,7 @@ create table if not exists public.study_phases (
   start_date date not null,
   end_date date not null,
   description text,
-  track text not null default 'ngoai' check (track in ('noi', 'ngoai')),
+  track text not null default 'ngoai' check (track in ('noi', 'ngoai', 'y5')),
   sort_order int not null default 0
 );
 
@@ -56,7 +56,7 @@ create table if not exists public.weekly_sprints (
   start_date date not null,
   end_date date not null,
   goal text,
-  track text not null default 'ngoai' check (track in ('noi', 'ngoai'))
+  track text not null default 'ngoai' check (track in ('noi', 'ngoai', 'y5'))
 );
 
 create table if not exists public.topics (
@@ -67,7 +67,7 @@ create table if not exists public.topics (
   lecturer_tag text,
   sprint_id text references public.weekly_sprints(id) on delete set null,
   study_tip text,
-  track text not null default 'both' check (track in ('noi', 'ngoai', 'both')),
+  track text not null default 'both' check (track in ('noi', 'ngoai', 'y5', 'both')),
   owner_id uuid references public.profiles(id) on delete cascade,
   sort_order int not null default 0
 );
@@ -95,7 +95,7 @@ create table if not exists public.resources (
   subject_id text references public.subjects(id) on delete set null,
   exam_year int,
   source_label text,
-  track text not null default 'both' check (track in ('noi', 'ngoai', 'both')),
+  track text not null default 'both' check (track in ('noi', 'ngoai', 'y5', 'both')),
   reference_tier text not null default 'primary' check (reference_tier in ('primary', 'secondary')),
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
@@ -118,7 +118,7 @@ create table if not exists public.group_sessions (
   host_id uuid references public.profiles(id) on delete set null,
   agenda text,
   meeting_notes text,
-  track text not null default 'ngoai' check (track in ('noi', 'ngoai'))
+  track text not null default 'ngoai' check (track in ('noi', 'ngoai', 'y5'))
 );
 
 -- 8. Sổ Hỏi Thầy/Cô Lâm sàng & Giảng đường
@@ -158,7 +158,7 @@ create table if not exists public.exam_papers (
   topic_id text references public.topics(id) on delete set null,
   topic_label text not null default '',
   notes text not null default '',
-  track text not null default 'ngoai' check (track in ('noi', 'ngoai')),
+  track text not null default 'ngoai' check (track in ('noi', 'ngoai', 'y5')),
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -173,7 +173,7 @@ create table if not exists public.timeline_events (
   time_slot text not null default 'all_day' check (time_slot in ('all_day', 'morning', 'afternoon')),
   note text not null default '',
   subject_id text references public.subjects(id) on delete set null,
-  track text not null default 'ngoai' check (track in ('noi', 'ngoai')),
+  track text not null default 'ngoai' check (track in ('noi', 'ngoai', 'y5')),
   created_by uuid references public.profiles(id) on delete set null
 );
 
@@ -181,7 +181,7 @@ create table if not exists public.timeline_events (
 create table if not exists public.study_notes (
   id text primary key,
   topic_id text not null references public.topics(id) on delete cascade,
-  track text not null check (track in ('noi', 'ngoai')),
+  track text not null check (track in ('noi', 'ngoai', 'y5')),
   assignee_id uuid references public.profiles(id) on delete set null,
   sections jsonb not null default '[]'::jsonb,
   updated_by uuid references public.profiles(id) on delete set null,
