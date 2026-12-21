@@ -295,32 +295,6 @@ const FILTER_TABS: Array<{ id: RoadmapFilter; label: string }> = [
   { id: "materials", label: "Tài liệu & Quy tắc" },
 ];
 
-const OVERVIEW_COLOR: Record<
-  "gd1a" | "gd1b" | "gd2" | "gd3",
-  { border: string; badge: string; bar: string }
-> = {
-  gd1a: {
-    border: "border-sky-400/40 hover:border-sky-400",
-    badge: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-    bar: "bg-sky-400",
-  },
-  gd1b: {
-    border: "border-rose-400/40 hover:border-rose-400",
-    badge: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-    bar: "bg-rose-400",
-  },
-  gd2: {
-    border: "border-purple-400/40 hover:border-purple-400",
-    badge: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
-    bar: "bg-purple-400",
-  },
-  gd3: {
-    border: "border-emerald-400/40 hover:border-emerald-400",
-    badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-    bar: "bg-emerald-400",
-  },
-};
-
 const MAT_COLOR: Record<
   "rose" | "sky" | "emerald",
   { border: string; title: string; badge: string; dot: string }
@@ -357,9 +331,6 @@ export function RoadmapPanel() {
   const [history, setHistory] = useState<RoadmapData[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [newMatItems, setNewMatItems] = useState<Record<string, string>>({});
-  const scheduleRef = useRef<HTMLElement | null>(null);
-  const gd2Ref = useRef<HTMLElement | null>(null);
-  const gd3Ref = useRef<HTMLElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flash = (msg: string) => {
@@ -430,17 +401,6 @@ export function RoadmapPanel() {
   const showMaterials = ["all", "materials"].includes(filter);
   const showGd2 = ["all", "gd2"].includes(filter);
   const showGd3 = ["all", "gd3"].includes(filter);
-
-  const selectOverviewPhase = (id: RoadmapOverviewPhase["id"]) => {
-    setFilter(id);
-    if (id === "gd2") setGd2Open(true);
-    if (id === "gd3") setGd3Open(true);
-    setTimeout(() => {
-      const target =
-        id === "gd2" ? gd2Ref.current : id === "gd3" ? gd3Ref.current : scheduleRef.current;
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 40);
-  };
 
   const addWeek = () => {
     const nextIdx = data.weeks.length + 1;
@@ -521,25 +481,28 @@ export function RoadmapPanel() {
               {toast}
             </span>
           )}
-          <button
-            type="button"
-            disabled={history.length === 0}
-            onClick={handleUndo}
-            title="Hoàn tác thao tác chỉnh sửa gần nhất"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-            Hoàn tác
-          </button>
-          <button
-            type="button"
-            onClick={handleResetDefault}
-            title="Khôi phục bản lộ trình mặc định"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Mặc định
-          </button>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              title="Hoàn tác thao tác chỉnh sửa gần nhất"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Hoàn tác
+            </button>
+          )}
+          {isEditing && (
+            <button
+              type="button"
+              onClick={handleResetDefault}
+              title="Khôi phục bản lộ trình mặc định"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Mặc định
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -692,141 +655,6 @@ export function RoadmapPanel() {
         onNotify={flash}
       />
 
-      {/* Overview Phases Flowchart */}
-      <section className="glass-card space-y-4 p-4 sm:p-5">
-        <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
-            Sơ đồ khối tổng quan (bấm để lọc / nhảy nhanh)
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            GĐ1a → GĐ1b → GĐ2 → GĐ3 đến kỳ thi BSNT tháng 10/2028.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {data.overviewPhases.map((ph) => {
-            const st = OVERVIEW_COLOR[ph.id];
-            return (
-              <div
-                key={ph.id}
-                onClick={() => !isEditing && selectOverviewPhase(ph.id)}
-                className={cn(
-                  "rounded-2xl border-2 bg-slate-50 p-4 transition dark:bg-slate-900/70",
-                  st.border,
-                  !isEditing && "cursor-pointer"
-                )}
-              >
-                {isEditing ? (
-                  <div className="space-y-1.5">
-                    <div className="flex gap-1.5">
-                      <input
-                        value={ph.badge}
-                        onChange={(e) =>
-                          commitChange((prev) => ({
-                            ...prev,
-                            overviewPhases: prev.overviewPhases.map((x) =>
-                              x.id === ph.id ? { ...x, badge: e.target.value } : x
-                            ),
-                          }))
-                        }
-                        className={inputCls}
-                      />
-                      <input
-                        value={ph.duration}
-                        onChange={(e) =>
-                          commitChange((prev) => ({
-                            ...prev,
-                            overviewPhases: prev.overviewPhases.map((x) =>
-                              x.id === ph.id
-                                ? { ...x, duration: e.target.value }
-                                : x
-                            ),
-                          }))
-                        }
-                        className={inputCls}
-                      />
-                    </div>
-                    <input
-                      value={ph.title}
-                      onChange={(e) =>
-                        commitChange((prev) => ({
-                          ...prev,
-                          overviewPhases: prev.overviewPhases.map((x) =>
-                            x.id === ph.id ? { ...x, title: e.target.value } : x
-                          ),
-                        }))
-                      }
-                      className={cn(inputCls, "font-semibold")}
-                    />
-                    <input
-                      value={ph.dateRange}
-                      onChange={(e) =>
-                        commitChange((prev) => ({
-                          ...prev,
-                          overviewPhases: prev.overviewPhases.map((x) =>
-                            x.id === ph.id
-                              ? { ...x, dateRange: e.target.value }
-                              : x
-                          ),
-                        }))
-                      }
-                      className={inputCls}
-                    />
-                    <textarea
-                      rows={2}
-                      value={ph.desc}
-                      onChange={(e) =>
-                        commitChange((prev) => ({
-                          ...prev,
-                          overviewPhases: prev.overviewPhases.map((x) =>
-                            x.id === ph.id ? { ...x, desc: e.target.value } : x
-                          ),
-                        }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="mb-2 flex items-center justify-between">
-                      <span
-                        className={cn(
-                          "rounded-md px-2 py-0.5 text-xs font-bold",
-                          st.badge
-                        )}
-                      >
-                        {ph.badge}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {ph.duration}
-                      </span>
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">
-                      {ph.title}
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      {ph.dateRange}
-                    </div>
-                    <p className="mt-2 text-[11px] text-slate-600 dark:text-slate-300">
-                      {ph.desc}
-                    </p>
-                    <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                      {ph.id === "gd1a" ? (
-                        <>
-                          <div className="h-full w-2/3 bg-rose-400" />
-                          <div className="h-full w-1/3 bg-sky-400" />
-                        </>
-                      ) : (
-                        <div className={cn("h-full w-full", st.bar)} />
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
       {/* Filter Tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {FILTER_TABS.map((tab) => (
@@ -848,10 +676,7 @@ export function RoadmapPanel() {
 
       {/* 25-week Schedule Table */}
       {showSchedule && (
-        <section
-          ref={scheduleRef}
-          className="glass-card space-y-4 p-4 sm:p-5"
-        >
+        <section className="glass-card space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
@@ -1352,10 +1177,7 @@ export function RoadmapPanel() {
           </div>
 
           {showGd2 && (
-            <article
-              ref={gd2Ref}
-              className="glass-card overflow-hidden p-0"
-            >
+            <article className="glass-card overflow-hidden p-0">
               <button
                 type="button"
                 onClick={() => setGd2Open((v) => !v)}
@@ -1530,10 +1352,7 @@ export function RoadmapPanel() {
           )}
 
           {showGd3 && (
-            <article
-              ref={gd3Ref}
-              className="glass-card overflow-hidden p-0"
-            >
+            <article className="glass-card overflow-hidden p-0">
               <button
                 type="button"
                 onClick={() => setGd3Open((v) => !v)}

@@ -102,6 +102,7 @@ export default function TimelinePage() {
   const [showPast, setShowPast] = useState(false);
   const [activeView, setActiveView] = useState<"upcoming" | "roadmap">("upcoming");
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [jumpSignal, setJumpSignal] = useState<{ iso: string; seq: number } | null>(null);
 
   useEffect(() => {
     const saved = loadViewState<TimelineViewState>(timelineStateKey);
@@ -463,12 +464,23 @@ export default function TimelinePage() {
               {saveNotice}
             </span>
           )}
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView("upcoming");
+              setJumpSignal((prev) => ({
+                iso: trackExamDate,
+                seq: (prev?.seq || 0) + 1,
+              }));
+            }}
+            title="Bấm để nhảy tới Ngày thi BSNT trên lịch"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
+          >
             <Flag className="h-3.5 w-3.5" />
             <span>
               Thi BSNT: {remainingDays > 0 ? `còn ${remainingDays} ngày` : formatDateVN(trackExamDate)}
             </span>
-          </div>
+          </button>
           <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
@@ -519,6 +531,7 @@ export default function TimelinePage() {
         onEditEvent={(ev) => openEditEvent(ev)}
         onEditExamPaper={() => router.push("/exams")}
         onEditSession={() => openAddEvent()}
+        jumpToDateSignal={jumpSignal}
       />
 
       {/* Scientific Grouped Schedule List */}

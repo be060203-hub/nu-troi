@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  Flag,
   Plus,
   X,
 } from "lucide-react";
@@ -22,9 +20,7 @@ import {
   formatDateVN,
   getTodayISO,
   isPersonalTimelineEvent,
-  isProgressCompleted,
   parseMeetingDetails,
-  SUBJECT_COLOR_HEX,
   TIME_SLOT_META,
   TRACK_META,
 } from "@/lib/utils";
@@ -41,6 +37,7 @@ interface TimelineChartProps {
   onEditEvent: (event: TimelineEvent) => void;
   onEditExamPaper: (paper: ExamPaper) => void;
   onEditSession: (session: GroupSession) => void;
+  jumpToDateSignal?: { iso: string; seq: number } | null;
 }
 
 type LayerFilterKey = "meetings" | "study" | "exam";
@@ -99,6 +96,7 @@ type DayItem = {
   title: string;
   slot: TimelineTimeSlot;
   accentClass: string;
+  dotClass: string;
   badgeText: string;
   location?: string;
   onClick?: () => void;
@@ -108,6 +106,14 @@ const SLOT_ORDER: Record<TimelineTimeSlot, number> = {
   all_day: 0,
   morning: 1,
   afternoon: 2,
+};
+
+const EVENT_DOT_STYLE: Record<string, string> = {
+  exam: "bg-rose-500",
+  school: "bg-indigo-500",
+  study: "bg-teal-400",
+  meeting: "bg-sky-400",
+  milestone: "bg-amber-400",
 };
 
 const EVENT_CHIP_STYLE: Record<string, string> = {
@@ -127,18 +133,14 @@ export function TimelineChart({
   onEditEvent,
   onEditExamPaper,
   onEditSession,
+  jumpToDateSignal,
 }: TimelineChartProps) {
   const {
     state,
-    activeMember,
     activeTrack,
-    mySubjects,
-    mySections,
-    myTopics,
     visibleTimelineEvents,
     visibleExamPapers,
     visibleSessions,
-    getProgress,
   } = useStore();
 
   const today = getTodayISO();
@@ -187,6 +189,12 @@ export function TimelineChart({
     });
   }, [chartStateKey, viewMode, cursorDate, filters]);
 
+  useEffect(() => {
+    if (jumpToDateSignal?.iso) {
+      setCursorDate(parseISO(jumpToDateSignal.iso));
+    }
+  }, [jumpToDateSignal]);
+
   const toggleFilter = (key: LayerFilterKey) =>
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -211,6 +219,7 @@ export function TimelineChart({
           slot: "all_day",
           accentClass:
             "border-l-rose-600 bg-amber-100/90 text-amber-950 font-bold dark:bg-amber-900/60 dark:text-amber-100",
+          dotClass: "bg-amber-400",
           badgeText: "Cả ngày",
         });
       }
@@ -245,6 +254,7 @@ export function TimelineChart({
             slot,
             accentClass:
               EVENT_CHIP_STYLE[ev.category] || EVENT_CHIP_STYLE.meeting,
+            dotClass: EVENT_DOT_STYLE[ev.category] || EVENT_DOT_STYLE.meeting,
             badgeText: personal ? `Cá nhân · ${slotText}` : slotText,
             location: meetingMeta?.location || undefined,
             onClick: () => onEditEvent(ev),
@@ -273,6 +283,7 @@ export function TimelineChart({
               title: `Sửa đề: ${ep.title}`,
               slot,
               accentClass: EVENT_CHIP_STYLE.meeting,
+              dotClass: EVENT_DOT_STYLE.meeting,
               badgeText: ep.reviewTime ? `Sửa đề · ${ep.reviewTime}` : "Sửa đề",
               onClick: () => onEditExamPaper(ep),
             });
@@ -289,6 +300,7 @@ export function TimelineChart({
               title: ses.title,
               slot,
               accentClass: EVENT_CHIP_STYLE.meeting,
+              dotClass: EVENT_DOT_STYLE.meeting,
               badgeText: hhmm ? `Họp · ${hhmm}` : "Họp nhóm",
               onClick: () => onEditSession(ses),
             });
@@ -343,22 +355,6 @@ export function TimelineChart({
           toISO(weekDays[6])
         )}`;
 
-  const mySubjectProgress = useMemo(() => {
-    const sorted = [...mySubjects].sort((a, b) => a.sortOrder - b.sortOrder);
-    return sorted.map((sub) => {
-      const secIds = new Set(
-        mySections.filter((s) => s.subjectId === sub.id).map((s) => s.id)
-      );
-      const topics = myTopics.filter((t) => secIds.has(t.sectionId));
-      const done = topics.filter((t) =>
-        isProgressCompleted(getProgress(activeMember.id, t.id).status)
-      ).length;
-      const total = topics.length;
-      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-      return { sub, done, total, pct };
-    });
-  }, [mySubjects, mySections, myTopics, activeMember.id, getProgress]);
-
   const dayModalItems = useMemo(
     () => (dayModalISO ? getItemsForDate(dayModalISO) : []),
     [dayModalISO, getItemsForDate]
@@ -400,16 +396,6 @@ export function TimelineChart({
             <CalendarIcon className="h-4 w-4 text-surgical-600 hidden sm:inline" />
             {headerTitle}
           </h3>
-
-          <button
-            type="button"
-            onClick={() => jumpToDate(trackExamDate)}
-            className="hidden md:inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/90 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
-            title="Nhảy tới Ngày thi BSNT"
-          >
-            <Flag className="h-3 w-3" />
-            Ngày thi
-          </button>
         </div>
 
         {/* Center: Segmented Switch Tháng <-> Tuần */}
@@ -466,15 +452,6 @@ export function TimelineChart({
               </button>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => onAddForDate(toISO(cursorDate), "morning")}
-            className="ml-1 inline-flex items-center gap-1 rounded-xl bg-surgical-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surgical-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Thêm lịch
-          </button>
         </div>
       </div>
 
@@ -498,20 +475,28 @@ export function TimelineChart({
               const inMonth = d.getMonth() === cursorDate.getMonth();
               const isToday = iso === today;
               const items = getItemsForDate(iso);
-              const visibleItems = items.slice(0, 4);
-              const hiddenCount = items.length - visibleItems.length;
+              const hasItems = items.length > 0;
 
               return (
                 <div
                   key={iso}
-                  onClick={() => onAddForDate(iso, "morning")}
+                  onClick={() =>
+                    hasItems
+                      ? setDayModalISO(iso)
+                      : onAddForDate(iso, "morning")
+                  }
+                  title={
+                    hasItems
+                      ? `${items.length} sự kiện ngày ${formatDateVN(iso)} — bấm để xem chi tiết`
+                      : `Thêm lịch ngày ${formatDateVN(iso)}`
+                  }
                   className={cn(
-                    "group relative min-h-[46px] border-b border-r border-slate-200/80 p-1.5 transition cursor-pointer hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/30 [&:nth-child(7n)]:border-r-0",
-                    items.length > 0 && "pb-2",
-                    !inMonth && "bg-slate-50/40 dark:bg-slate-950/30"
+                    "group relative flex h-[62px] sm:h-[68px] flex-col justify-between border-b border-r border-slate-200/80 p-1.5 sm:p-2 transition cursor-pointer hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/40 [&:nth-child(7n)]:border-r-0",
+                    !inMonth && "bg-slate-50/40 dark:bg-slate-950/30",
+                    hasItems && "bg-sky-50/35 dark:bg-slate-800/25"
                   )}
                 >
-                  <div className={cn("flex items-center justify-between", items.length > 0 && "mb-1")}>
+                  <div className="flex items-center justify-between">
                     <span
                       className={cn(
                         "inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-xs font-semibold",
@@ -527,61 +512,46 @@ export function TimelineChart({
                         : d.getDate()}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAddForDate(iso, "morning");
-                      }}
-                      className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 transition"
-                      title={`Thêm lịch ngày ${formatDateVN(iso)}`}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {hasItems && (
+                        <span className="rounded-full bg-slate-200/80 px-1.5 py-0 text-[10px] font-bold text-slate-600 dark:bg-slate-700/80 dark:text-slate-200">
+                          {items.length}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddForDate(iso, "morning");
+                        }}
+                        className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 transition"
+                        title={`Thêm lịch ngày ${formatDateVN(iso)}`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
 
-                  {items.length > 0 && (
-                    <div className="space-y-1">
-                      {visibleItems.map((item) => (
-                        <button
+                  {hasItems ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {items.slice(0, 6).map((item) => (
+                        <span
                           key={item.id}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            item.onClick?.();
-                          }}
                           className={cn(
-                            "w-full rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-snug transition",
-                            item.accentClass
+                            "h-2 w-2 rounded-full ring-1 ring-white/40 dark:ring-slate-900/60",
+                            item.dotClass
                           )}
-                        >
-                          <span className="mr-1 inline-block rounded bg-white/75 px-1 py-0 text-[9px] font-bold uppercase tracking-tight text-slate-600 dark:bg-slate-900/70 dark:text-slate-300">
-                            {item.badgeText}
-                          </span>
-                          <span className="line-clamp-2 font-medium break-words">
-                            {item.title}
-                          </span>
-                          {item.location && (
-                            <span className="mt-0.5 block truncate text-[10px] opacity-80">
-                              📍 {item.location}
-                            </span>
-                          )}
-                        </button>
+                          title={`${item.badgeText}: ${item.title}`}
+                        />
                       ))}
-
-                      {hiddenCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDayModalISO(iso);
-                          }}
-                          className="w-full rounded-md px-1.5 py-0.5 text-left text-[11px] font-bold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-500/15"
-                        >
-                          +{hiddenCount} mục nữa
-                        </button>
+                      {items.length > 6 && (
+                        <span className="text-[9px] font-bold text-slate-400">
+                          +{items.length - 6}
+                        </span>
                       )}
                     </div>
+                  ) : (
+                    <span className="h-2" />
                   )}
                 </div>
               );
@@ -702,48 +672,7 @@ export function TimelineChart({
         </div>
       )}
 
-      {/* Compact Personal 4-Subject Progress Strip */}
-      <div className="border-t border-slate-200/80 bg-slate-50/50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/30">
-        <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-          Tiến độ cá nhân {mySubjects.length} môn ({TRACK_META[activeTrack].shortLabel} · {activeMember.shortName})
-        </p>
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          {mySubjectProgress.map(({ sub, done, total, pct }) => {
-            const hex = SUBJECT_COLOR_HEX[sub.id] || "#2350C6";
-            return (
-              <Link
-                key={sub.id}
-                href={`/syllabus?subject=${sub.id}`}
-                className="rounded-xl border border-slate-200/80 bg-white/90 p-2.5 transition hover:border-surgical-300 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 truncate text-xs font-bold text-slate-800 dark:text-slate-100">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: hex }}
-                    />
-                    <span className="truncate">{sub.name}</span>
-                  </span>
-                  <span className="font-mono text-[11px] font-bold text-surgical-700 dark:text-surgical-300">
-                    {pct}%
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${pct}%`, backgroundColor: hex }}
-                  />
-                </div>
-                <p className="mt-1 font-mono text-[10px] text-slate-400">
-                  {done}/{total} bài đã xong
-                </p>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Day Overview Modal (+N mục nữa) */}
+      {/* Day Overview Modal */}
       {dayModalISO && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"

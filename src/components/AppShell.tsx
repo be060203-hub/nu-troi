@@ -51,8 +51,7 @@ function isNavActive(href: string, pathname: string): boolean {
   if (href === "/syllabus") {
     return (
       pathname.startsWith("/syllabus") ||
-      pathname.startsWith("/topics") ||
-      pathname.startsWith("/library")
+      pathname.startsWith("/topics")
     );
   }
   return pathname.startsWith(href);

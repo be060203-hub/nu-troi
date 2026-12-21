@@ -384,9 +384,6 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-          Hôm nay: {formatDateVN(today)}
-        </span>
       </section>
 
       {/* Block 1: Personal Deadlines (Bài soạn & Đề thi soạn của cá nhân) */}
@@ -594,13 +591,6 @@ export default function DashboardPage() {
               </span>
             )}
           </h2>
-          <Link
-            href="/guide?tab=clinic_qa"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-surgical-700 hover:underline dark:text-surgical-300"
-          >
-            Mở toàn màn hình
-            <ArrowRight className="h-3 w-3" />
-          </Link>
         </div>
 
         <ClinicQAPanel hideHeader defaultFilter="pending" collapsibleAdd />
