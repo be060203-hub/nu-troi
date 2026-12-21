@@ -126,6 +126,7 @@ function UnifiedDocumentsContent() {
   const [customOrderIds, setCustomOrderIds] = useState<string[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
+  const [dragOverDeadlineKey, setDragOverDeadlineKey] = useState<string | null>(null);
   const [bookCustomOrderIds, setBookCustomOrderIds] = useState<string[]>([]);
   const [draggedBookId, setDraggedBookId] = useState<string | null>(null);
   const [dragOverBookId, setDragOverBookId] = useState<string | null>(null);
@@ -141,7 +142,9 @@ function UnifiedDocumentsContent() {
       }
       if (typeof saved.query === "string") setQuery(saved.query);
       if (saved.topicFilter) setTopicFilter(saved.topicFilter);
-      if (saved.sortMode) setSortMode(saved.sortMode);
+      if (saved.sortMode) {
+        setSortMode(saved.sortMode === "custom" ? "topic_group" : saved.sortMode);
+      }
       if (saved.collapsedSections) setCollapsedSections(saved.collapsedSections);
     }
   }, [syllabusStateKey]);
@@ -270,19 +273,9 @@ function UnifiedDocumentsContent() {
         }
         return true;
       });
-      return { sec, topics };
+      return { sec, topics: applyCustomOrder(topics, customOrderIds) };
     });
-  }, [subjectSections, myTopics, getStudyNote, activeTrack, topicSlidesMap, topicFilter, normQ]);
-
-  const flatSortedTopics = useMemo(() => {
-    const flat = filteredSectionsWithTopics.flatMap(({ sec, topics }) =>
-      topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
-    );
-    if (sortMode === "custom") {
-      return applyCustomOrder(flat, customOrderIds);
-    }
-    return flat;
-  }, [filteredSectionsWithTopics, sortMode, customOrderIds]);
+  }, [subjectSections, myTopics, getStudyNote, activeTrack, topicSlidesMap, topicFilter, normQ, customOrderIds]);
 
   const deadlineGroupedTopics = useMemo(() => {
     const flat = filteredSectionsWithTopics.flatMap(({ sec, topics }) =>
@@ -556,7 +549,7 @@ function UnifiedDocumentsContent() {
 
   const renderTopicRow = (
     topic: Topic,
-    opts?: { sectionBadge?: string; customIndex?: number; customTotal?: number }
+    opts?: { sectionBadge?: string; deadlineGroupDate?: string | null }
   ) => {
     const prog = getProgress(activeMember.id, topic.id);
     const note = getStudyNote(topic.id, activeTrack);
@@ -569,8 +562,9 @@ function UnifiedDocumentsContent() {
     const noteDeadline = getStudyNoteDeadline(topic.id);
     const noteAssigneeId = note?.assigneeId || "";
     const noteAssignee = noteAssigneeId ? memberMap.get(noteAssigneeId) : undefined;
-    const isCustom = sortMode === "custom";
-    const isDragOver = isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
+    const isTopicGroupMode = sortMode !== "deadline";
+    const isDragOver =
+      isTopicGroupMode && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
     const assigneeInitial = noteAssignee
       ? (noteAssignee.shortName.trim().slice(0, 1) || "?").toUpperCase()
       : "";
@@ -578,41 +572,49 @@ function UnifiedDocumentsContent() {
     return (
       <div
         key={topic.id}
-        draggable={isCustom}
+        draggable
         onDragStart={(e) => {
-          if (!isCustom) return;
           setDraggedTopicId(topic.id);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", topic.id);
         }}
         onDragOver={(e) => {
-          if (!isCustom || !draggedTopicId || draggedTopicId === topic.id) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          if (dragOverTopicId !== topic.id) setDragOverTopicId(topic.id);
+          if (!draggedTopicId || draggedTopicId === topic.id) return;
+          if (isTopicGroupMode) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            if (dragOverTopicId !== topic.id) setDragOverTopicId(topic.id);
+          }
         }}
         onDragLeave={() => {
           if (dragOverTopicId === topic.id) setDragOverTopicId(null);
         }}
         onDrop={(e) => {
-          if (!isCustom || !draggedTopicId) return;
-          e.preventDefault();
-          const next = moveItemInOrder(
-            allSubjectTopicIdsInOrder,
-            draggedTopicId,
-            topic.id
-          );
-          persistCustomTopicOrder(next);
-          setDraggedTopicId(null);
-          setDragOverTopicId(null);
+          if (!draggedTopicId) return;
+          if (isTopicGroupMode) {
+            e.preventDefault();
+            const draggedObj = myTopics.find((t) => t.id === draggedTopicId);
+            if (draggedObj && draggedObj.sectionId !== topic.sectionId) {
+              updateTopic(draggedTopicId, { sectionId: topic.sectionId });
+            }
+            const next = moveItemInOrder(
+              allSubjectTopicIdsInOrder,
+              draggedTopicId,
+              topic.id
+            );
+            persistCustomTopicOrder(next);
+            setDraggedTopicId(null);
+            setDragOverTopicId(null);
+          }
         }}
         onDragEnd={() => {
           setDraggedTopicId(null);
           setDragOverTopicId(null);
+          setDragOverDeadlineKey(null);
         }}
         className={cn(
           "group/row flex flex-col gap-1.5 px-3 py-2.5 transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40 sm:px-4",
-          isCustom && draggedTopicId === topic.id && "opacity-45",
+          draggedTopicId === topic.id && "opacity-45",
           isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
         )}
       >
@@ -626,46 +628,16 @@ function UnifiedDocumentsContent() {
         >
           {/* Left: Drag + Status + Full readable Topic Title */}
           <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
-            {isCustom && (
-              <div className="flex shrink-0 items-center gap-0.5 pt-0.5 sm:pt-0">
-                <span
-                  title="Kéo thả để đổi vị trí"
-                  className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <GripVertical className="h-3.5 w-3.5" />
-                </span>
-                <button
-                  type="button"
-                  disabled={opts?.customIndex === 0}
-                  onClick={() =>
-                    persistCustomTopicOrder(
-                      shiftItemInOrder(allSubjectTopicIdsInOrder, topic.id, -1)
-                    )
-                  }
-                  title="Đưa lên"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <ArrowUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    opts?.customIndex !== undefined &&
-                    opts?.customTotal !== undefined &&
-                    opts.customIndex >= opts.customTotal - 1
-                  }
-                  onClick={() =>
-                    persistCustomTopicOrder(
-                      shiftItemInOrder(allSubjectTopicIdsInOrder, topic.id, 1)
-                    )
-                  }
-                  title="Đưa xuống"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <ArrowDown className="h-3 w-3" />
-                </button>
-              </div>
-            )}
+            <span
+              title={
+                sortMode === "deadline"
+                  ? "Kéo thả bài này vào mốc deadline khác (tự đồng bộ Lịch & Đề thi)"
+                  : "Kéo thả để sắp xếp thứ tự bài học"
+              }
+              className="shrink-0 cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
 
             {/* Status Dropdown Selector */}
             <div className="shrink-0">
@@ -1055,7 +1027,6 @@ function UnifiedDocumentsContent() {
                   [
                     { id: "topic_group", label: "Theo chủ đề", icon: Layers },
                     { id: "deadline", label: "Theo deadline", icon: CalendarClock },
-                    { id: "custom", label: "Tùy ý", icon: GripVertical },
                   ] as const
                 ).map((opt) => {
                   const Icon = opt.icon;
@@ -1093,16 +1064,10 @@ function UnifiedDocumentsContent() {
             </div>
           </div>
 
-          {sortMode === "custom" && (
-            <div className="border-b border-sky-200/70 bg-sky-50/70 px-4 py-1.5 text-[11px] text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
-              Kéo thả tay nắm hoặc bấm mũi tên ↑ ↓ để sắp xếp bài học theo thứ tự bạn muốn (tự lưu và đồng bộ với Đề thi theo bài).
-            </div>
-          )}
-
           {sortMode === "deadline" && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 bg-amber-50/70 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
               <span>
-                Chia bài soạn theo từng mốc deadline / tuần — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
+                Kéo thả bài vào bất kỳ mốc deadline nào để đổi ngày nhanh — tự động đồng bộ sang <strong>Đề thi</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
               </span>
               <button
                 type="button"
@@ -1123,13 +1088,49 @@ function UnifiedDocumentsContent() {
                 </p>
               ) : (
                 deadlineGroupedTopics.map((group) => {
+                  const groupKey = group.dateISO || "undated";
                   const diff = group.dateISO
                     ? daysBetween(getTodayISO(), group.dateISO)
                     : null;
                   const isPastReview = Boolean(group.isPastReview || (diff !== null && diff < 0));
                   const isToday = diff === 0;
+                  const isDropTarget = dragOverDeadlineKey === groupKey && Boolean(draggedTopicId);
                   return (
-                    <div key={group.dateISO || "undated"}>
+                    <div
+                      key={groupKey}
+                      onDragOver={(e) => {
+                        if (!draggedTopicId) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dragOverDeadlineKey !== groupKey) {
+                          setDragOverDeadlineKey(groupKey);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                          dragOverDeadlineKey === groupKey
+                        ) {
+                          setDragOverDeadlineKey(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        if (!draggedTopicId) return;
+                        e.preventDefault();
+                        const currentDl = getStudyNoteDeadline(draggedTopicId) || null;
+                        const targetDl = group.dateISO || null;
+                        if (currentDl !== targetDl) {
+                          setStudyNoteDeadline(draggedTopicId, targetDl);
+                        }
+                        setDraggedTopicId(null);
+                        setDragOverDeadlineKey(null);
+                      }}
+                      className={cn(
+                        "transition-colors",
+                        isDropTarget &&
+                          "ring-2 ring-inset ring-amber-400 bg-amber-50/40 dark:bg-amber-950/30"
+                      )}
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-2 dark:bg-slate-900/70">
                         <div className="flex flex-wrap items-center gap-2">
                           <CalendarClock
@@ -1155,6 +1156,11 @@ function UnifiedDocumentsContent() {
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             ({group.items.length} bài)
                           </span>
+                          {isDropTarget && (
+                            <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                              Thả vào đây để đổi deadline
+                            </span>
+                          )}
                           {group.dateISO && (
                             <span
                               className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
@@ -1197,26 +1203,13 @@ function UnifiedDocumentsContent() {
                         {group.items.map((item) =>
                           renderTopicRow(item.topic, {
                             sectionBadge: item.sectionName,
+                            deadlineGroupDate: group.dateISO,
                           })
                         )}
                       </div>
                     </div>
                   );
                 })
-              )
-            ) : sortMode === "custom" ? (
-              flatSortedTopics.length === 0 ? (
-                <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Không có bài học nào khớp bộ lọc.
-                </p>
-              ) : (
-                flatSortedTopics.map((item, idx) =>
-                  renderTopicRow(item.topic, {
-                    sectionBadge: item.sectionName,
-                    customIndex: idx,
-                    customTotal: flatSortedTopics.length,
-                  })
-                )
               )
             ) : filteredSectionsWithTopics.length === 0 ? (
               <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">

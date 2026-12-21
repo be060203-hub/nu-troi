@@ -105,11 +105,12 @@ interface RoadmapData {
   ganttBars?: RoadmapGanttItem[];
 }
 
-const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v1";
+const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v2";
+const LEGACY_V1_KEY = "nu_troi_bsnt_roadmap_v1";
 const LEGACY_DONE_KEY = "nu_troi_bsnt_25weeks_done";
 
 const DEFAULT_ROADMAP: RoadmapData = {
-  statusBadge: "Đã thống nhất nhịp độ song song 2 tuần Sản – 1 tuần Ngoại",
+  statusBadge: "Mở màn sửa đề 29/12 (5 bài Sản) · Sau đó 3 bài/tuần (2 Sản – 1 Ngoại)",
   title: "Lộ trình Ôn thi BSNT 2026–2028",
   subtitle: "Nhóm Nụ Trối · ĐHYK Phạm Ngọc Thạch · Mục tiêu kỳ thi 10/2028",
   kpi1Label: "75 bài GĐ1",
@@ -118,8 +119,8 @@ const DEFAULT_ROADMAP: RoadmapData = {
   kpi1Sub: "65 Sản + 10 Ngoại",
   kpi2Label: "25 tuần GĐ1",
   kpi2Value: "25",
-  kpi2Unit: "tuần (3 bài/tuần)",
-  kpi2Sub: "21/12/2026 – 13/06/2027",
+  kpi2Unit: "tuần (5 bài đầu → 3 bài/tuần)",
+  kpi2Sub: "Sửa đề đầu 29/12/2026 – 15/06/2027",
   kpi3Label: "5 môn GĐ2",
   kpi3Value: "Hóa sinh → Sinh lý → Toán XSTK → Di truyền → Giải phẫu",
   kpi3Sub: "+ Đánh đề Ngoại–Sản hàng tuần",
@@ -161,31 +162,31 @@ const DEFAULT_ROADMAP: RoadmapData = {
     },
   ],
   weeks: [
-    { id: "T1", label: "T1", dates: "21/12 – 27/12/2026", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "10 / 62" },
-    { id: "T2", label: "T2", dates: "28/12 – 03/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "10 / 59" },
-    { id: "T3", label: "T3", dates: "04/01 – 10/01/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "7 / 59" },
-    { id: "T4", label: "T4", dates: "11/01 – 17/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 56" },
-    { id: "T5", label: "T5", dates: "18/01 – 24/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 53" },
-    { id: "T6", label: "T6", dates: "25/01 – 31/01/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "4 / 53" },
-    { id: "T7", label: "T7", dates: "01/02 – 07/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 50" },
-    { id: "T8", label: "T8", dates: "08/02 – 14/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 47" },
-    { id: "T9", label: "T9", dates: "15/02 – 21/02/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "1 / 47" },
-    { id: "T10", label: "T10", dates: "22/02 – 28/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 44" },
-    { id: "T11", label: "T11", dates: "01/03 – 07/03/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 41" },
-    { id: "T12", label: "T12", dates: "08/03 – 14/03/2027", type: "combo", phase: "gd1a", content: "1 Ngoại (hết 10/10) + 2 Sản", remain: "0 / 39" },
-    { id: "T13", label: "T13", dates: "15/03 – 21/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 36" },
-    { id: "T14", label: "T14", dates: "22/03 – 28/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 33" },
-    { id: "T15", label: "T15", dates: "29/03 – 04/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 30" },
-    { id: "T16", label: "T16", dates: "05/04 – 11/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 27" },
-    { id: "T17", label: "T17", dates: "12/04 – 18/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 24" },
-    { id: "T18", label: "T18", dates: "19/04 – 25/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 21" },
-    { id: "T19", label: "T19", dates: "26/04 – 02/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 18" },
-    { id: "T20", label: "T20", dates: "03/05 – 09/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 15" },
-    { id: "T21", label: "T21", dates: "10/05 – 16/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 12" },
-    { id: "T22", label: "T22", dates: "17/05 – 23/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 9" },
-    { id: "T23", label: "T23", dates: "24/05 – 30/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 6" },
-    { id: "T24", label: "T24", dates: "31/05 – 06/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 3" },
-    { id: "T25", label: "T25", dates: "07/06 – 13/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) — Xong GĐ1!", remain: "0 / 0" },
+    { id: "T1", label: "T1", dates: "21/12 – 29/12/2026", type: "san", phase: "gd1a", content: "Sửa đề đầu tiên (29/12): Sản (5 bài)", remain: "10 / 60" },
+    { id: "T2", label: "T2", dates: "30/12 – 05/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "10 / 57" },
+    { id: "T3", label: "T3", dates: "06/01 – 12/01/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "7 / 57" },
+    { id: "T4", label: "T4", dates: "13/01 – 19/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 54" },
+    { id: "T5", label: "T5", dates: "20/01 – 26/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 51" },
+    { id: "T6", label: "T6", dates: "27/01 – 02/02/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "4 / 51" },
+    { id: "T7", label: "T7", dates: "03/02 – 09/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 48" },
+    { id: "T8", label: "T8", dates: "10/02 – 16/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 45" },
+    { id: "T9", label: "T9", dates: "17/02 – 23/02/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "1 / 45" },
+    { id: "T10", label: "T10", dates: "24/02 – 02/03/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 42" },
+    { id: "T11", label: "T11", dates: "03/03 – 09/03/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 39" },
+    { id: "T12", label: "T12", dates: "10/03 – 16/03/2027", type: "combo", phase: "gd1a", content: "1 Ngoại (hết 10/10) + 2 Sản", remain: "0 / 37" },
+    { id: "T13", label: "T13", dates: "17/03 – 23/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 34" },
+    { id: "T14", label: "T14", dates: "24/03 – 30/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 31" },
+    { id: "T15", label: "T15", dates: "31/03 – 06/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 28" },
+    { id: "T16", label: "T16", dates: "07/04 – 13/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 25" },
+    { id: "T17", label: "T17", dates: "14/04 – 20/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 22" },
+    { id: "T18", label: "T18", dates: "21/04 – 27/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 19" },
+    { id: "T19", label: "T19", dates: "28/04 – 04/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 16" },
+    { id: "T20", label: "T20", dates: "05/05 – 11/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 13" },
+    { id: "T21", label: "T21", dates: "12/05 – 18/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 10" },
+    { id: "T22", label: "T22", dates: "19/05 – 25/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 7" },
+    { id: "T23", label: "T23", dates: "26/05 – 01/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 4" },
+    { id: "T24", label: "T24", dates: "02/06 – 08/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 1" },
+    { id: "T25", label: "T25", dates: "09/06 – 15/06/2027", type: "san", phase: "gd1b", content: "Sản (1 bài cuối) — Xong GĐ1!", remain: "0 / 0" },
   ],
   materials: [
     {
@@ -265,6 +266,21 @@ function loadInitialRoadmap(): RoadmapData {
       const parsed = JSON.parse(raw) as Partial<RoadmapData>;
       if (parsed && Array.isArray(parsed.weeks) && Array.isArray(parsed.materials)) {
         return { ...DEFAULT_ROADMAP, ...parsed };
+      }
+    }
+    // Migrate completion checkboxes from v1 if present
+    const v1Raw = localStorage.getItem(LEGACY_V1_KEY);
+    if (v1Raw) {
+      const parsedV1 = JSON.parse(v1Raw) as Partial<RoadmapData>;
+      if (parsedV1 && Array.isArray(parsedV1.weeks)) {
+        const doneMap = new Map(parsedV1.weeks.map((w) => [w.id, Boolean(w.done)]));
+        return {
+          ...DEFAULT_ROADMAP,
+          weeks: DEFAULT_ROADMAP.weeks.map((w) => ({
+            ...w,
+            done: doneMap.get(w.id) || false,
+          })),
+        };
       }
     }
     // Migrate completion checkboxes if user already used the standalone HTML roadmap

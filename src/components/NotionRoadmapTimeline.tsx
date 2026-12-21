@@ -31,65 +31,73 @@ export interface RoadmapGanttItem {
 
 export const DEFAULT_GANTT_BARS: RoadmapGanttItem[] = [
   {
-    id: "g_gd1a",
-    title: "GĐ1a · Chu kỳ 2 Sản – 1 Ngoại (12 tuần)",
+    id: "g_first_review",
+    title: "Sửa đề đầu tiên · 5 bài Sản (29/12)",
     startDate: "2026-12-21",
-    endDate: "2027-03-14",
+    endDate: "2026-12-29",
+    color: "amber",
+    note: "Buổi sửa đề đầu tiên ngày 29/12/2026: hoàn thành 5 bài Sản Phụ Khoa.",
+  },
+  {
+    id: "g_gd1a",
+    title: "GĐ1a · Chu kỳ 2 Sản – 1 Ngoại (3 bài/tuần)",
+    startDate: "2026-12-30",
+    endDate: "2027-03-16",
     color: "sky",
-    note: "Hết 10 bài Ngoại + 26 bài Sản (3 bài/tuần).",
+    note: "Hết 10 bài Ngoại + 23 bài Sản (3 bài/tuần, tổng 28 bài Sản tính cả 5 bài ngày 29/12).",
   },
   {
     id: "g_gd1b",
-    title: "GĐ1b · Dứt điểm 39 bài Sản (13 tuần)",
-    startDate: "2027-03-15",
-    endDate: "2027-06-13",
+    title: "GĐ1b · Dứt điểm 37 bài Sản (13 tuần)",
+    startDate: "2027-03-17",
+    endDate: "2027-06-15",
     color: "rose",
-    note: "3 bài Sản/tuần + đánh đề Ngoại định kỳ.",
+    note: "3 bài Sản/tuần (tuần cuối 1 bài) + đánh đề Ngoại định kỳ.",
   },
   {
     id: "g_hoasinh",
     title: "Hóa sinh",
-    startDate: "2027-06-14",
-    endDate: "2027-07-04",
+    startDate: "2027-06-16",
+    endDate: "2027-07-06",
     color: "purple",
     note: "Chuyển hóa, enzym, xét nghiệm.",
   },
   {
     id: "g_sinhly",
     title: "Sinh lý",
-    startDate: "2027-07-05",
-    endDate: "2027-07-25",
+    startDate: "2027-07-07",
+    endDate: "2027-07-27",
     color: "purple",
     note: "Cơ chế bệnh sinh & điều hòa.",
   },
   {
     id: "g_toan",
     title: "Toán XSTK",
-    startDate: "2027-07-26",
-    endDate: "2027-08-15",
+    startDate: "2027-07-28",
+    endDate: "2027-08-17",
     color: "amber",
     note: "Xác suất, kiểm định & công thức.",
   },
   {
     id: "g_ditruyen",
     title: "Di truyền",
-    startDate: "2027-08-16",
-    endDate: "2027-09-05",
+    startDate: "2027-08-18",
+    endDate: "2027-09-07",
     color: "purple",
     note: "Quy luật, phả hệ & bất thường NST.",
   },
   {
     id: "g_giaiphau",
     title: "Giải phẫu",
-    startDate: "2027-09-06",
-    endDate: "2027-09-26",
+    startDate: "2027-09-08",
+    endDate: "2027-09-28",
     color: "purple",
     note: "Chi tiết vùng, mạch máu, thần kinh.",
   },
   {
     id: "g_gd3",
     title: "GĐ3 · Quét Vòng 2 & Tổng ôn luyện đề",
-    startDate: "2027-09-27",
+    startDate: "2027-09-29",
     endDate: "2028-10-15",
     color: "emerald",
     note: "Bẫy đề, phân độ, phác đồ & luyện đề tổng hợp hướng tới 10/2028.",
@@ -205,7 +213,7 @@ export function NotionRoadmapTimeline({
   onNotify,
 }: NotionRoadmapTimelineProps) {
   const today = getTodayISO();
-  const [zoom, setZoom] = useState<ZoomKey>("half");
+  const [zoom, setZoom] = useState<ZoomKey>("year");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const didInitialScrollRef = useRef(false);
 

@@ -5,8 +5,6 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   BookOpenCheck,
   CalendarClock,
   CheckSquare,
@@ -82,7 +80,6 @@ import {
   loadCustomOrder,
   moveItemInOrder,
   saveCustomOrder,
-  shiftItemInOrder,
   type ListSortMode,
 } from "@/lib/sortOrder";
 import {
@@ -244,6 +241,7 @@ function ExamsPageContent() {
   const [subjectCustomOrderIds, setSubjectCustomOrderIds] = useState<string[]>([]);
   const [draggedPaperId, setDraggedPaperId] = useState<string | null>(null);
   const [dragOverPaperId, setDragOverPaperId] = useState<string | null>(null);
+  const [dragOverPaperDeadlineKey, setDragOverPaperDeadlineKey] = useState<string | null>(null);
   const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
 
   // --- Section 2 (Đề thi theo bài — đồng bộ Đề cương) state ---
@@ -254,6 +252,7 @@ function ExamsPageContent() {
   const [topicCustomOrderIds, setTopicCustomOrderIds] = useState<string[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
+  const [dragOverTopicDeadlineKey, setDragOverTopicDeadlineKey] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
   const [checkedTopicIds, setCheckedTopicIds] = useState<string[]>([]);
@@ -267,12 +266,20 @@ function ExamsPageContent() {
       if (typeof saved.search === "string") setSearch(saved.search);
       if (saved.selectedSubjectFilter) setSelectedSubjectFilter(saved.selectedSubjectFilter);
       if (saved.statusFilter) setStatusFilter(saved.statusFilter);
-      if (saved.subjectSortMode) setSubjectSortMode(saved.subjectSortMode);
+      if (saved.subjectSortMode) {
+        setSubjectSortMode(
+          saved.subjectSortMode === "custom" ? "topic_group" : saved.subjectSortMode
+        );
+      }
       if (saved.openSubjects) setOpenSubjects(saved.openSubjects);
       if (saved.topicTabSubjectId) setTopicTabSubjectId(saved.topicTabSubjectId);
       if (typeof saved.topicSearch === "string") setTopicSearch(saved.topicSearch);
       if (saved.topicExamFilter) setTopicExamFilter(saved.topicExamFilter);
-      if (saved.topicSortMode) setTopicSortMode(saved.topicSortMode);
+      if (saved.topicSortMode) {
+        setTopicSortMode(
+          saved.topicSortMode === "custom" ? "topic_group" : saved.topicSortMode
+        );
+      }
       if (saved.collapsedSections) setCollapsedSections(saved.collapsedSections);
       if (saved.expandedTopics) setExpandedTopics(saved.expandedTopics);
     }
@@ -529,17 +536,13 @@ function ExamsPageContent() {
         );
       });
 
-    if (subjectSortMode === "custom") {
-      return applyCustomOrder(base, subjectCustomOrderIds);
-    }
-    return base;
+    return applyCustomOrder(base, subjectCustomOrderIds);
   }, [
     subjectExamPapers,
     search,
     quizBank,
     selectedSubjectFilter,
     statusFilter,
-    subjectSortMode,
     subjectCustomOrderIds,
     attemptTick,
   ]);
@@ -644,7 +647,7 @@ function ExamsPageContent() {
         }
         return true;
       });
-      return { sec, topics };
+      return { sec, topics: applyCustomOrder(topics, topicCustomOrderIds) };
     });
   }, [
     topicSubjectSections,
@@ -653,17 +656,14 @@ function ExamsPageContent() {
     quizBank,
     topicExamFilter,
     normTopicQ,
+    topicCustomOrderIds,
   ]);
 
   const flatSortedTopics = useMemo(() => {
-    const flat = filteredTopicSections.flatMap(({ sec, topics }) =>
+    return filteredTopicSections.flatMap(({ sec, topics }) =>
       topics.map((topic) => ({ id: topic.id, topic, sectionName: sec.name }))
     );
-    if (topicSortMode === "custom") {
-      return applyCustomOrder(flat, topicCustomOrderIds);
-    }
-    return flat;
-  }, [filteredTopicSections, topicSortMode, topicCustomOrderIds]);
+  }, [filteredTopicSections]);
 
   const getSyncedTopicExamDeadline = (topicId: string): string | null => {
     const noteDeadline = getStudyNoteDeadline(topicId);
@@ -973,9 +973,8 @@ function ExamsPageContent() {
     paper: ExamPaper,
     opts?: {
       showSubjectBadge?: boolean;
-      allowCustomDrag?: boolean;
-      customIndex?: number;
-      customTotal?: number;
+      allowReorderDrag?: boolean;
+      allowDeadlineDrag?: boolean;
       compact?: boolean;
     }
   ) => {
@@ -988,23 +987,25 @@ function ExamsPageContent() {
       ? quiz.questions.filter((q) => Boolean(q.editedAt)).length
       : 0;
     const examDeadline = getExamDeadline(paper.id);
-    const isCustom = Boolean(opts?.allowCustomDrag);
+    const canReorder = Boolean(opts?.allowReorderDrag);
+    const canDeadlineDrag = Boolean(opts?.allowDeadlineDrag);
+    const isDraggable = canReorder || canDeadlineDrag;
     const isDragOver =
-      isCustom && dragOverPaperId === paper.id && draggedPaperId !== paper.id;
+      canReorder && dragOverPaperId === paper.id && draggedPaperId !== paper.id;
     const sub = paper.subjectId ? subjectMap.get(paper.subjectId) : null;
 
     return (
       <div
         key={`${paper.id}-${attemptTick}`}
-        draggable={isCustom}
+        draggable={isDraggable}
         onDragStart={(e) => {
-          if (!isCustom) return;
+          if (!isDraggable) return;
           setDraggedPaperId(paper.id);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", paper.id);
         }}
         onDragOver={(e) => {
-          if (!isCustom || !draggedPaperId || draggedPaperId === paper.id) return;
+          if (!canReorder || !draggedPaperId || draggedPaperId === paper.id) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
           if (dragOverPaperId !== paper.id) setDragOverPaperId(paper.id);
@@ -1013,7 +1014,7 @@ function ExamsPageContent() {
           if (dragOverPaperId === paper.id) setDragOverPaperId(null);
         }}
         onDrop={(e) => {
-          if (!isCustom || !draggedPaperId) return;
+          if (!canReorder || !draggedPaperId) return;
           e.preventDefault();
           const next = moveItemInOrder(
             allOrderedSubjectPaperIds,
@@ -1027,54 +1028,27 @@ function ExamsPageContent() {
         onDragEnd={() => {
           setDraggedPaperId(null);
           setDragOverPaperId(null);
+          setDragOverPaperDeadlineKey(null);
         }}
         className={cn(
           "flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-xs transition dark:border-slate-800 dark:bg-slate-950/30",
           opts?.compact ? "px-3 py-2" : "px-3.5 py-2.5",
-          isCustom && draggedPaperId === paper.id && "opacity-45",
+          isDraggable && draggedPaperId === paper.id && "opacity-45",
           isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {isCustom && (
-            <div className="flex shrink-0 items-center gap-0.5">
-              <span
-                title="Kéo thả để đổi vị trí"
-                className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
-              >
-                <GripVertical className="h-3.5 w-3.5" />
-              </span>
-              <button
-                type="button"
-                disabled={opts?.customIndex === 0}
-                onClick={() =>
-                  persistSubjectPaperOrder(
-                    shiftItemInOrder(allOrderedSubjectPaperIds, paper.id, -1)
-                  )
-                }
-                title="Đưa lên"
-                className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-              >
-                <ArrowUp className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                disabled={
-                  opts?.customIndex !== undefined &&
-                  opts?.customTotal !== undefined &&
-                  opts.customIndex >= opts.customTotal - 1
-                }
-                onClick={() =>
-                  persistSubjectPaperOrder(
-                    shiftItemInOrder(allOrderedSubjectPaperIds, paper.id, 1)
-                  )
-                }
-                title="Đưa xuống"
-                className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-              >
-                <ArrowDown className="h-3 w-3" />
-              </button>
-            </div>
+          {isDraggable && (
+            <span
+              title={
+                canDeadlineDrag
+                  ? "Kéo thả đề này vào mốc deadline khác"
+                  : "Kéo thả để sắp xếp thứ tự đề thi"
+              }
+              className="shrink-0 cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
           )}
 
           <div className="min-w-0 flex-1">
@@ -1256,7 +1230,7 @@ function ExamsPageContent() {
 
   const renderTopicExamRow = (
     topic: Topic,
-    opts?: { sectionBadge?: string; customIndex?: number; customTotal?: number }
+    opts?: { sectionBadge?: string }
   ) => {
     const { papers, totalQuestions, markedQuestions } = getTopicStats(topic.id);
     const hasQuestions = totalQuestions > 0;
@@ -1269,49 +1243,53 @@ function ExamsPageContent() {
       : null;
     const noteDeadline = getStudyNoteDeadline(topic.id);
     const topicDeadline = noteDeadline ? addDaysISO(noteDeadline, -3) : null;
-    const isCustom = topicSortMode === "custom";
+    const isTopicGroupMode = topicSortMode !== "deadline";
     const isDragOver =
-      isCustom && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
+      isTopicGroupMode && dragOverTopicId === topic.id && draggedTopicId !== topic.id;
 
     return (
       <div
         key={`${topic.id}-${attemptTick}`}
-        draggable={isCustom}
+        draggable
         onDragStart={(e) => {
-          if (!isCustom) return;
           setDraggedTopicId(topic.id);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", topic.id);
         }}
         onDragOver={(e) => {
-          if (!isCustom || !draggedTopicId || draggedTopicId === topic.id) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          if (dragOverTopicId !== topic.id) setDragOverTopicId(topic.id);
+          if (!draggedTopicId || draggedTopicId === topic.id) return;
+          if (isTopicGroupMode) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            if (dragOverTopicId !== topic.id) setDragOverTopicId(topic.id);
+          }
         }}
         onDragLeave={() => {
           if (dragOverTopicId === topic.id) setDragOverTopicId(null);
         }}
         onDrop={(e) => {
-          if (!isCustom || !draggedTopicId) return;
-          e.preventDefault();
-          const next = moveItemInOrder(
-            allTopicIdsInActiveSubject,
-            draggedTopicId,
-            topic.id
-          );
-          persistTopicOrder(next);
-          setDraggedTopicId(null);
-          setDragOverTopicId(null);
+          if (!draggedTopicId) return;
+          if (isTopicGroupMode) {
+            e.preventDefault();
+            const next = moveItemInOrder(
+              allTopicIdsInActiveSubject,
+              draggedTopicId,
+              topic.id
+            );
+            persistTopicOrder(next);
+            setDraggedTopicId(null);
+            setDragOverTopicId(null);
+          }
         }}
         onDragEnd={() => {
           setDraggedTopicId(null);
           setDragOverTopicId(null);
+          setDragOverTopicDeadlineKey(null);
         }}
         className={cn(
           "px-4 py-2.5 transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30",
           isChecked && "bg-surgical-50/40 dark:bg-sky-950/25",
-          isCustom && draggedTopicId === topic.id && "opacity-45",
+          draggedTopicId === topic.id && "opacity-45",
           isDragOver && "border-t-2 border-t-sky-500 bg-sky-50/40 dark:bg-sky-950/30"
         )}
       >
@@ -1322,46 +1300,16 @@ function ExamsPageContent() {
           )}
         >
           <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
-            {isCustom && (
-              <div className="flex shrink-0 items-center gap-0.5">
-                <span
-                  title="Kéo thả để đổi vị trí"
-                  className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <GripVertical className="h-3.5 w-3.5" />
-                </span>
-                <button
-                  type="button"
-                  disabled={opts?.customIndex === 0}
-                  onClick={() =>
-                    persistTopicOrder(
-                      shiftItemInOrder(allTopicIdsInActiveSubject, topic.id, -1)
-                    )
-                  }
-                  title="Đưa lên"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <ArrowUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    opts?.customIndex !== undefined &&
-                    opts?.customTotal !== undefined &&
-                    opts.customIndex >= opts.customTotal - 1
-                  }
-                  onClick={() =>
-                    persistTopicOrder(
-                      shiftItemInOrder(allTopicIdsInActiveSubject, topic.id, 1)
-                    )
-                  }
-                  title="Đưa xuống"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                >
-                  <ArrowDown className="h-3 w-3" />
-                </button>
-              </div>
-            )}
+            <span
+              title={
+                topicSortMode === "deadline"
+                  ? "Kéo thả bài này vào mốc deadline khác (tự đồng bộ Bài soạn & Lịch)"
+                  : "Kéo thả để sắp xếp thứ tự bài học (đồng bộ với Tài liệu)"
+              }
+              className="shrink-0 cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
 
             {/* Checkbox to include topic in custom composite exam */}
             <button
@@ -1786,7 +1734,6 @@ function ExamsPageContent() {
                     [
                       { id: "topic_group", label: "Theo chủ đề", icon: Layers },
                       { id: "deadline", label: "Theo deadline", icon: CalendarClock },
-                      { id: "custom", label: "Tùy ý", icon: GripVertical },
                     ] as const
                   ).map((opt) => {
                     const Icon = opt.icon;
@@ -1812,12 +1759,6 @@ function ExamsPageContent() {
             </div>
           </div>
 
-          {subjectSortMode === "custom" && (
-            <div className="rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2 text-xs text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
-              Kéo thả tay nắm hoặc bấm mũi tên ↑ ↓ để sắp xếp thứ tự đề thi theo ý bạn (tự lưu trên máy).
-            </div>
-          )}
-
           {/* Subject Exam List */}
           <div className="space-y-3">
             {subjectSortMode === "deadline" ? (
@@ -1827,15 +1768,46 @@ function ExamsPageContent() {
                 </div>
               ) : (
                 deadlineGroupedSubjectPapers.map((group) => {
+                  const groupKey = group.dateISO || "undated";
                   const diff = group.dateISO
                     ? daysBetween(getTodayISO(), group.dateISO)
                     : null;
                   const isPastReview = Boolean(group.isPastReview || (diff !== null && diff < 0));
                   const isToday = diff === 0;
+                  const isDropTarget =
+                    dragOverPaperDeadlineKey === groupKey && Boolean(draggedPaperId);
                   return (
                     <div
-                      key={group.dateISO || "undated"}
-                      className="glass-card overflow-hidden"
+                      key={groupKey}
+                      onDragOver={(e) => {
+                        if (!draggedPaperId) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dragOverPaperDeadlineKey !== groupKey) {
+                          setDragOverPaperDeadlineKey(groupKey);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                          dragOverPaperDeadlineKey === groupKey
+                        ) {
+                          setDragOverPaperDeadlineKey(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        if (!draggedPaperId) return;
+                        e.preventDefault();
+                        const targetDl = group.dateISO || null;
+                        setExamDeadline(draggedPaperId, targetDl);
+                        setDraggedPaperId(null);
+                        setDragOverPaperDeadlineKey(null);
+                      }}
+                      className={cn(
+                        "glass-card overflow-hidden transition-colors",
+                        isDropTarget &&
+                          "ring-2 ring-amber-400 bg-amber-50/40 dark:bg-amber-950/30"
+                      )}
                     >
                       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/70 bg-slate-50/80 px-4 py-2 dark:border-slate-800 dark:bg-slate-900/70">
                         <CalendarClock
@@ -1861,6 +1833,11 @@ function ExamsPageContent() {
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           ({group.items.length} đề)
                         </span>
+                        {isDropTarget && (
+                          <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                            Thả vào đây để đổi deadline
+                          </span>
+                        )}
                         {diff !== null && !isPastReview && (
                           <span
                             className={cn(
@@ -1878,29 +1855,13 @@ function ExamsPageContent() {
                         {group.items.map((paper) =>
                           renderPaperRow(paper, {
                             showSubjectBadge: selectedSubjectFilter === "all",
+                            allowDeadlineDrag: true,
                           })
                         )}
                       </div>
                     </div>
                   );
                 })
-              )
-            ) : subjectSortMode === "custom" ? (
-              filteredSubjectPapers.length === 0 ? (
-                <div className="glass-card p-8 text-center text-xs text-slate-400">
-                  Không có đề thi nào khớp với bộ lọc hiện tại.
-                </div>
-              ) : (
-                <div className="glass-card space-y-2 p-3.5">
-                  {filteredSubjectPapers.map((paper, idx) =>
-                    renderPaperRow(paper, {
-                      showSubjectBadge: selectedSubjectFilter === "all",
-                      allowCustomDrag: true,
-                      customIndex: idx,
-                      customTotal: filteredSubjectPapers.length,
-                    })
-                  )}
-                </div>
               )
             ) : subjectGroups.length === 0 ? (
               <div className="glass-card p-8 text-center text-xs text-slate-400">
@@ -1954,7 +1915,9 @@ function ExamsPageContent() {
                             Chưa có đề nào cho môn này. Bấm &ldquo;Thêm đề thi&rdquo; để tạo mới.
                           </p>
                         ) : (
-                          group.papers.map((paper) => renderPaperRow(paper))
+                          group.papers.map((paper) =>
+                            renderPaperRow(paper, { allowReorderDrag: true })
+                          )
                         )}
                       </div>
                     )}
@@ -2071,7 +2034,6 @@ function ExamsPageContent() {
                     [
                       { id: "topic_group", label: "Theo chủ đề", icon: Layers },
                       { id: "deadline", label: "Theo deadline", icon: CalendarClock },
-                      { id: "custom", label: "Tùy ý", icon: GripVertical },
                     ] as const
                   ).map((opt) => {
                     const Icon = opt.icon;
@@ -2129,12 +2091,6 @@ function ExamsPageContent() {
             </div>
           )}
 
-          {topicSortMode === "custom" && (
-            <div className="rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2 text-xs text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
-              Kéo thả tay nắm hoặc bấm mũi tên ↑ ↓ để sắp xếp bài học (đồng bộ thứ tự với trang Tài liệu).
-            </div>
-          )}
-
           {/* Topic-synced Exam List */}
           <section className="glass-card overflow-hidden">
             <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
@@ -2145,6 +2101,7 @@ function ExamsPageContent() {
                   </p>
                 ) : (
                   deadlineGroupedTopics.map((group) => {
+                    const groupKey = group.dateISO || "undated";
                     const diff = group.dateISO
                       ? daysBetween(getTodayISO(), group.dateISO)
                       : null;
@@ -2166,9 +2123,47 @@ function ExamsPageContent() {
                     const allGrpChecked =
                       grpAvailableIds.length > 0 &&
                       grpAvailableIds.every((id) => checkedTopicSet.has(id));
+                    const isDropTarget =
+                      dragOverTopicDeadlineKey === groupKey && Boolean(draggedTopicId);
 
                     return (
-                      <div key={group.dateISO || "undated"}>
+                      <div
+                        key={groupKey}
+                        onDragOver={(e) => {
+                          if (!draggedTopicId) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          if (dragOverTopicDeadlineKey !== groupKey) {
+                            setDragOverTopicDeadlineKey(groupKey);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (
+                            !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                            dragOverTopicDeadlineKey === groupKey
+                          ) {
+                            setDragOverTopicDeadlineKey(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          if (!draggedTopicId) return;
+                          e.preventDefault();
+                          const nextNoteDeadline = group.dateISO
+                            ? addDaysISO(group.dateISO, 3)
+                            : null;
+                          const curNoteDeadline = getStudyNoteDeadline(draggedTopicId) || null;
+                          if (curNoteDeadline !== nextNoteDeadline) {
+                            setStudyNoteDeadline(draggedTopicId, nextNoteDeadline);
+                          }
+                          setDraggedTopicId(null);
+                          setDragOverTopicDeadlineKey(null);
+                        }}
+                        className={cn(
+                          "transition-colors",
+                          isDropTarget &&
+                            "ring-2 ring-inset ring-amber-400 bg-amber-50/40 dark:bg-amber-950/30"
+                        )}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-2 dark:bg-slate-900/70">
                           <div className="flex flex-wrap items-center gap-2">
                             <CalendarClock
@@ -2194,6 +2189,11 @@ function ExamsPageContent() {
                             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                               ({group.items.length} bài)
                             </span>
+                            {isDropTarget && (
+                              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                                Thả vào đây để đổi deadline
+                              </span>
+                            )}
                             {meetingDateISO && (
                               <span
                                 className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
@@ -2271,20 +2271,6 @@ function ExamsPageContent() {
                       </div>
                     );
                   })
-                )
-              ) : topicSortMode === "custom" ? (
-                flatSortedTopics.length === 0 ? (
-                  <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Không có bài học nào khớp bộ lọc.
-                  </p>
-                ) : (
-                  flatSortedTopics.map((item, idx) =>
-                    renderTopicExamRow(item.topic, {
-                      sectionBadge: item.sectionName,
-                      customIndex: idx,
-                      customTotal: flatSortedTopics.length,
-                    })
-                  )
                 )
               ) : filteredTopicSections.length === 0 ? (
                 <p className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
