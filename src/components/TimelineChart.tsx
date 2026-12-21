@@ -545,11 +545,12 @@ export function TimelineChart({
                   key={iso}
                   onClick={() => onAddForDate(iso, "morning")}
                   className={cn(
-                    "group relative min-h-[120px] border-b border-r border-slate-200/80 p-1.5 transition cursor-pointer hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/30 [&:nth-child(7n)]:border-r-0",
+                    "group relative min-h-[46px] border-b border-r border-slate-200/80 p-1.5 transition cursor-pointer hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/30 [&:nth-child(7n)]:border-r-0",
+                    items.length > 0 && "pb-2",
                     !inMonth && "bg-slate-50/40 dark:bg-slate-950/30"
                   )}
                 >
-                  <div className="flex items-center justify-between mb-1">
+                  <div className={cn("flex items-center justify-between", items.length > 0 && "mb-1")}>
                     <span
                       className={cn(
                         "inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-xs font-semibold",
@@ -578,47 +579,49 @@ export function TimelineChart({
                     </button>
                   </div>
 
-                  <div className="space-y-1">
-                    {visibleItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          item.onClick?.();
-                        }}
-                        className={cn(
-                          "w-full rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-snug transition",
-                          item.accentClass
-                        )}
-                      >
-                        <span className="mr-1 inline-block rounded bg-white/75 px-1 py-0 text-[9px] font-bold uppercase tracking-tight text-slate-600 dark:bg-slate-900/70 dark:text-slate-300">
-                          {item.badgeText}
-                        </span>
-                        <span className="line-clamp-2 font-medium break-words">
-                          {item.title}
-                        </span>
-                        {item.location && (
-                          <span className="mt-0.5 block truncate text-[10px] opacity-80">
-                            📍 {item.location}
+                  {items.length > 0 && (
+                    <div className="space-y-1">
+                      {visibleItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            item.onClick?.();
+                          }}
+                          className={cn(
+                            "w-full rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-snug transition",
+                            item.accentClass
+                          )}
+                        >
+                          <span className="mr-1 inline-block rounded bg-white/75 px-1 py-0 text-[9px] font-bold uppercase tracking-tight text-slate-600 dark:bg-slate-900/70 dark:text-slate-300">
+                            {item.badgeText}
                           </span>
-                        )}
-                      </button>
-                    ))}
+                          <span className="line-clamp-2 font-medium break-words">
+                            {item.title}
+                          </span>
+                          {item.location && (
+                            <span className="mt-0.5 block truncate text-[10px] opacity-80">
+                              📍 {item.location}
+                            </span>
+                          )}
+                        </button>
+                      ))}
 
-                    {hiddenCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDayModalISO(iso);
-                        }}
-                        className="w-full rounded-md px-1.5 py-0.5 text-left text-[11px] font-bold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-500/15"
-                      >
-                        +{hiddenCount} mục nữa
-                      </button>
-                    )}
-                  </div>
+                      {hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDayModalISO(iso);
+                          }}
+                          className="w-full rounded-md px-1.5 py-0.5 text-left text-[11px] font-bold text-surgical-700 hover:bg-surgical-50 dark:text-sky-300 dark:hover:bg-sky-500/15"
+                        >
+                          +{hiddenCount} mục nữa
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -663,19 +666,19 @@ export function TimelineChart({
                 {
                   slot: "all_day" as TimelineTimeSlot,
                   label: "Cả ngày / Nhiều ngày",
-                  minH: "min-h-[76px]",
+                  minH: "min-h-[44px]",
                   hint: "+ Thêm cả ngày",
                 },
                 {
                   slot: "morning" as TimelineTimeSlot,
                   label: "Buổi Sáng",
-                  minH: "min-h-[135px]",
+                  minH: "min-h-[56px]",
                   hint: "+ Thêm buổi sáng",
                 },
                 {
                   slot: "afternoon" as TimelineTimeSlot,
                   label: "Buổi Chiều",
-                  minH: "min-h-[135px]",
+                  minH: "min-h-[56px]",
                   hint: "+ Thêm buổi chiều",
                 },
               ] as const
