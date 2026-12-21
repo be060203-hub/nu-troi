@@ -675,11 +675,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? [...cleanedCloudSections, ...missingY5Sections]
               : cleanedCloudSections;
 
+          const cloudTopicIds = new Set(cleanedCloudTopics.map((t) => t.id));
+          const missingY5Topics = seedForY5.topics.filter(
+            (t) => t.id.startsWith("top_y5_") && !cloudTopicIds.has(t.id)
+          );
+          const mergedCloudTopics =
+            missingY5Topics.length > 0
+              ? [...cleanedCloudTopics, ...missingY5Topics]
+              : cleanedCloudTopics;
+
           setState((prev) => ({
             members: cloud.members,
             subjects: mergedCloudSubjects,
             sections: mergedCloudSections,
-            topics: cleanedCloudTopics,
+            topics: mergedCloudTopics,
             progress: cloud.progress,
             resources: cloud.resources,
             topicResources: cloud.topicResources,
@@ -693,10 +702,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             settings: cloud.settings ?? prev.settings,
           }));
 
-          // Auto-sync missing Y5 subjects & default sections to Supabase once per session
+          // Auto-sync missing Y5 subjects, default sections & topics to Supabase once per session
           if (
             !y5SeedSyncedRef.current &&
-            (missingY5Subjects.length > 0 || missingY5Sections.length > 0)
+            (missingY5Subjects.length > 0 ||
+              missingY5Sections.length > 0 ||
+              missingY5Topics.length > 0)
           ) {
             y5SeedSyncedRef.current = true;
             void (async () => {
@@ -716,8 +727,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 for (const sec of missingY5Sections) {
                   await insertSectionRow(client, sec);
                 }
+                if (missingY5Topics.length > 0) {
+                  await insertTopicRows(client, missingY5Topics);
+                }
               } catch {
-                // Non-blocking: Y5 subjects/sections are already merged locally until SQL migration runs
+                // Non-blocking: Y5 subjects/sections/topics are already merged locally until SQL migration runs
               }
             })();
           }
@@ -902,17 +916,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const activeTrack: StudyTrack = useMemo(() => {
     const memberTrack: StudyTrack =
       activeMember?.track === "noi" ? "noi" : "ngoai";
-    if (trackOverride === "y5") return "y5";
+    if (canManageTrackMembers && trackOverride === "y5") return "y5";
     if (isSuperAdmin && trackOverride) {
       return trackOverride;
     }
     return memberTrack;
-  }, [isSuperAdmin, trackOverride, activeMember?.track]);
+  }, [isSuperAdmin, canManageTrackMembers, trackOverride, activeMember?.track]);
 
   const setActiveTrack = useCallback(
     (track: StudyTrack) => {
       const memberTrack: StudyTrack =
         activeMember?.track === "noi" ? "noi" : "ngoai";
+      if (track === "y5" && !canManageTrackMembers) return;
       if (!isSuperAdmin && track !== "y5" && track !== memberTrack) return;
       setTrackOverride(track);
       try {
@@ -921,7 +936,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // ignore
       }
     },
-    [isSuperAdmin, activeMember?.track]
+    [isSuperAdmin, canManageTrackMembers, activeMember?.track]
   );
 
   const trackMembers = useMemo(

@@ -66,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeTrack,
     setActiveTrack,
     isSuperAdmin,
+    canManageTrackMembers,
     darkMode,
     toggleDarkMode,
     mobileMode,
@@ -239,7 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     Y5
                   </button>
                 </div>
-              ) : (
+              ) : canManageTrackMembers ? (
                 <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold dark:bg-slate-800/90">
                   <button
                     type="button"
@@ -266,6 +267,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     Y5
                   </button>
                 </div>
+              ) : (
+                <span className="rounded-lg bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-blue-100 dark:bg-slate-800/90 dark:text-slate-200">
+                  Khối {ownTrackLabel}
+                </span>
               )}
             </div>
 

@@ -1377,4 +1377,109 @@ export const SYLLABUS_TOPICS: Topic[] = [
   { id: "top_nhi_38", sectionId: "sec_nhi_pt_dd", title: "Ăn dặm – Nuôi con khi không có sữa mẹ", priority: "medium", sortOrder: 3 },
   { id: "top_nhi_39", sectionId: "sec_nhi_pt_dd", title: "Thiếu vitamin, thiếu vi chất dinh dưỡng", priority: "medium", sortOrder: 4 },
   { id: "top_nhi_40", sectionId: "sec_nhi_pt_dd", title: "Suy dinh dưỡng", priority: "medium", sortOrder: 5 },
+
+  // =========================================================================
+  // 10. Y5 HỌC KỲ 2 (ĐHYK Phạm Ngọc Thạch — 84 bài từ TÀI LIỆU HỌC TẬP NĂM 5)
+  // =========================================================================
+  // 10.1 Lao (10 bài)
+  { id: "top_y5_lao_01", sectionId: "sec_y5_lao_lt", title: "Vi khuẩn lao và các phương pháp chẩn đoán lao", priority: "medium", lecturerTag: "TS.BS Đặng Thị Minh Hà", track: "y5", sortOrder: 1 },
+  { id: "top_y5_lao_02", sectionId: "sec_y5_lao_lt", title: "Chẩn đoán Lao phổi – Thách thức trong chẩn đoán – Chiến lược chấm dứt bệnh lao", priority: "medium", lecturerTag: "TS.BS Nguyễn Hữu Lân", track: "y5", sortOrder: 2 },
+  { id: "top_y5_lao_03", sectionId: "sec_y5_lao_lt", title: "Điều trị bệnh lao", priority: "medium", lecturerTag: "ThS.BSCKII Nguyễn Đình Thắng", track: "y5", sortOrder: 3 },
+  { id: "top_y5_lao_04", sectionId: "sec_y5_lao_lt", title: "Lao màng não", priority: "medium", lecturerTag: "ThS.BS Trần Thái Thụ", track: "y5", sortOrder: 4 },
+  { id: "top_y5_lao_05", sectionId: "sec_y5_lao_lt", title: "Lao màng phổi", priority: "medium", lecturerTag: "ThS.BSCKII Lê Thành Đạt", track: "y5", sortOrder: 5 },
+  { id: "top_y5_lao_06", sectionId: "sec_y5_lao_lt", title: "Lao màng ngoài tim", priority: "medium", lecturerTag: "ThS.BSCKII Lê Thành Đạt", track: "y5", sortOrder: 6 },
+  { id: "top_y5_lao_07", sectionId: "sec_y5_lao_lt", title: "Lao tiết niệu sinh dục", priority: "medium", lecturerTag: "ThS.BSCKII Lê Thành Đạt", track: "y5", sortOrder: 7 },
+  { id: "top_y5_lao_08", sectionId: "sec_y5_lao_lt", title: "Bệnh lao & bệnh phổi với nhiễm HIV/AIDS", priority: "medium", lecturerTag: "ThS.BSCKII Nguyễn Đình Thắng", track: "y5", sortOrder: 8 },
+  { id: "top_y5_lao_09", sectionId: "sec_y5_lao_lt", title: "Phát hiện và xử trí tác dụng không mong muốn của thuốc lao hàng 1", priority: "medium", lecturerTag: "ThS.BSCKII Nguyễn Đình Thắng", track: "y5", sortOrder: 9 },
+  { id: "top_y5_lao_10", sectionId: "sec_y5_lao_lt", title: "Lao hạch", priority: "medium", lecturerTag: "ThS.BS Lâm Hồ Gia Phúc", track: "y5", sortOrder: 10 },
+
+  // 10.2 Tai Mũi Họng (8 bài)
+  { id: "top_y5_tmh_01", sectionId: "sec_y5_tmh_lt", title: "Chấn thương trong tai mũi họng", priority: "medium", lecturerTag: "TS.BS Phạm Ngọc Hoàng Long", track: "y5", sortOrder: 1 },
+  { id: "top_y5_tmh_02", sectionId: "sec_y5_tmh_lt", title: "Dị vật đường ăn, đường thở", priority: "medium", lecturerTag: "PGS.TS.BS Trần Việt Hồng", track: "y5", sortOrder: 2 },
+  { id: "top_y5_tmh_03", sectionId: "sec_y5_tmh_lt", title: "Viêm mũi xoang cấp, mạn", priority: "medium", lecturerTag: "PGS.TS.BS Trần Viết Luân · TS.BS Ngô Hồng Ngọc", track: "y5", sortOrder: 3 },
+  { id: "top_y5_tmh_04", sectionId: "sec_y5_tmh_lt", title: "Nghe kém và sinh lý nghe", priority: "medium", lecturerTag: "TS.BS Lê Quang", track: "y5", sortOrder: 4 },
+  { id: "top_y5_tmh_05", sectionId: "sec_y5_tmh_lt", title: "Viêm amidan – VA", priority: "medium", lecturerTag: "ThS.BSCKI Trần Thịnh", track: "y5", sortOrder: 5 },
+  { id: "top_y5_tmh_06", sectionId: "sec_y5_tmh_lt", title: "Ung thư vòm – thanh quản", priority: "medium", lecturerTag: "ThS.BSCKII Lý Phạm Hoàng Xuân", track: "y5", sortOrder: 6 },
+  { id: "top_y5_tmh_07", sectionId: "sec_y5_tmh_lt", title: "Viêm tai giữa cấp", priority: "medium", lecturerTag: "TS.BS Lê Trần Quang Minh · TS.BS Lê Quang", track: "y5", sortOrder: 7 },
+  { id: "top_y5_tmh_08", sectionId: "sec_y5_tmh_lt", title: "Viêm tai giữa mủ mạn", priority: "medium", lecturerTag: "TS.BS Lê Trần Quang Minh · TS.BS Lê Quang", track: "y5", sortOrder: 8 },
+
+  // 10.3 Lão khoa (chưa có danh sách bài học — sẽ thêm sau)
+
+  // 10.4 Da Liễu (18 bài)
+  { id: "top_y5_dl_01", sectionId: "sec_y5_dalieu_lt", title: "Bệnh mồng gà (Sùi mào gà)", priority: "medium", lecturerTag: "TS.BS Nguyễn Ngọc Trai", track: "y5", sortOrder: 1 },
+  { id: "top_y5_dl_02", sectionId: "sec_y5_dalieu_lt", title: "Bệnh ghẻ", priority: "medium", lecturerTag: "TS.BS Nguyễn Ngọc Trai", track: "y5", sortOrder: 2 },
+  { id: "top_y5_dl_03", sectionId: "sec_y5_dalieu_lt", title: "Giải phẫu, sinh lý, sinh hóa da", priority: "medium", lecturerTag: "PGS.TS.BS Ngô Minh Vinh", track: "y5", sortOrder: 3 },
+  { id: "top_y5_dl_04", sectionId: "sec_y5_dalieu_lt", title: "Thương tổn cơ bản (Sang thương cơ bản)", priority: "medium", lecturerTag: "PGS.TS.BS Ngô Minh Vinh", track: "y5", sortOrder: 4 },
+  { id: "top_y5_dl_05", sectionId: "sec_y5_dalieu_lt", title: "Dị ứng da do thuốc", priority: "medium", lecturerTag: "ThS.BS Nguyễn Trần Ngọc Huyền", track: "y5", sortOrder: 5 },
+  { id: "top_y5_dl_06", sectionId: "sec_y5_dalieu_lt", title: "Bệnh da bóng nước tự miễn (Pemphigus)", priority: "medium", lecturerTag: "TS.BS Huỳnh Thị Xuân Tâm", track: "y5", sortOrder: 6 },
+  { id: "top_y5_dl_07", sectionId: "sec_y5_dalieu_lt", title: "Lupus đỏ - Bản đầy đủ", priority: "medium", lecturerTag: "TS.BS Huỳnh Thị Xuân Tâm", track: "y5", sortOrder: 7 },
+  { id: "top_y5_dl_08", sectionId: "sec_y5_dalieu_lt", title: "Lupus đỏ - Bản ghép Pemphigus", priority: "medium", lecturerTag: "TS.BS Huỳnh Thị Xuân Tâm", track: "y5", sortOrder: 8 },
+  { id: "top_y5_dl_09", sectionId: "sec_y5_dalieu_lt", title: "Hội chứng tiết dịch niệu đạo & âm đạo (Tiếp cận STD)", priority: "medium", lecturerTag: "ThS.BS Nguyễn Hoàng Liên", track: "y5", sortOrder: 9 },
+  { id: "top_y5_dl_10", sectionId: "sec_y5_dalieu_lt", title: "Viêm niệu đạo do lậu", priority: "medium", lecturerTag: "ThS.BS Nguyễn Hoàng Liên", track: "y5", sortOrder: 10 },
+  { id: "top_y5_dl_11", sectionId: "sec_y5_dalieu_lt", title: "Viêm niệu đạo không do lậu", priority: "medium", lecturerTag: "ThS.BS Nguyễn Hoàng Liên", track: "y5", sortOrder: 11 },
+  { id: "top_y5_dl_12", sectionId: "sec_y5_dalieu_lt", title: "Bệnh phong", priority: "medium", lecturerTag: "ThS.BSCKII Nguyễn Việt Thanh Phúc", track: "y5", sortOrder: 12 },
+  { id: "top_y5_dl_13", sectionId: "sec_y5_dalieu_lt", title: "Bệnh vi nấm cạn (Nấm da)", priority: "medium", lecturerTag: "ThS.BSCKII Nguyễn Việt Thanh Phúc", track: "y5", sortOrder: 13 },
+  { id: "top_y5_dl_14", sectionId: "sec_y5_dalieu_lt", title: "Bệnh giang mai", priority: "medium", lecturerTag: "TS.BS Mai Phi Long", track: "y5", sortOrder: 14 },
+  { id: "top_y5_dl_15", sectionId: "sec_y5_dalieu_lt", title: "Viêm da cơ địa", priority: "medium", lecturerTag: "TS.BS Mai Phi Long", track: "y5", sortOrder: 15 },
+  { id: "top_y5_dl_16", sectionId: "sec_y5_dalieu_lt", title: "Bệnh vảy nến", priority: "medium", lecturerTag: "ThS.BSCKII Võ Nguyễn Thúy Anh", track: "y5", sortOrder: 16 },
+  { id: "top_y5_dl_17", sectionId: "sec_y5_dalieu_lt", title: "Mụn trứng cá", priority: "medium", lecturerTag: "ThS.BSCKII Võ Nguyễn Thúy Anh", track: "y5", sortOrder: 17 },
+  { id: "top_y5_dl_18", sectionId: "sec_y5_dalieu_lt", title: "Herpes Zoster & Herpes Simplex", priority: "medium", track: "y5", sortOrder: 18 },
+
+  // 10.5 Tâm Thần (13 bài)
+  { id: "top_y5_tt_01", sectionId: "sec_y5_tamthan_lt", title: "Giới thiệu Tâm thần học – Hệ thống phân loại rối loạn tâm thần", priority: "medium", lecturerTag: "ThS.BS Lê Ngọc Phương Uyên", track: "y5", sortOrder: 1 },
+  { id: "top_y5_tt_02", sectionId: "sec_y5_tamthan_lt", title: "Cơ sở sinh hóa và giải phẫu hành vi (Đọc thêm)", priority: "low", lecturerTag: "ThS.BS Lê Ngọc Phương Uyên", track: "y5", sortOrder: 2 },
+  { id: "top_y5_tt_03", sectionId: "sec_y5_tamthan_lt", title: "Nhóm rối loạn loạn thần – Tâm thần phân liệt", priority: "medium", lecturerTag: "ThS.BS Lê Ngọc Phương Uyên", track: "y5", sortOrder: 3 },
+  { id: "top_y5_tt_04", sectionId: "sec_y5_tamthan_lt", title: "Triệu chứng tâm thần – Hỏi bệnh và khám bệnh tâm thần", priority: "medium", lecturerTag: "TS.BS Trần Thị Ngọc Hà", track: "y5", sortOrder: 4 },
+  { id: "top_y5_tt_05", sectionId: "sec_y5_tamthan_lt", title: "Nhóm rối loạn khí sắc", priority: "medium", lecturerTag: "ThS.BS Đỗ Quốc Quỳnh Như", track: "y5", sortOrder: 5 },
+  { id: "top_y5_tt_06", sectionId: "sec_y5_tamthan_lt", title: "Nhóm rối loạn lo âu", priority: "medium", lecturerTag: "ThS.BS Nguyễn Thị Quỳnh Giang", track: "y5", sortOrder: 6 },
+  { id: "top_y5_tt_07", sectionId: "sec_y5_tamthan_lt", title: "Rối loạn ám ảnh cưỡng chế", priority: "medium", lecturerTag: "ThS.BS Nguyễn Thị Quỳnh Giang", track: "y5", sortOrder: 7 },
+  { id: "top_y5_tt_08", sectionId: "sec_y5_tamthan_lt", title: "Rối loạn sử dụng chất", priority: "medium", lecturerTag: "ThS.BS Lê Thành Tân", track: "y5", sortOrder: 8 },
+  { id: "top_y5_tt_09", sectionId: "sec_y5_tamthan_lt", title: "Rối loạn liên quan stress và sang chấn (Đọc thêm)", priority: "low", lecturerTag: "ThS.BS Lê Thành Tân", track: "y5", sortOrder: 9 },
+  { id: "top_y5_tt_10", sectionId: "sec_y5_tamthan_lt", title: "Rối loạn phát triển ở trẻ em", priority: "medium", lecturerTag: "ThS.BS Hoàng Phương Anh", track: "y5", sortOrder: 10 },
+  { id: "top_y5_tt_11", sectionId: "sec_y5_tamthan_lt", title: "Rối loạn triệu chứng cơ thể (Đọc thêm)", priority: "low", lecturerTag: "ThS.BS Hoàng Phương Anh", track: "y5", sortOrder: 11 },
+  { id: "top_y5_tt_12", sectionId: "sec_y5_tamthan_lt", title: "Cấp cứu Tâm thần", priority: "medium", lecturerTag: "ThS.BS Huỳnh Đoàn Phương Trúc", track: "y5", sortOrder: 12 },
+  { id: "top_y5_tt_13", sectionId: "sec_y5_tamthan_lt", title: "Đại cương hóa dược trị liệu (Đọc thêm)", priority: "low", lecturerTag: "ThS.BS Huỳnh Đoàn Phương Trúc", track: "y5", sortOrder: 13 },
+
+  // 10.6 Huyết Học (9 bài)
+  { id: "top_y5_hh_01", sectionId: "sec_y5_huyethoc_lt", title: "Bệnh lý đông máu huyết tương", priority: "medium", lecturerTag: "ThS.BS Phạm Đỗ Phương Anh", track: "y5", sortOrder: 1 },
+  { id: "top_y5_hh_02", sectionId: "sec_y5_huyethoc_lt", title: "Bệnh lý tiểu cầu", priority: "medium", lecturerTag: "ThS.BS Phạm Đỗ Phương Anh", track: "y5", sortOrder: 2 },
+  { id: "top_y5_hh_03", sectionId: "sec_y5_huyethoc_lt", title: "Các chế phẩm máu", priority: "medium", lecturerTag: "TS.BSCKII Trương Thị Kim Dung", track: "y5", sortOrder: 3 },
+  { id: "top_y5_hh_04", sectionId: "sec_y5_huyethoc_lt", title: "Tai biến truyền máu", priority: "medium", lecturerTag: "TS.BSCKII Trương Thị Kim Dung", track: "y5", sortOrder: 4 },
+  { id: "top_y5_hh_05", sectionId: "sec_y5_huyethoc_lt", title: "Bệnh bạch cầu cấp", priority: "medium", lecturerTag: "TS.BS Nguyễn Thị Mỹ Hoà", track: "y5", sortOrder: 5 },
+  { id: "top_y5_hh_06", sectionId: "sec_y5_huyethoc_lt", title: "Thiếu máu", priority: "medium", lecturerTag: "ThS.BS Nguyễn Kim Sơn", track: "y5", sortOrder: 6 },
+  { id: "top_y5_hh_07", sectionId: "sec_y5_huyethoc_lt", title: "Bệnh hemoglobin – Thalassemia", priority: "medium", lecturerTag: "TS.BS Võ Thị Kim Hoa", track: "y5", sortOrder: 7 },
+  { id: "top_y5_hh_08", sectionId: "sec_y5_huyethoc_lt", title: "Bệnh suy tủy", priority: "medium", lecturerTag: "TS.BS Võ Thị Kim Hoa", track: "y5", sortOrder: 8 },
+  { id: "top_y5_hh_09", sectionId: "sec_y5_huyethoc_lt", title: "Hội chứng tủy tăng sinh", priority: "medium", lecturerTag: "TS.BSCKII Phù Chí Dũng", track: "y5", sortOrder: 9 },
+
+  // 10.7 Mắt (11 bài)
+  { id: "top_y5_mat_01", sectionId: "sec_y5_mat_lt", title: "Giải phẫu – Sinh lý mắt và ứng dụng lâm sàng", priority: "medium", lecturerTag: "ThS.BS Lê Ngọc Vân Anh", track: "y5", sortOrder: 1 },
+  { id: "top_y5_mat_02", sectionId: "sec_y5_mat_lt", title: "Viêm kết mạc", priority: "medium", lecturerTag: "ThS.BS Trần Công Anh", track: "y5", sortOrder: 2 },
+  { id: "top_y5_mat_03", sectionId: "sec_y5_mat_lt", title: "Viêm loét giác mạc", priority: "medium", lecturerTag: "ThS.BS Trần Công Anh", track: "y5", sortOrder: 3 },
+  { id: "top_y5_mat_04", sectionId: "sec_y5_mat_lt", title: "Glaucoma", priority: "medium", lecturerTag: "TS.BS Đoàn Kim Thành", track: "y5", sortOrder: 4 },
+  { id: "top_y5_mat_05", sectionId: "sec_y5_mat_lt", title: "Đục thủy tinh thể", priority: "medium", lecturerTag: "ThS.BSCKII Hà Minh Hữu Tài", track: "y5", sortOrder: 5 },
+  { id: "top_y5_mat_06", sectionId: "sec_y5_mat_lt", title: "Viêm màng bồ đào", priority: "medium", lecturerTag: "ThS.BS Lê Quốc Tuấn", track: "y5", sortOrder: 6 },
+  { id: "top_y5_mat_07", sectionId: "sec_y5_mat_lt", title: "Tật khúc xạ", priority: "medium", lecturerTag: "ThS.BS Nguyễn Trịnh Bảo An", track: "y5", sortOrder: 7 },
+  { id: "top_y5_mat_08", sectionId: "sec_y5_mat_lt", title: "Chăm sóc mắt ban đầu", priority: "medium", lecturerTag: "ThS.BS Nguyễn Trịnh Bảo An", track: "y5", sortOrder: 8 },
+  { id: "top_y5_mat_09", sectionId: "sec_y5_mat_lt", title: "Chấn thương mắt – Bỏng mắt", priority: "medium", lecturerTag: "ThS.BS Tôn Tường Trí Hải", track: "y5", sortOrder: 9 },
+  { id: "top_y5_mat_10", sectionId: "sec_y5_mat_lt", title: "Mắt và các bệnh toàn thân", priority: "medium", lecturerTag: "ThS.BS Lê Nhật Minh", track: "y5", sortOrder: 10 },
+  { id: "top_y5_mat_11", sectionId: "sec_y5_mat_lt", title: "Các bệnh lý bán phần sau thường gặp", priority: "medium", lecturerTag: "TS.BS Đoàn Thị Hồng Hạnh", track: "y5", sortOrder: 11 },
+
+  // 10.8 Ngoại Thần Kinh (7 bài)
+  { id: "top_y5_ntk_ng_01", sectionId: "sec_y5_ngoaitk_lt", title: "Chấn thương sọ não", priority: "medium", track: "y5", sortOrder: 1 },
+  { id: "top_y5_ntk_ng_02", sectionId: "sec_y5_ngoaitk_lt", title: "Chấn thương cột sống - tủy sống ngực - thắt lưng", priority: "medium", track: "y5", sortOrder: 2 },
+  { id: "top_y5_ntk_ng_03", sectionId: "sec_y5_ngoaitk_lt", title: "Thoát vị đĩa đệm cột sống thắt lưng", priority: "medium", track: "y5", sortOrder: 3 },
+  { id: "top_y5_ntk_ng_04", sectionId: "sec_y5_ngoaitk_lt", title: "Xuất huyết dưới nhện", priority: "medium", track: "y5", sortOrder: 4 },
+  { id: "top_y5_ntk_ng_05", sectionId: "sec_y5_ngoaitk_lt", title: "Dị dạng động tĩnh mạch não (AVM)", priority: "medium", track: "y5", sortOrder: 5 },
+  { id: "top_y5_ntk_ng_06", sectionId: "sec_y5_ngoaitk_lt", title: "Bệnh đầu nước (Giãn não thất)", priority: "medium", track: "y5", sortOrder: 6 },
+  { id: "top_y5_ntk_ng_07", sectionId: "sec_y5_ngoaitk_lt", title: "Tổng quan U cột sống", priority: "medium", track: "y5", sortOrder: 7 },
+
+  // 10.9 Nội Thần Kinh (8 bài)
+  { id: "top_y5_ntk_noi_01", sectionId: "sec_y5_noitk_lt", title: "Khám thần kinh sọ", priority: "medium", track: "y5", sortOrder: 1 },
+  { id: "top_y5_ntk_noi_02", sectionId: "sec_y5_noitk_lt", title: "Đột quỵ", priority: "medium", track: "y5", sortOrder: 2 },
+  { id: "top_y5_ntk_noi_03", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán và điều trị bệnh Parkinson", priority: "medium", track: "y5", sortOrder: 3 },
+  { id: "top_y5_ntk_noi_04", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán và điều trị Động kinh", priority: "medium", track: "y5", sortOrder: 4 },
+  { id: "top_y5_ntk_noi_05", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán Liệt vận động", priority: "medium", track: "y5", sortOrder: 5 },
+  { id: "top_y5_ntk_noi_06", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán bệnh Thần kinh ngoại biên (TKNB)", priority: "medium", track: "y5", sortOrder: 6 },
+  { id: "top_y5_ntk_noi_07", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán và điều trị Chóng mặt", priority: "medium", track: "y5", sortOrder: 7 },
+  { id: "top_y5_ntk_noi_08", sectionId: "sec_y5_noitk_lt", title: "Tiếp cận chẩn đoán và điều trị Đau đầu", priority: "medium", track: "y5", sortOrder: 8 },
 ];
