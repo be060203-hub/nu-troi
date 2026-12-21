@@ -1,7 +1,7 @@
 export const RICH_NOTE_PROSE_CLASS = [
   "notion-note-prose text-[14px] leading-relaxed text-slate-800 dark:text-slate-100",
   "[&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-slate-900 dark:[&_h1]:text-white [&_h1]:mt-4 [&_h1]:mb-2",
-  "[&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 dark:[&_h2]:text-white [&_h2]:mt-3.5 [&_h2]:mb-1.5",
+  "[&_h2]:text-lg [&_h2]:font-extrabold [&_h2]:mt-4 [&_h2]:mb-2",
   "[&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-slate-800 dark:[&_h3]:text-slate-100 [&_h3]:mt-3 [&_h3]:mb-1",
   "[&_p]:my-1.5",
   "[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul_li]:my-0.5",

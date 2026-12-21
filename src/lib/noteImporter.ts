@@ -697,9 +697,14 @@ export function markdownToHtml(md: string): string {
         const body = innerMd ? markdownToHtml(innerMd) : "<p></p>";
         htmlParts.push(`<div data-callout="${kind}">${body}</div>`);
       } else {
+        const detectedKind = detectBlockquoteCalloutKind(firstLineClean);
         const innerMd = quoteLines.join("\n").trim();
         const body = innerMd ? markdownToHtml(innerMd) : "<p></p>";
-        htmlParts.push(`<blockquote>${body}</blockquote>`);
+        if (detectedKind) {
+          htmlParts.push(`<div data-callout="${detectedKind}">${body}</div>`);
+        } else {
+          htmlParts.push(`<blockquote>${body}</blockquote>`);
+        }
       }
       continue;
     }
@@ -962,6 +967,33 @@ function mapCalloutTagToKind(tag: string): "info" | "warning" | "danger" | "tip"
   return "info";
 }
 
+const CALLOUT_EMOJI_RE =
+  /^\s*(?:[*_`]+\s*)*(?:(🚨|⛔|❌|🔥|❗|🛑)|(📌|⚠️|⚠|⚡|📍|🔔|🚩)|(💡|✅|🎯|✨|🌱|💊|🩺)|(ℹ️|ℹ|📝|📋|🧠|📖|🔍|📎|⭐))/u;
+const CALLOUT_KEYWORD_RE =
+  /^\s*(?:[*_`]+\s*)*(?:(cảnh\s+báo|nguy\s+hiểm|chống\s+chỉ\s+định|báo\s+động\s+đỏ|cấm\s+chỉ\s+định|tuyệt\s+đối\s+không)|(lưu\s+ý|chú\s+ý|quan\s+trọng|ghi\s+nhớ|điểm\s+nóng|bẫy\s+thi|dễ\s+nhầm|cần\s+nhớ)|(mẹo|kinh\s+nghiệm|gợi\s+ý|bí\s+kíp|tóm\s+tắt\s+nhanh|quy\s+tắc\s+nhanh)|(ghi\s+chú|rec\s+bài\s+giảng|rec\s+y\d|rec\s+gv|thông\s+tin\s+thêm|bổ\s+sung|giải\s+thích))\b/i;
+
+function detectBlockquoteCalloutKind(
+  firstLineText: string
+): "info" | "warning" | "danger" | "tip" | null {
+  const text = firstLineText.trim();
+  if (!text) return null;
+  const emojiMatch = text.match(CALLOUT_EMOJI_RE);
+  if (emojiMatch) {
+    if (emojiMatch[1]) return "danger";
+    if (emojiMatch[2]) return "warning";
+    if (emojiMatch[3]) return "tip";
+    return "info";
+  }
+  const kwMatch = text.match(CALLOUT_KEYWORD_RE);
+  if (kwMatch) {
+    if (kwMatch[1]) return "danger";
+    if (kwMatch[2]) return "warning";
+    if (kwMatch[3]) return "tip";
+    return "info";
+  }
+  return null;
+}
+
 function stripLeadingPatternFromElement(el: Element, pattern: RegExp) {
   const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let cur = walker.nextNode() as Text | null;
@@ -1052,20 +1084,32 @@ function convertMarkdownBulletParagraphsToUl(doc: Document, container: Element) 
 
 function convertAsideAndCalloutNodes(doc: Document) {
   // 0. Upgrade <blockquote> starting with [!DANGER], [!WARNING], [!TIP], [!INFO], [!NOTE], [!CAUTION]
+  //    or starting with callout emojis/Vietnamese keywords (e.g. "📌 Ghi chú Rec bài giảng...")
   Array.from(doc.querySelectorAll("blockquote")).forEach((bq) => {
-    const match = (bq.textContent || "").match(CALLOUT_TAG_RE);
-    if (!match) return;
-    const kind = mapCalloutTagToKind(match[1]);
-    stripLeadingPatternFromElement(bq, CALLOUT_TAG_RE);
-    // Remove leading empty <p> if [!DANGER] was on its own line
-    while (
-      bq.firstElementChild &&
-      bq.firstElementChild.tagName.toUpperCase() === "P" &&
-      !(bq.firstElementChild.textContent || "").trim() &&
-      !bq.firstElementChild.querySelector("img, table, [data-math-inline], [data-math-block]")
-    ) {
-      bq.firstElementChild.remove();
+    const rawText = bq.textContent || "";
+    const match = rawText.match(CALLOUT_TAG_RE);
+    let kind: "info" | "warning" | "danger" | "tip" | null = null;
+    if (match) {
+      kind = mapCalloutTagToKind(match[1]);
+      stripLeadingPatternFromElement(bq, CALLOUT_TAG_RE);
+      // Remove leading empty <p> if [!DANGER] was on its own line
+      while (
+        bq.firstElementChild &&
+        bq.firstElementChild.tagName.toUpperCase() === "P" &&
+        !(bq.firstElementChild.textContent || "").trim() &&
+        !bq.firstElementChild.querySelector("img, table, [data-math-inline], [data-math-block]")
+      ) {
+        bq.firstElementChild.remove();
+      }
+    } else {
+      const firstLine = (
+        bq.firstElementChild?.textContent ||
+        rawText.split(/\r?\n/)[0] ||
+        ""
+      ).trim();
+      kind = detectBlockquoteCalloutKind(firstLine);
     }
+    if (!kind) return;
     convertMarkdownBulletParagraphsToUl(doc, bq);
     const div = doc.createElement("div");
     div.setAttribute("data-callout", kind);
