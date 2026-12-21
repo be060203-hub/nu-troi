@@ -14,7 +14,6 @@ import { useStore } from "@/context/StoreContext";
 import type {
   ExamPaper,
   GroupSession,
-  StudyPhase,
   TimelineEvent,
   TimelineTimeSlot,
 } from "@/types";
@@ -42,7 +41,6 @@ interface TimelineChartProps {
   onEditEvent: (event: TimelineEvent) => void;
   onEditExamPaper: (paper: ExamPaper) => void;
   onEditSession: (session: GroupSession) => void;
-  onEditPhase?: (phase: StudyPhase) => void;
 }
 
 type LayerFilterKey = "meetings" | "study" | "exam";
@@ -129,7 +127,6 @@ export function TimelineChart({
   onEditEvent,
   onEditExamPaper,
   onEditSession,
-  onEditPhase,
 }: TimelineChartProps) {
   const {
     state,
@@ -138,7 +135,6 @@ export function TimelineChart({
     mySubjects,
     mySections,
     myTopics,
-    visiblePhases,
     visibleTimelineEvents,
     visibleExamPapers,
     visibleSessions,
@@ -193,14 +189,6 @@ export function TimelineChart({
 
   const toggleFilter = (key: LayerFilterKey) =>
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
-
-  const activePhase = useMemo(
-    () =>
-      visiblePhases.find((p) => p.startDate <= today && today <= p.endDate) ||
-      visiblePhases[0] ||
-      null,
-    [visiblePhases, today]
-  );
 
   const monthDays = useMemo(
     () => getMonthGridDays(cursorDate.getFullYear(), cursorDate.getMonth()),
@@ -489,33 +477,6 @@ export function TimelineChart({
           </button>
         </div>
       </div>
-
-      {/* Subtle Active Phase Banner */}
-      {activePhase && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-surgical-50/50 px-4 py-1.5 text-[11px] dark:border-slate-800 dark:bg-surgical-950/25">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="rounded bg-surgical-700 px-2 py-0.5 text-[10px] font-bold text-white shrink-0">
-              Chặng hiện tại
-            </span>
-            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-              {activePhase.name}
-            </span>
-            <span className="hidden sm:inline font-mono text-[10px] text-slate-500">
-              ({formatDateVN(activePhase.startDate)} →{" "}
-              {formatDateVN(activePhase.endDate)})
-            </span>
-          </div>
-          {onEditPhase && (
-            <button
-              type="button"
-              onClick={() => onEditPhase(activePhase)}
-              className="text-[11px] font-semibold text-surgical-700 hover:underline dark:text-surgical-300 shrink-0"
-            >
-              Sửa chặng
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Full-Width Calendar Body */}
       {viewMode === "month" ? (

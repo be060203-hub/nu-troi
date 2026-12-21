@@ -15,6 +15,11 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  DEFAULT_GANTT_BARS,
+  NotionRoadmapTimeline,
+  type RoadmapGanttItem,
+} from "./NotionRoadmapTimeline";
 
 type WeekType = "san" | "ngoai" | "combo";
 type PhaseId = "gd1a" | "gd1b";
@@ -97,6 +102,7 @@ interface RoadmapData {
   gd3DateRange: string;
   gd3Title: string;
   gd3Cards: RoadmapGd3Card[];
+  ganttBars?: RoadmapGanttItem[];
 }
 
 const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v1";
@@ -249,6 +255,7 @@ const DEFAULT_ROADMAP: RoadmapData = {
       desc: "Bấm giờ sát cấu trúc đề thi thật BSNT, rà soát sổ tay lỗi sai hướng tới mục tiêu 10/2028.",
     },
   ],
+  ganttBars: DEFAULT_GANTT_BARS,
 };
 
 function loadInitialRoadmap(): RoadmapData {
@@ -671,6 +678,19 @@ export function RoadmapPanel() {
           )}
         </div>
       </div>
+
+      {/* Notion-style Interactive Gantt Timeline */}
+      <NotionRoadmapTimeline
+        items={
+          Array.isArray(data.ganttBars) && data.ganttBars.length > 0
+            ? data.ganttBars
+            : DEFAULT_GANTT_BARS
+        }
+        onChange={(nextBars) =>
+          commitChange((prev) => ({ ...prev, ganttBars: nextBars }))
+        }
+        onNotify={flash}
+      />
 
       {/* Overview Phases Flowchart */}
       <section className="glass-card space-y-4 p-4 sm:p-5">

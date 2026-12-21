@@ -9,7 +9,6 @@ import {
   Clock,
   Edit3,
   Flag,
-  Layers,
   Lock,
   MapPin,
   Plus,
@@ -23,7 +22,6 @@ import { TimelineChart } from "@/components/TimelineChart";
 import { RoadmapPanel } from "@/components/RoadmapPanel";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import type {
-  StudyPhase,
   TimelineEvent,
   TimelineEventCategory,
   TimelineTimeSlot,
@@ -53,7 +51,6 @@ interface TimelineViewState {
   query: string;
   catFilter: TimelineEventCategory | "all";
   showPast: boolean;
-  showPhases: boolean;
 }
 
 const CATEGORIES: TimelineEventCategory[] = [
@@ -82,14 +79,10 @@ export default function TimelinePage() {
     state,
     activeTrack,
     mySubjects,
-    visiblePhases,
     visibleTimelineEvents,
     addTimelineEvent,
     updateTimelineEvent,
     deleteTimelineEvent,
-    addPhase,
-    updatePhase,
-    deletePhase,
   } = useStore();
 
   const today = getTodayISO();
@@ -107,7 +100,6 @@ export default function TimelinePage() {
     "all"
   );
   const [showPast, setShowPast] = useState(false);
-  const [showPhases, setShowPhases] = useState(false);
   const [activeView, setActiveView] = useState<"upcoming" | "roadmap">("upcoming");
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
@@ -118,7 +110,6 @@ export default function TimelinePage() {
       if (typeof saved.query === "string") setQuery(saved.query);
       if (saved.catFilter) setCatFilter(saved.catFilter);
       if (typeof saved.showPast === "boolean") setShowPast(saved.showPast);
-      if (typeof saved.showPhases === "boolean") setShowPhases(saved.showPhases);
     }
   }, [timelineStateKey]);
 
@@ -128,9 +119,8 @@ export default function TimelinePage() {
       query,
       catFilter,
       showPast,
-      showPhases,
     });
-  }, [timelineStateKey, query, catFilter, showPast, showPhases]);
+  }, [timelineStateKey, query, catFilter, showPast]);
 
   useScrollRestoration(timelineStateKey, true);
 
@@ -147,14 +137,6 @@ export default function TimelinePage() {
   const [evMeetingTime, setEvMeetingTime] = useState("");
   const [evMeetingLocation, setEvMeetingLocation] = useState("");
   const [evIsPersonal, setEvIsPersonal] = useState(false);
-
-  // Phase modal state (compact optional)
-  const [phaseModalOpen, setPhaseModalOpen] = useState(false);
-  const [editingPhase, setEditingPhase] = useState<StudyPhase | null>(null);
-  const [phName, setPhName] = useState("");
-  const [phStart, setPhStart] = useState(today);
-  const [phEnd, setPhEnd] = useState(today);
-  const [phGoal, setPhGoal] = useState("");
 
   const flashSaved = (msg: string) => {
     setSaveNotice(msg);
@@ -294,49 +276,6 @@ export default function TimelinePage() {
     deleteTimelineEvent(id);
     setEventModalOpen(false);
     flashSaved("Đã xóa sự kiện (bấm Ctrl+Z để hoàn tác)");
-  };
-
-  const openAddPhase = () => {
-    setEditingPhase(null);
-    setPhName("");
-    setPhStart(today);
-    setPhEnd(today);
-    setPhGoal("");
-    setPhaseModalOpen(true);
-  };
-
-  const openEditPhase = (ph: StudyPhase) => {
-    setEditingPhase(ph);
-    setPhName(ph.name);
-    setPhStart(ph.startDate);
-    setPhEnd(ph.endDate);
-    setPhGoal(ph.description);
-    setPhaseModalOpen(true);
-  };
-
-  const handleSavePhase = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!phName.trim() || !phStart || !phEnd) return;
-    if (editingPhase) {
-      updatePhase({
-        ...editingPhase,
-        name: phName.trim(),
-        startDate: phStart,
-        endDate: phEnd >= phStart ? phEnd : phStart,
-        description: phGoal.trim(),
-      });
-      flashSaved("Đã cập nhật giai đoạn");
-    } else {
-      addPhase({
-        name: phName.trim(),
-        startDate: phStart,
-        endDate: phEnd >= phStart ? phEnd : phStart,
-        description: phGoal.trim(),
-        track: activeTrack,
-      });
-      flashSaved("Đã thêm giai đoạn");
-    }
-    setPhaseModalOpen(false);
   };
 
   // Filtered & grouped events
@@ -557,24 +496,14 @@ export default function TimelinePage() {
             </button>
           </div>
           {activeView === "upcoming" && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowPhases((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Layers className="h-3.5 w-3.5" />
-                Giai đoạn ({visiblePhases.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => openAddEvent()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
-              >
-                <Plus className="h-4 w-4" />
-                Thêm sự kiện
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => openAddEvent()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-surgical-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
+            >
+              <Plus className="h-4 w-4" />
+              Thêm sự kiện
+            </button>
           )}
         </div>
       </div>
@@ -584,56 +513,12 @@ export default function TimelinePage() {
       ) : (
         <>
 
-      {/* Collapsible Phases Bar */}
-      {showPhases && (
-        <div className="glass-card p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-              Các giai đoạn ôn thi
-            </h2>
-            <button
-              type="button"
-              onClick={openAddPhase}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Thêm giai đoạn
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {visiblePhases.map((ph) => (
-              <div
-                key={ph.id}
-                onClick={() => openEditPhase(ph)}
-                className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50/70 p-3 transition hover:border-surgical-400 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-sky-500/60"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">
-                    {ph.name}
-                  </p>
-                  <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                </div>
-                <p className="mt-1 text-[11px] font-medium text-sky-600 dark:text-sky-400">
-                  {formatDateVN(ph.startDate)} → {formatDateVN(ph.endDate)}
-                </p>
-                {ph.description && (
-                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    {ph.description}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Interactive Calendar */}
       <TimelineChart
         onAddForDate={(dateISO, slot) => openAddEvent(dateISO, slot)}
         onEditEvent={(ev) => openEditEvent(ev)}
         onEditExamPaper={() => router.push("/exams")}
         onEditSession={() => openAddEvent()}
-        onEditPhase={(ph) => openEditPhase(ph)}
       />
 
       {/* Scientific Grouped Schedule List */}
@@ -1006,110 +891,6 @@ export default function TimelinePage() {
                     className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white hover:bg-surgical-700 dark:bg-sky-600 dark:hover:bg-sky-500"
                   >
                     {editingEvent ? "Lưu thay đổi" : "Thêm ngay"}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Compact Phase Modal */}
-      {phaseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {editingPhase ? "Chỉnh sửa giai đoạn" : "Thêm giai đoạn ôn thi"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPhaseModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSavePhase} className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Tên giai đoạn *
-                </label>
-                <input
-                  required
-                  value={phName}
-                  onChange={(e) => setPhName(e.target.value)}
-                  placeholder="VD: Giai đoạn 1 — Tổng ôn nền tảng"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Từ ngày
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={phStart}
-                    onChange={(e) => setPhStart(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Đến ngày
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={phEnd}
-                    min={phStart}
-                    onChange={(e) => setPhEnd(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Mục tiêu chính
-                </label>
-                <input
-                  value={phGoal}
-                  onChange={(e) => setPhGoal(e.target.value)}
-                  placeholder="VD: Hoàn thành 100% bài Ngoại + Sản"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                {editingPhase ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deletePhase(editingPhase.id);
-                      setPhaseModalOpen(false);
-                      flashSaved("Đã xóa giai đoạn");
-                    }}
-                    className="text-xs font-semibold text-rose-500 hover:underline"
-                  >
-                    Xóa giai đoạn
-                  </button>
-                ) : (
-                  <span />
-                )}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPhaseModalOpen(false)}
-                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
-                  >
-                    Lưu
                   </button>
                 </div>
               </div>
