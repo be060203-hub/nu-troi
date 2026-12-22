@@ -498,9 +498,7 @@ function UnifiedDocumentsContent() {
       setResUrl(result.webViewLink);
       setPendingDriveFile(null);
       setGdriveConnected(true);
-      if (!resTitle.trim()) {
-        setResTitle(file.name);
-      }
+      setResTitle((prev) => (prev.trim() ? prev : file.name));
       if (result.warning) {
         setResUploadWarning(result.warning);
       }
@@ -517,7 +515,7 @@ function UnifiedDocumentsContent() {
     }
   };
 
-  const handleConnectDriveInModal = async () => {
+  const handleConnectDriveInModal = async (forcePrompt?: boolean) => {
     const cfg = loadGoogleDriveConfig();
     if (!cfg.clientId) {
       setResUploadError("Chưa nhập Google OAuth Client ID trong Cài đặt.");
@@ -527,14 +525,14 @@ function UnifiedDocumentsContent() {
     setGdriveConnecting(true);
     try {
       // Called directly in button onClick so browser preserves user gesture (no popup block)
-      await requestGoogleDriveToken(cfg.clientId);
+      await requestGoogleDriveToken(cfg.clientId, { forcePrompt });
       setGdriveConnected(true);
       setGdriveConnecting(false);
       if (pendingDriveFile) {
         await runDriveUpload(pendingDriveFile);
       }
     } catch (err) {
-      setGdriveConnected(false);
+      setGdriveConnected(hasActiveGoogleDriveToken());
       setGdriveConnecting(false);
       setResUploadError(
         err instanceof Error
@@ -555,9 +553,7 @@ function UnifiedDocumentsContent() {
       setPendingDriveFile(file);
       setGdriveConnected(false);
       setResUploadError(null);
-      if (!resTitle.trim()) {
-        setResTitle(file.name);
-      }
+      setResTitle((prev) => (prev.trim() ? prev : file.name));
       return;
     }
     await runDriveUpload(file);
@@ -569,6 +565,10 @@ function UnifiedDocumentsContent() {
     setResTitle(res.title);
     setResUrl(res.driveUrl);
     setResTopicId("");
+    setResUploadError(null);
+    setResUploadWarning(null);
+    setResUploadPct(0);
+    setPendingDriveFile(null);
     setResModalOpen(true);
   };
 
@@ -1728,7 +1728,7 @@ function UnifiedDocumentsContent() {
                       <button
                         type="button"
                         disabled={gdriveConnecting}
-                        onClick={handleConnectDriveInModal}
+                        onClick={() => handleConnectDriveInModal(false)}
                         className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-sky-500 disabled:opacity-60"
                       >
                         {gdriveConnecting ? (
@@ -1774,6 +1774,19 @@ function UnifiedDocumentsContent() {
                           Đã kết nối Google Drive · Hỗ trợ PDF nặng, tự tạo link chia sẻ ngay bên dưới.
                         </span>
                       </button>
+
+                      {!resUploading && (
+                        <div className="flex items-center justify-end">
+                          <button
+                            type="button"
+                            disabled={gdriveConnecting}
+                            onClick={() => handleConnectDriveInModal(true)}
+                            className="text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                          >
+                            {gdriveConnecting ? "Đang mở cửa sổ..." : "Đổi tài khoản Google"}
+                          </button>
+                        </div>
+                      )}
 
                       {resUploading && (
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">

@@ -255,11 +255,7 @@ function openTokenPopup(
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(
-            new Error(
-              resp.error_description ||
-                resp.error ||
-                "Chưa được cấp quyền truy cập Google Drive."
-            )
+            new Error(translateOAuthError(resp.error, resp.error_description))
           );
           return;
         }
@@ -327,16 +323,138 @@ export function requestGoogleDriveToken(
   });
 }
 
-function parseDriveError(status: number, bodyText: string): string {
+function translateOAuthError(error?: string, description?: string): string {
+  const code = (error || "").toLowerCase();
+  if (code === "access_denied") {
+    return "Google từ chối truy cập (403: access_denied). Nếu app đang ở chế độ Testing, hãy vào Google Cloud Console → Google Auth Platform → Audience → Test users để thêm Gmail của bạn (nhớ bấm Save), hoặc bấm Publish app. Nếu đã mở màn hình xin quyền, hãy bấm Cho phép và tích chọn quyền Google Drive.";
+  }
+  if (code === "invalid_client") {
+    return "Google OAuth Client ID không hợp lệ hoặc không thuộc loại Web application. Hãy kiểm tra lại trong Google Cloud Console → Credentials.";
+  }
+  return (
+    description ||
+    error ||
+    "Chưa được cấp quyền truy cập Google Drive."
+  );
+}
+
+function parseDriveError(
+  status: number,
+  bodyText: string,
+  options?: { hadFolderId?: boolean }
+): string {
+  let apiMessage = "";
+  let apiReason = "";
   try {
-    const parsed = JSON.parse(bodyText) as { error?: { message?: string } };
-    if (parsed?.error?.message) {
-      return `Google Drive (${status}): ${parsed.error.message}`;
-    }
+    const parsed = JSON.parse(bodyText) as {
+      error?: { message?: string; errors?: Array<{ reason?: string }> };
+    };
+    apiMessage = parsed?.error?.message || "";
+    apiReason = parsed?.error?.errors?.[0]?.reason || "";
   } catch {
     // ignore JSON parse error
   }
+
+  if (status === 401) {
+    return "Phiên đăng nhập Google Drive đã hết hạn. Hãy bấm Kết nối lại Google Drive rồi thử tải lên.";
+  }
+
+  const lowerMsg = apiMessage.toLowerCase();
+  if (
+    status === 403 &&
+    (apiReason === "accessNotConfigured" ||
+      lowerMsg.includes("has not been used in project") ||
+      lowerMsg.includes("is disabled"))
+  ) {
+    return "Google Drive API chưa được bật trong Google Cloud Project này. Hãy vào APIs & Services → Library → tìm 'Google Drive API' và bấm Enable.";
+  }
+  if (
+    status === 403 &&
+    (apiReason === "insufficientPermissions" ||
+      lowerMsg.includes("insufficient authentication scopes"))
+  ) {
+    return "Tài khoản chưa cấp đủ quyền Google Drive. Hãy bấm 'Đổi tài khoản Google' (hoặc kết nối lại) và tích chọn ô cấp quyền Google Drive.";
+  }
+  if (status === 404 && options?.hadFolderId) {
+    return "Không tìm thấy hoặc không có quyền ghi vào thư mục Google Drive này (404). Do web dùng quyền bảo mật tối thiểu 'drive.file', web chỉ ghi được vào thư mục do chính web tạo ra — hãy vào Cài đặt bấm 'Tạo thư mục Drive cho Nụ Trối' hoặc để trống ô Thư mục để lưu vào Drive gốc.";
+  }
+  if (apiMessage) {
+    return `Google Drive (${status}): ${apiMessage}`;
+  }
   return `Google Drive trả lỗi HTTP ${status}.`;
+}
+
+/**
+ * Creates a dedicated folder on Google Drive using the app's own drive.file scope.
+ * Because the app creates it, uploads into this folder always succeed (no 404).
+ */
+export async function createGoogleDriveFolder(
+  folderName = "Nụ Trối - Sách & Giáo trình"
+): Promise<{ folderId: string; name: string; webViewLink: string }> {
+  const config = loadGoogleDriveConfig();
+  if (!config.clientId) {
+    throw new Error(
+      "Chưa nhập Google OAuth Client ID. Hãy dán Client ID trước rồi thử lại."
+    );
+  }
+
+  const token = await requestGoogleDriveToken(config.clientId);
+  const res = await fetch(
+    "https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({
+        name: folderName.trim() || "Nụ Trối - Sách & Giáo trình",
+        mimeType: "application/vnd.google-apps.folder",
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    if (res.status === 401) {
+      clearGoogleDriveToken();
+    }
+    throw new Error(parseDriveError(res.status, errText));
+  }
+
+  const data = (await res.json()) as {
+    id?: string;
+    name?: string;
+    webViewLink?: string;
+  };
+  if (!data.id) {
+    throw new Error("Google Drive không trả về mã thư mục vừa tạo.");
+  }
+
+  if (config.shareAnyoneWithLink) {
+    try {
+      await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(data.id)}/permissions`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ role: "reader", type: "anyone" }),
+        }
+      );
+    } catch {
+      // best-effort sharing; ignore if domain restricts public sharing
+    }
+  }
+
+  return {
+    folderId: data.id,
+    name: data.name || folderName,
+    webViewLink:
+      data.webViewLink || `https://drive.google.com/drive/folders/${data.id}`,
+  };
 }
 
 /**
@@ -387,7 +505,11 @@ export async function uploadFileToGoogleDrive(
     if (initRes.status === 401) {
       clearGoogleDriveToken();
     }
-    throw new Error(parseDriveError(initRes.status, errText));
+    throw new Error(
+      parseDriveError(initRes.status, errText, {
+        hadFolderId: Boolean(config.folderId),
+      })
+    );
   }
 
   const uploadUrl = initRes.headers.get("Location");

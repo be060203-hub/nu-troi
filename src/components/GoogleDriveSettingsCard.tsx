@@ -8,12 +8,14 @@ import {
   Cloud,
   Copy,
   ExternalLink,
+  FolderPlus,
   Loader2,
   LogOut,
   ShieldCheck,
 } from "lucide-react";
 import {
   clearGoogleDriveToken,
+  createGoogleDriveFolder,
   extractDriveFolderId,
   hasActiveGoogleDriveToken,
   loadGoogleDriveConfig,
@@ -30,6 +32,7 @@ export function GoogleDriveSettingsCard() {
   const [connected, setConnected] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{
     type: "ok" | "err";
@@ -116,6 +119,49 @@ export function GoogleDriveSettingsCard() {
     });
   };
 
+  const handleCreateFolder = async () => {
+    const cleanId = clientId.trim();
+    if (!cleanId) {
+      setStatusMsg({
+        type: "err",
+        text: "Hãy nhập Google OAuth Client ID trước khi tạo thư mục.",
+      });
+      return;
+    }
+    saveGoogleDriveConfig({
+      clientId: cleanId,
+      folderId: folderInput,
+      shareAnyoneWithLink: shareAnyone,
+    });
+    setCreatingFolder(true);
+    setStatusMsg(null);
+    try {
+      const folder = await createGoogleDriveFolder("Nụ Trối - Sách & Giáo trình");
+      setConnected(true);
+      setFolderInput(folder.folderId);
+      saveGoogleDriveConfig({
+        clientId: cleanId,
+        folderId: folder.folderId,
+        shareAnyoneWithLink: shareAnyone,
+      });
+      setStatusMsg({
+        type: "ok",
+        text: `Đã tạo thư mục "${folder.name}" trên Google Drive và lưu ID tự động! Từ nay sách tải lên sẽ lưu thẳng vào thư mục này.`,
+      });
+    } catch (err) {
+      setConnected(hasActiveGoogleDriveToken());
+      setStatusMsg({
+        type: "err",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Không thể tạo thư mục trên Google Drive.",
+      });
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
+
   const handleCopyOrigin = async () => {
     try {
       await navigator.clipboard.writeText(originUrl);
@@ -192,17 +238,37 @@ export function GoogleDriveSettingsCard() {
               placeholder="https://drive.google.com/drive/folders/..."
               className={inputCls}
             />
-            {parsedFolderId && (
-              <a
-                href={`https://drive.google.com/drive/folders/${parsedFolderId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={creatingFolder || !clientId.trim()}
+                onClick={handleCreateFolder}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-200"
               >
-                <ExternalLink className="h-3 w-3" />
-                Mở thư mục Drive ({parsedFolderId.slice(0, 12)}…)
-              </a>
-            )}
+                {creatingFolder ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <FolderPlus className="h-3 w-3" />
+                )}
+                {creatingFolder
+                  ? "Đang tạo thư mục..."
+                  : "Tạo thư mục riêng trên Drive"}
+              </button>
+              {parsedFolderId && (
+                <a
+                  href={`https://drive.google.com/drive/folders/${parsedFolderId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Mở thư mục Drive ({parsedFolderId.slice(0, 10)}…)
+                </a>
+              )}
+            </div>
+            <p className="mt-1 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+              Lưu ý: Do dùng quyền tối thiểu <code>drive.file</code>, web chỉ ghi được vào thư mục do chính web tạo (hoặc để trống để lưu vào Drive gốc). Không dán ID thư mục tạo tay nếu gặp lỗi 404.
+            </p>
           </div>
         </div>
 
@@ -295,7 +361,7 @@ export function GoogleDriveSettingsCard() {
               → tạo Project mới (hoặc chọn sẵn) rồi bấm <strong>Enable</strong>.
             </li>
             <li>
-              Vào <strong>OAuth consent screen</strong> → chọn <strong>External</strong> → điền tên app (<em>Nụ Trối</em>) và email của bạn → ở mục <strong>Test users</strong>, thêm Gmail của bạn (và các bạn nếu cùng tải lên).
+              Vào <strong>Google Auth Platform → Audience</strong> (giao diện cũ: <strong>OAuth consent screen</strong>) → chọn <strong>External</strong> → ở mục <strong>Test users</strong> bấm <strong>+ Add users</strong> → thêm Gmail của bạn rồi bấm <strong>Save</strong> (nếu bỏ sót sẽ gặp lỗi <code>403: access_denied</code>). Hoặc bấm <strong>Publish app</strong> để cho phép mọi Gmail đăng nhập.
             </li>
             <li>
               Vào <strong>Credentials → Create Credentials → OAuth client ID</strong> → chọn <strong>Web application</strong>.
@@ -315,10 +381,13 @@ export function GoogleDriveSettingsCard() {
                   {copiedOrigin ? "Đã copy" : "Copy"}
                 </button>
               </div>
-              (có thể thêm thêm <code className="font-mono">http://localhost:3000</code> nếu dùng trên máy).
+              (có thể thêm <code className="font-mono">http://localhost:3000</code> nếu dùng trên máy).
             </li>
             <li>
               Copy <strong>Client ID</strong> dán vào ô phía trên → bấm <strong>Lưu cấu hình</strong> → <strong>Đăng nhập &amp; Kiểm tra Drive</strong>.
+            </li>
+            <li>
+              Nếu muốn gom sách vào 1 thư mục riêng, bấm <strong>Tạo thư mục riêng trên Drive</strong> ở ngay trên (thay vì dán ID thư mục tạo tay).
             </li>
           </ol>
         )}
