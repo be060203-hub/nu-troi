@@ -390,7 +390,14 @@ export function NotionSectionEditor({
 
   // Floating Selection Toolbar state
   const [bubbleOpen, setBubbleOpen] = useState(false);
-  const [bubblePos, setBubblePos] = useState({ top: 0, left: 0 });
+  const [bubblePos, setBubblePos] = useState<{
+    top: number;
+    left: number;
+    placement: "above" | "below";
+    selTop: number;
+    selBottom: number;
+    midX: number;
+  }>({ top: 0, left: 0, placement: "above", selTop: 0, selBottom: 0, midX: 0 });
   const [bubbleTurnOpen, setBubbleTurnOpen] = useState(false);
   const [bubbleCaseOpen, setBubbleCaseOpen] = useState(false);
   const [bubbleColorOpen, setBubbleColorOpen] = useState(false);
@@ -475,7 +482,64 @@ export function NotionSectionEditor({
   const mouseRafRef = useRef<number | null>(null);
   const bubbleOpenRef = useRef(false);
   bubbleOpenRef.current = bubbleOpen;
-  const lastBubblePosRef = useRef({ top: 0, left: 0 });
+  const bubbleMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastBubblePosRef = useRef<{
+    top: number;
+    left: number;
+    placement: "above" | "below";
+  }>({ top: 0, left: 0, placement: "above" });
+
+  // After BubbleMenu renders, verify its actual wrapped dimensions so it never overlaps selected text or clips off-screen
+  useEffect(() => {
+    if (!bubbleOpen || !bubbleMenuRef.current) return;
+    const rect = bubbleMenuRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const GAP = 10;
+    const toolbarBottom =
+      toolbarRef.current?.getBoundingClientRect().bottom ?? 56;
+    const minSafeTop = Math.max(8, toolbarBottom + 8);
+    const maxSafeBottom = window.innerHeight - 64;
+
+    let nextTop = bubblePos.top;
+    let nextPlacement = bubblePos.placement;
+    const nextLeft = Math.min(
+      Math.max(8, window.innerWidth - rect.width - 8),
+      Math.max(8, bubblePos.midX - rect.width / 2)
+    );
+
+    if (nextPlacement === "above" && rect.top < minSafeTop) {
+      if (bubblePos.selBottom + GAP + rect.height <= maxSafeBottom) {
+        nextPlacement = "below";
+        nextTop = bubblePos.selBottom + GAP;
+      } else {
+        nextTop = Math.max(minSafeTop + rect.height, bubblePos.selTop - GAP);
+      }
+    } else if (nextPlacement === "below" && rect.bottom > maxSafeBottom) {
+      if (bubblePos.selTop - GAP - rect.height >= minSafeTop) {
+        nextPlacement = "above";
+        nextTop = bubblePos.selTop - GAP;
+      }
+    }
+
+    if (
+      Math.abs(nextTop - bubblePos.top) >= 2 ||
+      Math.abs(nextLeft - bubblePos.left) >= 2 ||
+      nextPlacement !== bubblePos.placement
+    ) {
+      lastBubblePosRef.current = {
+        top: nextTop,
+        left: nextLeft,
+        placement: nextPlacement,
+      };
+      setBubblePos((prev) => ({
+        ...prev,
+        top: nextTop,
+        left: nextLeft,
+        placement: nextPlacement,
+      }));
+    }
+  }, [bubbleOpen, bubblePos]);
   const lastSlashPosRef = useRef<{ top: number; left: number; caretTop?: number }>({
     top: 120,
     left: 40,
@@ -1162,28 +1226,86 @@ export function NotionSectionEditor({
       try {
         const start = view.coordsAtPos(from);
         const end = view.coordsAtPos(to);
-        const midX = (start.left + end.left) / 2;
-        const topY = Math.min(start.top, end.top);
-        const bottomY = Math.max(start.bottom, end.bottom);
-        const menuWidth = Math.min(350, window.innerWidth - 16);
+        let topY = Math.min(start.top, end.top);
+        let bottomY = Math.max(start.bottom, end.bottom);
+        let midX = (start.left + end.left) / 2;
+
+        // Prefer exact DOM selection bounding box (handles multi-line wrapped selections accurately)
+        const domSel = window.getSelection();
+        if (domSel && domSel.rangeCount > 0) {
+          const domRect = domSel.getRangeAt(0).getBoundingClientRect();
+          if (domRect && (domRect.width > 0 || domRect.height > 0)) {
+            topY = domRect.top;
+            bottomY = domRect.bottom;
+            midX = domRect.left + domRect.width / 2;
+          }
+        }
+
+        const measuredWidth = bubbleMenuRef.current?.offsetWidth || 0;
+        const measuredHeight = bubbleMenuRef.current?.offsetHeight || 0;
+        const menuWidth =
+          measuredWidth > 0
+            ? Math.min(measuredWidth, window.innerWidth - 16)
+            : Math.min(460, window.innerWidth - 16);
+        const menuHeight =
+          measuredHeight > 0
+            ? measuredHeight
+            : window.innerWidth < 680
+            ? 88
+            : 44;
+
         const clampedLeft = Math.min(
-          window.innerWidth - menuWidth - 8,
+          Math.max(8, window.innerWidth - menuWidth - 8),
           Math.max(8, midX - menuWidth / 2)
         );
+        const GAP = 10;
         const toolbarBottom =
           toolbarRef.current?.getBoundingClientRect().bottom ?? 56;
         const minSafeTop = Math.max(8, toolbarBottom + 8);
-        const preferredTop = topY - 48;
-        const clampedTop =
-          preferredTop >= minSafeTop
-            ? preferredTop
-            : Math.min(window.innerHeight - 54, Math.max(minSafeTop, bottomY + 10));
+        const maxSafeBottom = window.innerHeight - 64;
+
+        let placement: "above" | "below" = "above";
+        let anchorTop = topY - GAP;
+
+        if (topY - GAP - menuHeight >= minSafeTop) {
+          placement = "above";
+          anchorTop = topY - GAP;
+        } else if (bottomY + GAP + menuHeight <= maxSafeBottom) {
+          placement = "below";
+          anchorTop = bottomY + GAP;
+        } else {
+          const spaceAbove = topY - minSafeTop;
+          const spaceBelow = maxSafeBottom - bottomY;
+          if (spaceBelow >= spaceAbove) {
+            placement = "below";
+            anchorTop = Math.min(
+              Math.max(minSafeTop, maxSafeBottom - menuHeight),
+              bottomY + GAP
+            );
+          } else {
+            placement = "above";
+            anchorTop = Math.max(minSafeTop + menuHeight, topY - GAP);
+          }
+        }
+
         if (
-          Math.abs(clampedTop - lastBubblePosRef.current.top) >= 2 ||
-          Math.abs(clampedLeft - lastBubblePosRef.current.left) >= 2
+          Math.abs(anchorTop - lastBubblePosRef.current.top) >= 2 ||
+          Math.abs(clampedLeft - lastBubblePosRef.current.left) >= 2 ||
+          placement !== lastBubblePosRef.current.placement
         ) {
-          lastBubblePosRef.current = { top: clampedTop, left: clampedLeft };
-          setBubblePos({ top: clampedTop, left: clampedLeft });
+          lastBubblePosRef.current = {
+            top: anchorTop,
+            left: clampedLeft,
+            placement,
+          };
+          setBubblePos({
+            top: anchorTop,
+            left: clampedLeft,
+            placement,
+            selTop: topY,
+            selBottom: bottomY,
+            midX,
+          });
         }
         if (!bubbleOpenRef.current) setBubbleOpen(true);
 
@@ -5511,7 +5633,15 @@ export function NotionSectionEditor({
         typeof document !== "undefined" &&
         createPortal(
           <div
-            style={{ top: bubblePos.top, left: bubblePos.left }}
+            ref={bubbleMenuRef}
+            style={{
+              top: bubblePos.top,
+              left: bubblePos.left,
+              transform:
+                bubblePos.placement === "above"
+                  ? "translateY(-100%)"
+                  : undefined,
+            }}
             onMouseDown={(e) => e.preventDefault()}
             className="fixed z-[115] flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 px-1.5 py-1 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
           >
