@@ -12,6 +12,7 @@ export interface GoogleDriveUploadResult {
 }
 
 const STORAGE_KEY = "nu-troi-gdrive-config-v1";
+const TOKEN_SESSION_KEY = "nu-troi-gdrive-token-v1";
 const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
@@ -46,6 +47,56 @@ let cachedAccessToken: string | null = null;
 let cachedTokenExpiry = 0;
 let cachedTokenClientId = "";
 let gisLoadPromise: Promise<void> | null = null;
+
+function readSessionToken(expectedClientId: string): string | null {
+  if (!expectedClientId) return null;
+  if (
+    cachedAccessToken &&
+    cachedTokenClientId === expectedClientId &&
+    Date.now() < cachedTokenExpiry
+  ) {
+    return cachedAccessToken;
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(TOKEN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      token?: string;
+      expiresAt?: number;
+      clientId?: string;
+    };
+    if (
+      parsed.token &&
+      parsed.clientId === expectedClientId &&
+      typeof parsed.expiresAt === "number" &&
+      Date.now() < parsed.expiresAt
+    ) {
+      cachedAccessToken = parsed.token;
+      cachedTokenClientId = parsed.clientId;
+      cachedTokenExpiry = parsed.expiresAt;
+      return parsed.token;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeSessionToken(token: string, clientId: string, expiresAt: number): void {
+  cachedAccessToken = token;
+  cachedTokenClientId = clientId;
+  cachedTokenExpiry = expiresAt;
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(
+      TOKEN_SESSION_KEY,
+      JSON.stringify({ token, clientId, expiresAt })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 /**
  * Extracts a Google Drive Folder ID from either a raw ID or a full Drive folder URL.
@@ -115,9 +166,7 @@ export function saveGoogleDriveConfig(config: GoogleDriveConfig): GoogleDriveCon
     }
   }
   if (cachedTokenClientId && cachedTokenClientId !== normalized.clientId) {
-    cachedAccessToken = null;
-    cachedTokenExpiry = 0;
-    cachedTokenClientId = "";
+    clearGoogleDriveToken();
   }
   return normalized;
 }
@@ -128,18 +177,20 @@ export function isGoogleDriveConfigured(): boolean {
 
 export function hasActiveGoogleDriveToken(): boolean {
   const cfg = loadGoogleDriveConfig();
-  return Boolean(
-    cachedAccessToken &&
-      cfg.clientId &&
-      cachedTokenClientId === cfg.clientId &&
-      Date.now() < cachedTokenExpiry
-  );
+  return Boolean(readSessionToken(cfg.clientId));
 }
 
 export function clearGoogleDriveToken(): void {
   cachedAccessToken = null;
   cachedTokenExpiry = 0;
   cachedTokenClientId = "";
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem(TOKEN_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function loadGisScript(): Promise<void> {
@@ -149,10 +200,15 @@ function loadGisScript(): Promise<void> {
   gisLoadPromise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector(`script[src="${GIS_SCRIPT_SRC}"]`);
     if (existing) {
+      if (getGoogleOAuth2()) {
+        resolve();
+        return;
+      }
       existing.addEventListener("load", () => resolve());
-      existing.addEventListener("error", () =>
-        reject(new Error("Không thể tải thư viện Google Sign-In."))
-      );
+      existing.addEventListener("error", () => {
+        gisLoadPromise = null;
+        reject(new Error("Không thể tải thư viện Google Sign-In."));
+      });
       return;
     }
 
@@ -163,7 +219,11 @@ function loadGisScript(): Promise<void> {
     script.onload = () => resolve();
     script.onerror = () => {
       gisLoadPromise = null;
-      reject(new Error("Không thể tải thư viện Google Sign-In (kiểm tra mạng hoặc trình chặn quảng cáo)."));
+      reject(
+        new Error(
+          "Không thể tải thư viện Google Sign-In (kiểm tra mạng hoặc trình chặn quảng cáo)."
+        )
+      );
     };
     document.head.appendChild(script);
   });
@@ -171,30 +231,23 @@ function loadGisScript(): Promise<void> {
   return gisLoadPromise;
 }
 
-export async function requestGoogleDriveToken(
-  clientId: string,
-  options?: { forcePrompt?: boolean }
+/**
+ * Preloads Google Identity Services script ahead of user click so that
+ * tokenClient.requestAccessToken() can be invoked synchronously inside a click
+ * handler without losing the browser's user-gesture activation (preventing popup blockers).
+ */
+export function preloadGoogleIdentityScript(): void {
+  if (typeof window === "undefined") return;
+  loadGisScript().catch(() => {
+    // ignore preload errors; surface on actual click
+  });
+}
+
+function openTokenPopup(
+  oauth2: GoogleAccountsOAuth2,
+  cleanClientId: string,
+  forcePrompt?: boolean
 ): Promise<string> {
-  const cleanClientId = clientId.trim();
-  if (!cleanClientId) {
-    throw new Error("Chưa nhập Google OAuth Client ID trong Cài đặt.");
-  }
-
-  if (
-    !options?.forcePrompt &&
-    cachedAccessToken &&
-    cachedTokenClientId === cleanClientId &&
-    Date.now() < cachedTokenExpiry
-  ) {
-    return cachedAccessToken;
-  }
-
-  await loadGisScript();
-  const oauth2 = getGoogleOAuth2();
-  if (!oauth2) {
-    throw new Error("Không khởi tạo được Google OAuth2 client.");
-  }
-
   return new Promise<string>((resolve, reject) => {
     const tokenClient = oauth2.initTokenClient({
       client_id: cleanClientId,
@@ -210,10 +263,9 @@ export async function requestGoogleDriveToken(
           );
           return;
         }
-        cachedAccessToken = resp.access_token;
-        cachedTokenClientId = cleanClientId;
         const ttlSec = Math.max(60, (resp.expires_in || 3600) - 180);
-        cachedTokenExpiry = Date.now() + ttlSec * 1000;
+        const expiresAt = Date.now() + ttlSec * 1000;
+        writeSessionToken(resp.access_token, cleanClientId, expiresAt);
         resolve(resp.access_token);
       },
       error_callback: (err) => {
@@ -221,13 +273,57 @@ export async function requestGoogleDriveToken(
           reject(new Error("Đã đóng cửa sổ đăng nhập Google."));
           return;
         }
+        if (
+          err?.type === "popup_failed_to_open" ||
+          (err?.message || "").toLowerCase().includes("popup")
+        ) {
+          reject(
+            new Error(
+              "Trình duyệt đang chặn cửa sổ đăng nhập Google (popup). Hãy bấm vào biểu tượng chặn popup ở góc phải thanh địa chỉ để chọn Cho phép (Allow), rồi bấm kết nối lại."
+            )
+          );
+          return;
+        }
         reject(new Error(err?.message || "Không mở được cửa sổ đăng nhập Google."));
       },
     });
 
     tokenClient.requestAccessToken({
-      prompt: options?.forcePrompt ? "select_account" : "",
+      prompt: forcePrompt ? "select_account" : "",
     });
+  });
+}
+
+export function requestGoogleDriveToken(
+  clientId: string,
+  options?: { forcePrompt?: boolean }
+): Promise<string> {
+  const cleanClientId = clientId.trim();
+  if (!cleanClientId) {
+    return Promise.reject(
+      new Error("Chưa nhập Google OAuth Client ID trong Cài đặt.")
+    );
+  }
+
+  if (!options?.forcePrompt) {
+    const existing = readSessionToken(cleanClientId);
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+  }
+
+  // Call synchronously if GIS is already loaded to preserve browser user-gesture!
+  const readyOAuth2 = getGoogleOAuth2();
+  if (readyOAuth2) {
+    return openTokenPopup(readyOAuth2, cleanClientId, options?.forcePrompt);
+  }
+
+  return loadGisScript().then(() => {
+    const oauth2 = getGoogleOAuth2();
+    if (!oauth2) {
+      throw new Error("Không khởi tạo được Google OAuth2 client.");
+    }
+    return openTokenPopup(oauth2, cleanClientId, options?.forcePrompt);
   });
 }
 

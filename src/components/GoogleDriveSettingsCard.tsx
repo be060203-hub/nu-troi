@@ -17,6 +17,7 @@ import {
   extractDriveFolderId,
   hasActiveGoogleDriveToken,
   loadGoogleDriveConfig,
+  preloadGoogleIdentityScript,
   requestGoogleDriveToken,
   saveGoogleDriveConfig,
 } from "@/lib/googleDriveUpload";
@@ -38,6 +39,7 @@ export function GoogleDriveSettingsCard() {
   const [copiedOrigin, setCopiedOrigin] = useState(false);
 
   useEffect(() => {
+    preloadGoogleIdentityScript();
     const cfg = loadGoogleDriveConfig();
     setClientId(cfg.clientId);
     setFolderInput(cfg.folderId);
