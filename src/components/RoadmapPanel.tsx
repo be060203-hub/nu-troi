@@ -39,6 +39,7 @@ interface RoadmapWeek {
   type: WeekType;
   phase: PhaseId;
   content: string;
+  lessons?: string[];
   remain: string;
   done?: boolean;
 }
@@ -105,21 +106,22 @@ interface RoadmapData {
   ganttBars?: RoadmapGanttItem[];
 }
 
-const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v2";
+const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v3";
+const LEGACY_V2_KEY = "nu_troi_bsnt_roadmap_v2";
 const LEGACY_V1_KEY = "nu_troi_bsnt_roadmap_v1";
 const LEGACY_DONE_KEY = "nu_troi_bsnt_25weeks_done";
 
 const DEFAULT_ROADMAP: RoadmapData = {
-  statusBadge: "Mở màn sửa đề 29/12 (5 bài Sản) · Sau đó 3 bài/tuần (2 Sản – 1 Ngoại)",
+  statusBadge: "Chia theo 21 Block Sản (66 bài) + 10 bài Ngoại · Sửa đề đầu 29/12",
   title: "Lộ trình Ôn thi BSNT 2026–2028",
   subtitle: "Nhóm Nụ Trối · ĐHYK Phạm Ngọc Thạch · Mục tiêu kỳ thi 10/2028",
-  kpi1Label: "75 bài GĐ1",
-  kpi1Value: "75",
+  kpi1Label: "76 bài GĐ1",
+  kpi1Value: "76",
   kpi1Unit: "bài",
-  kpi1Sub: "65 Sản + 10 Ngoại",
+  kpi1Sub: "66 Sản (21 Block) + 10 Ngoại",
   kpi2Label: "25 tuần GĐ1",
   kpi2Value: "25",
-  kpi2Unit: "tuần (5 bài đầu → 3 bài/tuần)",
+  kpi2Unit: "tuần (21 Block Sản + 4 tuần Ngoại)",
   kpi2Sub: "Sửa đề đầu 29/12/2026 – 15/06/2027",
   kpi3Label: "5 môn GĐ2",
   kpi3Value: "Hóa sinh → Sinh lý → Toán XSTK → Di truyền → Giải phẫu",
@@ -162,37 +164,335 @@ const DEFAULT_ROADMAP: RoadmapData = {
     },
   ],
   weeks: [
-    { id: "T1", label: "T1", dates: "21/12 – 29/12/2026", type: "san", phase: "gd1a", content: "Sửa đề đầu tiên (29/12): Sản (5 bài)", remain: "10 / 60" },
-    { id: "T2", label: "T2", dates: "30/12 – 05/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "10 / 57" },
-    { id: "T3", label: "T3", dates: "06/01 – 12/01/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "7 / 57" },
-    { id: "T4", label: "T4", dates: "13/01 – 19/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 54" },
-    { id: "T5", label: "T5", dates: "20/01 – 26/01/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "7 / 51" },
-    { id: "T6", label: "T6", dates: "27/01 – 02/02/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "4 / 51" },
-    { id: "T7", label: "T7", dates: "03/02 – 09/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 48" },
-    { id: "T8", label: "T8", dates: "10/02 – 16/02/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "4 / 45" },
-    { id: "T9", label: "T9", dates: "17/02 – 23/02/2027", type: "ngoai", phase: "gd1a", content: "Ngoại (3 bài)", remain: "1 / 45" },
-    { id: "T10", label: "T10", dates: "24/02 – 02/03/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 42" },
-    { id: "T11", label: "T11", dates: "03/03 – 09/03/2027", type: "san", phase: "gd1a", content: "Sản (3 bài)", remain: "1 / 39" },
-    { id: "T12", label: "T12", dates: "10/03 – 16/03/2027", type: "combo", phase: "gd1a", content: "1 Ngoại (hết 10/10) + 2 Sản", remain: "0 / 37" },
-    { id: "T13", label: "T13", dates: "17/03 – 23/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 34" },
-    { id: "T14", label: "T14", dates: "24/03 – 30/03/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 31" },
-    { id: "T15", label: "T15", dates: "31/03 – 06/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 28" },
-    { id: "T16", label: "T16", dates: "07/04 – 13/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 25" },
-    { id: "T17", label: "T17", dates: "14/04 – 20/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 22" },
-    { id: "T18", label: "T18", dates: "21/04 – 27/04/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 19" },
-    { id: "T19", label: "T19", dates: "28/04 – 04/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 16" },
-    { id: "T20", label: "T20", dates: "05/05 – 11/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 13" },
-    { id: "T21", label: "T21", dates: "12/05 – 18/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 10" },
-    { id: "T22", label: "T22", dates: "19/05 – 25/05/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 7" },
-    { id: "T23", label: "T23", dates: "26/05 – 01/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 4" },
-    { id: "T24", label: "T24", dates: "02/06 – 08/06/2027", type: "san", phase: "gd1b", content: "Sản (3 bài) + đề Ngoại định kỳ", remain: "0 / 1" },
-    { id: "T25", label: "T25", dates: "09/06 – 15/06/2027", type: "san", phase: "gd1b", content: "Sản (1 bài cuối) — Xong GĐ1!", remain: "0 / 0" },
+    {
+      id: "T1",
+      label: "T1",
+      dates: "21/12 – 29/12/2026",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 1 · Sản khoa Y6 (6 bài — Sửa đề đầu tiên 29/12)",
+      lessons: [
+        "Rối loạn tăng huyết áp thai kỳ",
+        "Đái tháo đường thai kỳ",
+        "Bệnh tim và thai kỳ",
+        "Cường giáp và thai kỳ",
+        "Viêm ruột thừa và thai kỳ",
+        "COVID-19 và thai kỳ",
+      ],
+      remain: "10 / 60",
+    },
+    {
+      id: "T2",
+      label: "T2",
+      dates: "30/12 – 05/01/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 2 · Sản khoa Y6 (3 bài)",
+      lessons: ["Nhau tiền đạo", "Vỡ tử cung", "Nhau bong non"],
+      remain: "10 / 57",
+    },
+    {
+      id: "T3",
+      label: "T3",
+      dates: "06/01 – 12/01/2027",
+      type: "ngoai",
+      phase: "gd1a",
+      content: "Ngoại · Gan – Mật (3 bài)",
+      lessons: [
+        "Áp xe gan",
+        "Viêm túi mật do sỏi",
+        "Nhiễm trùng đường mật do sỏi",
+      ],
+      remain: "7 / 57",
+    },
+    {
+      id: "T4",
+      label: "T4",
+      dates: "13/01 – 19/01/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 3 · Sản khoa Y6 (3 bài)",
+      lessons: [
+        "Thiếu máu và thai kỳ",
+        "HIV và thai kỳ",
+        "Vô cảm trong sản khoa",
+      ],
+      remain: "7 / 54",
+    },
+    {
+      id: "T5",
+      label: "T5",
+      dates: "20/01 – 26/01/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 4 · Sản khoa Y6 (3 bài)",
+      lessons: [
+        "Rối loạn đông máu trong sản khoa",
+        "Xử trí giai đoạn 3 chuyển dạ",
+        "Chăm sóc thiết yếu bà mẹ và trẻ sơ sinh trong và sau khi đẻ",
+      ],
+      remain: "7 / 51",
+    },
+    {
+      id: "T6",
+      label: "T6",
+      dates: "27/01 – 02/02/2027",
+      type: "ngoai",
+      phase: "gd1a",
+      content: "Ngoại · Ống tiêu hóa (3 bài)",
+      lessons: [
+        "Ung thư đại tràng",
+        "Ung thư trực tràng",
+        "Viêm ruột thừa cấp",
+      ],
+      remain: "4 / 51",
+    },
+    {
+      id: "T7",
+      label: "T7",
+      dates: "03/02 – 09/02/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 5 · Sản khoa Y6 (3 bài)",
+      lessons: ["Băng huyết sau sanh", "Hậu sản thường", "Hậu sản bệnh lý"],
+      remain: "4 / 48",
+    },
+    {
+      id: "T8",
+      label: "T8",
+      dates: "10/02 – 16/02/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 6 · Sản khoa Y6 (3 bài)",
+      lessons: [
+        "Chương trình chăm sóc sức khỏe sinh sản và làm mẹ an toàn",
+        "Các công cụ chẩn đoán tiền sản",
+        "Thai chậm tăng trưởng trong tử cung",
+      ],
+      remain: "4 / 45",
+    },
+    {
+      id: "T9",
+      label: "T9",
+      dates: "17/02 – 23/02/2027",
+      type: "ngoai",
+      phase: "gd1a",
+      content: "Ngoại · Cấp cứu bụng & Chấn thương (3 bài)",
+      lessons: [
+        "Viêm phúc mạc",
+        "Cấp cứu bụng ngoại khoa",
+        "Chấn thương và vết thương bụng",
+      ],
+      remain: "1 / 45",
+    },
+    {
+      id: "T10",
+      label: "T10",
+      dates: "24/02 – 02/03/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 7 · Sản khoa Y4 (3 bài)",
+      lessons: [
+        "Những thay đổi sinh lý của bà mẹ khi có thai",
+        "Sự phát triển của thai và phần phụ của thai",
+        "Sinh lý chuyển dạ",
+      ],
+      remain: "1 / 42",
+    },
+    {
+      id: "T11",
+      label: "T11",
+      dates: "03/03 – 09/03/2027",
+      type: "san",
+      phase: "gd1a",
+      content: "Block 8 · Sản khoa Y4 (3 bài)",
+      lessons: [
+        "Khung chậu về phương diện sản khoa",
+        "Ngôi - thế - kiểu thế",
+        "Cơ chế và cách đỡ sanh thường ngôi chỏm",
+      ],
+      remain: "1 / 39",
+    },
+    {
+      id: "T12",
+      label: "T12",
+      dates: "10/03 – 16/03/2027",
+      type: "ngoai",
+      phase: "gd1a",
+      content: "Ngoại · Bài cuối (hết 10/10) + Tổng ôn Ngoại",
+      lessons: [
+        "Chấn thương và vết thương ngực",
+        "Tổng ôn & sửa đề tổng hợp 10 bài Ngoại Tổng Quát",
+      ],
+      remain: "0 / 39",
+    },
+    {
+      id: "T13",
+      label: "T13",
+      dates: "17/03 – 23/03/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 9 · Sản khoa Y4 (4 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Chẩn đoán thai nghén",
+        "Các phương pháp định tuổi thai",
+        "Quản lý thai nghén",
+        "Vệ sinh và dinh dưỡng trong thai kỳ",
+      ],
+      remain: "0 / 35",
+    },
+    {
+      id: "T14",
+      label: "T14",
+      dates: "24/03 – 30/03/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 10 · Sản khoa Y4 (3 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Monitor trong sản khoa",
+        "Đẻ khó do khung chậu - do cơn gò - do thai to",
+        "Suy thai cấp trong chuyển dạ",
+      ],
+      remain: "0 / 32",
+    },
+    {
+      id: "T15",
+      label: "T15",
+      dates: "31/03 – 06/04/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 11 · Sản khoa Y4 (3 bài) + đề Ngoại định kỳ",
+      lessons: ["Sanh non", "Thai quá ngày", "Thai lưu"],
+      remain: "0 / 29",
+    },
+    {
+      id: "T16",
+      label: "T16",
+      dates: "07/04 – 13/04/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 12 · Sản khoa Y4 (2 bài) + đề Ngoại định kỳ",
+      lessons: ["Rối loạn thể tích nước ối", "Ối vỡ non"],
+      remain: "0 / 27",
+    },
+    {
+      id: "T17",
+      label: "T17",
+      dates: "14/04 – 20/04/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 13 · Phụ khoa Y4 (3 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Sinh lý chu kỳ kinh nguyệt",
+        "Rối loạn kinh nguyệt",
+        "CTC bình thường - Các tổn thương lành tính CTC",
+      ],
+      remain: "0 / 24",
+    },
+    {
+      id: "T18",
+      label: "T18",
+      dates: "21/04 – 27/04/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 14 · Phụ khoa Y4 (3 bài) + đề Ngoại định kỳ",
+      lessons: ["U buồng trứng", "U xơ tử cung", "Sẩy thai"],
+      remain: "0 / 21",
+    },
+    {
+      id: "T19",
+      label: "T19",
+      dates: "28/04 – 04/05/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 15 · Phụ khoa Y4 (2 bài) + đề Ngoại định kỳ",
+      lessons: ["Thai ngoài tử cung", "Viêm sinh dục"],
+      remain: "0 / 19",
+    },
+    {
+      id: "T20",
+      label: "T20",
+      dates: "05/05 – 11/05/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 16 · Phụ khoa Y6 (4 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Tuổi dậy thì",
+        "Giáo dục giới tính - Vị thành niên",
+        "Tình dục vị thành niên",
+        "Mãn kinh",
+      ],
+      remain: "0 / 15",
+    },
+    {
+      id: "T21",
+      label: "T21",
+      dates: "12/05 – 18/05/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 17 · Phụ khoa Y6 (3 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Tầm soát ung thư CTC",
+        "Tân sinh trong biểu mô CTC",
+        "Tăng sinh nội mạc tử cung",
+      ],
+      remain: "0 / 12",
+    },
+    {
+      id: "T22",
+      label: "T22",
+      dates: "19/05 – 25/05/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 18 · Phụ khoa Y6 (2 bài) + đề Ngoại định kỳ",
+      lessons: ["Thai trứng", "Bệnh lý nguyên bào nuôi tân sinh"],
+      remain: "0 / 10",
+    },
+    {
+      id: "T23",
+      label: "T23",
+      dates: "26/05 – 01/06/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 19 · Kế hoạch hóa gia đình (4 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Các biện pháp tránh thai",
+        "Lựa chọn biện pháp tránh thai",
+        "Các phương pháp phá thai ngoài ý muốn",
+        "Công tác tư vấn KHHGĐ",
+      ],
+      remain: "0 / 6",
+    },
+    {
+      id: "T24",
+      label: "T24",
+      dates: "02/06 – 08/06/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 20 · Sơ sinh (3 bài) + đề Ngoại định kỳ",
+      lessons: [
+        "Hồi sức trẻ ngạt sau sinh",
+        "Trẻ sơ sinh non tháng, đủ tháng, già tháng, suy dinh dưỡng trong tử cung, quá to",
+        "Sang chấn sản khoa ở trẻ sơ sinh",
+      ],
+      remain: "0 / 3",
+    },
+    {
+      id: "T25",
+      label: "T25",
+      dates: "09/06 – 15/06/2027",
+      type: "san",
+      phase: "gd1b",
+      content: "Block 21 · Sơ sinh (3 bài) — Xong GĐ1!",
+      lessons: ["Trẻ dị tật bẩm sinh", "Nhiễm trùng sơ sinh", "Uốn ván rốn"],
+      remain: "0 / 0",
+    },
   ],
   materials: [
     {
       id: "mat_san",
       title: "Sản Phụ Khoa",
-      badge: "65 bài",
+      badge: "66 bài · 21 Block",
       accent: "rose",
       items: [
         "Sách giáo trình Sản PNT",
@@ -266,6 +566,25 @@ function loadInitialRoadmap(): RoadmapData {
       const parsed = JSON.parse(raw) as Partial<RoadmapData>;
       if (parsed && Array.isArray(parsed.weeks) && Array.isArray(parsed.materials)) {
         return { ...DEFAULT_ROADMAP, ...parsed };
+      }
+    }
+    // Migrate completion checkboxes & custom Gantt bars from v2 if present
+    const v2Raw = localStorage.getItem(LEGACY_V2_KEY);
+    if (v2Raw) {
+      const parsedV2 = JSON.parse(v2Raw) as Partial<RoadmapData>;
+      if (parsedV2 && Array.isArray(parsedV2.weeks)) {
+        const doneMap = new Map(parsedV2.weeks.map((w) => [w.id, Boolean(w.done)]));
+        return {
+          ...DEFAULT_ROADMAP,
+          ganttBars:
+            Array.isArray(parsedV2.ganttBars) && parsedV2.ganttBars.length > 0
+              ? parsedV2.ganttBars
+              : DEFAULT_ROADMAP.ganttBars,
+          weeks: DEFAULT_ROADMAP.weeks.map((w) => ({
+            ...w,
+            done: doneMap.get(w.id) || false,
+          })),
+        };
       }
     }
     // Migrate completion checkboxes from v1 if present
@@ -858,63 +1177,111 @@ export function RoadmapPanel() {
                           <span className="whitespace-nowrap">{week.dates}</span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 align-top">
                         {isEditing ? (
-                          <div className="flex items-center gap-2">
-                            <select
-                              value={week.type}
-                              onChange={(e) =>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-2">
+                              <select
+                                value={week.type}
+                                onChange={(e) =>
+                                  commitChange((prev) => ({
+                                    ...prev,
+                                    weeks: prev.weeks.map((w) =>
+                                      w.id === week.id
+                                        ? {
+                                            ...w,
+                                            type: e.target.value as WeekType,
+                                          }
+                                        : w
+                                    ),
+                                  }))
+                                }
+                                className={cn(inputCls, "w-28 shrink-0")}
+                              >
+                                <option value="san">Sản</option>
+                                <option value="ngoai">Ngoại</option>
+                                <option value="combo">Kết hợp</option>
+                              </select>
+                              <input
+                                value={week.content}
+                                onChange={(e) =>
+                                  commitChange((prev) => ({
+                                    ...prev,
+                                    weeks: prev.weeks.map((w) =>
+                                      w.id === week.id
+                                        ? { ...w, content: e.target.value }
+                                        : w
+                                    ),
+                                  }))
+                                }
+                                className={inputCls}
+                              />
+                            </div>
+                            <textarea
+                              rows={Math.max(2, (week.lessons?.length || 0) + 1)}
+                              value={(week.lessons || []).join("\n")}
+                              onChange={(e) => {
+                                const lines = e.target.value
+                                  .split(/\r?\n/)
+                                  .map((s) => s.trim())
+                                  .filter(Boolean);
                                 commitChange((prev) => ({
                                   ...prev,
                                   weeks: prev.weeks.map((w) =>
                                     w.id === week.id
-                                      ? {
-                                          ...w,
-                                          type: e.target.value as WeekType,
-                                        }
+                                      ? { ...w, lessons: lines }
                                       : w
                                   ),
-                                }))
-                              }
-                              className={cn(inputCls, "w-28 shrink-0")}
-                            >
-                              <option value="san">Sản</option>
-                              <option value="ngoai">Ngoại</option>
-                              <option value="combo">Kết hợp</option>
-                            </select>
-                            <input
-                              value={week.content}
-                              onChange={(e) =>
-                                commitChange((prev) => ({
-                                  ...prev,
-                                  weeks: prev.weeks.map((w) =>
-                                    w.id === week.id
-                                      ? { ...w, content: e.target.value }
-                                      : w
-                                  ),
-                                }))
-                              }
-                              className={inputCls}
+                                }));
+                              }}
+                              placeholder="Mỗi dòng 1 tên bài học..."
+                              className={cn(inputCls, "text-[11px] leading-relaxed")}
                             />
                           </div>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={cn(
-                                "rounded-md px-2 py-0.5 text-xs font-semibold",
-                                badgeCls
-                              )}
-                            >
-                              {typeLabel}
-                            </span>
-                            <span
-                              className={cn(
-                                "font-medium text-slate-900 dark:text-slate-100",
-                                week.done && "line-through"
-                              )}
-                            >
-                              {week.content}
-                            </span>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={cn(
+                                  "rounded-md px-2 py-0.5 text-xs font-semibold",
+                                  badgeCls
+                                )}
+                              >
+                                {typeLabel}
+                              </span>
+                              <span
+                                className={cn(
+                                  "font-semibold text-slate-900 dark:text-slate-100",
+                                  week.done && "line-through"
+                                )}
+                              >
+                                {week.content}
+                              </span>
+                            </div>
+                            {week.lessons && week.lessons.length > 0 && (
+                              <ul
+                                className={cn(
+                                  "space-y-0.5 pl-1 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300",
+                                  week.done && "line-through opacity-75"
+                                )}
+                              >
+                                {week.lessons.map((lesson, lIdx) => (
+                                  <li key={lIdx} className="flex items-start gap-1.5">
+                                    <span
+                                      className={cn(
+                                        "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
+                                        week.type === "ngoai"
+                                          ? "bg-sky-400"
+                                          : week.type === "combo"
+                                          ? "bg-purple-400"
+                                          : "bg-rose-400"
+                                      )}
+                                    />
+                                    <span>{lesson}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
                         )}
                       </td>

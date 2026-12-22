@@ -2,8 +2,62 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Extension } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { DOMSerializer, Fragment } from "@tiptap/pm/model";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+
+const findHighlightKey = new PluginKey<{
+  matches: Array<{ from: number; to: number }>;
+  activeIndex: number;
+}>("findHighlight");
+
+const FindHighlightExtension = Extension.create({
+  name: "findHighlight",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: findHighlightKey,
+        state: {
+          init: () => ({ matches: [] as Array<{ from: number; to: number }>, activeIndex: -1 }),
+          apply(tr, prev) {
+            const meta = tr.getMeta(findHighlightKey) as
+              | { matches: Array<{ from: number; to: number }>; activeIndex: number }
+              | undefined;
+            if (meta) return meta;
+            if (tr.docChanged && prev.matches.length > 0) {
+              return { matches: [], activeIndex: -1 };
+            }
+            return prev;
+          },
+        },
+        props: {
+          decorations(state) {
+            const pluginState = findHighlightKey.getState(state);
+            if (!pluginState || pluginState.matches.length === 0) {
+              return DecorationSet.empty;
+            }
+            const docSize = state.doc.content.size;
+            const decos: Decoration[] = [];
+            pluginState.matches.forEach((m, idx) => {
+              if (m.from < 0 || m.to > docSize || m.from >= m.to) return;
+              const isActive = idx === pluginState.activeIndex;
+              decos.push(
+                Decoration.inline(m.from, m.to, {
+                  style: isActive
+                    ? "background-color: rgba(249, 115, 22, 0.78); color: #ffffff; border-radius: 3px; box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.45);"
+                    : "background-color: rgba(250, 204, 21, 0.35); border-radius: 2px;",
+                })
+              );
+            });
+            return DecorationSet.create(state.doc, decos);
+          },
+        },
+      }),
+    ];
+  },
+});
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TextStyle from "@tiptap/extension-text-style";
@@ -454,6 +508,8 @@ export function NotionSectionEditor({
 
   // Find & Replace state (Ctrl+F / Ctrl+H)
   const [findOpen, setFindOpen] = useState(false);
+  const findOpenRef = useRef(false);
+  findOpenRef.current = findOpen;
   const [showReplace, setShowReplace] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [replaceQuery, setReplaceQuery] = useState("");
@@ -1209,7 +1265,7 @@ export function NotionSectionEditor({
     // Suppress BubbleMenu during active pointer drag so mid-drag re-renders never disrupt text selection,
     // and hide text BubbleMenu when ProseMirror CellSelection (multi-cell box) is active.
     const isCellSelection = "$anchorCell" in selection;
-    if (isPointerSelectingRef.current) {
+    if (isPointerSelectingRef.current || findOpenRef.current) {
       if (bubbleOpenRef.current) {
         setBubbleOpen(false);
       }
@@ -2117,6 +2173,7 @@ export function NotionSectionEditor({
       ToggleBlockExtension,
       MathInlineExtension,
       MathBlockExtension,
+      FindHighlightExtension,
       EmbedBlockExtension,
       HtmlDiagramExtension,
       CommentMarkExtension,
@@ -2646,7 +2703,7 @@ export function NotionSectionEditor({
     [editor, blockMenuOpen, collectDraggableBlocks]
   );
 
-  // Compute Find & Replace matches inside the current Tiptap document
+  // Compute Find & Replace matches inside the current Tiptap document (works across bold/italic inline marks)
   const computeMatches = useCallback(
     (query: string, caseSensitive: boolean) => {
       const ed = editorRef.current;
@@ -2654,33 +2711,66 @@ export function NotionSectionEditor({
       const needle = caseSensitive ? query : query.toLowerCase();
       const found: Array<{ from: number; to: number }> = [];
       ed.state.doc.descendants((node, pos) => {
-        if (!node.isText || !node.text) return;
-        const hay = caseSensitive ? node.text : node.text.toLowerCase();
+        if (!node.isTextblock) return;
+        let blockText = "";
+        const posMap: number[] = [];
+        node.descendants((child, childPos) => {
+          if (child.isText && child.text) {
+            const basePos = pos + 1 + childPos;
+            for (let i = 0; i < child.text.length; i += 1) {
+              blockText += child.text[i];
+              posMap.push(basePos + i);
+            }
+          }
+        });
+        if (!blockText) return false;
+        const hay = caseSensitive ? blockText : blockText.toLowerCase();
         let idx = 0;
         while (idx <= hay.length - needle.length) {
           const hit = hay.indexOf(needle, idx);
           if (hit === -1) break;
-          found.push({ from: pos + hit, to: pos + hit + needle.length });
+          const fromPos = posMap[hit];
+          const toPos = posMap[hit + needle.length - 1] + 1;
+          if (typeof fromPos === "number" && typeof toPos === "number") {
+            found.push({ from: fromPos, to: toPos });
+          }
           idx = hit + Math.max(1, needle.length);
         }
+        return false;
       });
       return found;
     },
     []
   );
 
-  useEffect(() => {
-    if (!findOpen || !editor) {
-      setFindMatches([]);
-      setFindMatchIdx(0);
-      return;
-    }
-    const hits = computeMatches(findQuery, findCaseSensitive);
-    setFindMatches(hits);
-    setFindMatchIdx((prev) =>
-      hits.length === 0 ? 0 : Math.min(prev, hits.length - 1)
-    );
-  }, [findOpen, findQuery, findCaseSensitive, editor, computeMatches]);
+  const scrollMatchIntoView = useCallback(
+    (ed: NonNullable<ReturnType<typeof useEditor>>, target: { from: number; to: number }) => {
+      try {
+        const coords = ed.view.coordsAtPos(target.from);
+        const targetViewportY = Math.round(window.innerHeight * 0.38);
+        const deltaY = coords.top - targetViewportY;
+        if (Math.abs(deltaY) > 28) {
+          window.scrollBy({ top: deltaY, behavior: "smooth" });
+        }
+      } catch {
+        // fallback to ProseMirror scrollIntoView
+        ed.chain().setTextSelection({ from: target.from, to: target.to }).scrollIntoView().run();
+      }
+    },
+    []
+  );
+
+  const syncFindDecorations = useCallback(
+    (
+      ed: NonNullable<ReturnType<typeof useEditor>>,
+      matches: Array<{ from: number; to: number }>,
+      activeIndex: number
+    ) => {
+      const tr = ed.state.tr.setMeta(findHighlightKey, { matches, activeIndex });
+      ed.view.dispatch(tr);
+    },
+    []
+  );
 
   const jumpToMatch = useCallback(
     (index: number, matchesOverride?: Array<{ from: number; to: number }>) => {
@@ -2690,13 +2780,42 @@ export function NotionSectionEditor({
       const safeIdx = ((index % list.length) + list.length) % list.length;
       const target = list[safeIdx];
       setFindMatchIdx(safeIdx);
-      ed.chain()
-        .setTextSelection({ from: target.from, to: target.to })
-        .scrollIntoView()
-        .run();
+      syncFindDecorations(ed, list, safeIdx);
+      try {
+        ed.commands.setTextSelection({ from: target.from, to: target.to });
+      } catch {
+        // ignore if doc changed mid-flight
+      }
+      scrollMatchIntoView(ed, target);
     },
-    [findMatches]
+    [findMatches, syncFindDecorations, scrollMatchIntoView]
   );
+
+  useEffect(() => {
+    if (!editor) return;
+    if (!findOpen || !findQuery) {
+      setFindMatches([]);
+      setFindMatchIdx(0);
+      syncFindDecorations(editor, [], -1);
+      return;
+    }
+    const hits = computeMatches(findQuery, findCaseSensitive);
+    setFindMatches(hits);
+    if (hits.length > 0) {
+      // Auto-highlight all occurrences and jump immediately to the first match (Word-like)
+      setFindMatchIdx(0);
+      syncFindDecorations(editor, hits, 0);
+      try {
+        editor.commands.setTextSelection({ from: hits[0].from, to: hits[0].to });
+      } catch {
+        // ignore
+      }
+      scrollMatchIntoView(editor, hits[0]);
+    } else {
+      setFindMatchIdx(0);
+      syncFindDecorations(editor, [], -1);
+    }
+  }, [findOpen, findQuery, findCaseSensitive, editor, computeMatches, syncFindDecorations, scrollMatchIntoView]);
 
   const handleReplaceOne = useCallback(() => {
     const ed = editorRef.current;
@@ -2712,12 +2831,15 @@ export function NotionSectionEditor({
         const nextIdx = findMatchIdx % nextHits.length;
         setFindMatchIdx(nextIdx);
         const m = nextHits[nextIdx];
-        ed.chain().setTextSelection({ from: m.from, to: m.to }).scrollIntoView().run();
+        syncFindDecorations(ed, nextHits, nextIdx);
+        ed.commands.setTextSelection({ from: m.from, to: m.to });
+        scrollMatchIntoView(ed, m);
       } else {
         setFindMatchIdx(0);
+        syncFindDecorations(ed, [], -1);
       }
     });
-  }, [findMatches, findMatchIdx, replaceQuery, computeMatches, findQuery, findCaseSensitive]);
+  }, [findMatches, findMatchIdx, replaceQuery, computeMatches, findQuery, findCaseSensitive, syncFindDecorations, scrollMatchIntoView]);
 
   const handleReplaceAll = useCallback(() => {
     const ed = editorRef.current;

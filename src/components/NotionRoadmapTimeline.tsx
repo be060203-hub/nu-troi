@@ -32,27 +32,27 @@ export interface RoadmapGanttItem {
 export const DEFAULT_GANTT_BARS: RoadmapGanttItem[] = [
   {
     id: "g_first_review",
-    title: "Sửa đề đầu tiên · 5 bài Sản (29/12)",
+    title: "Sửa đề đầu tiên · Block 1 Sản Y6 (6 bài · 29/12)",
     startDate: "2026-12-21",
     endDate: "2026-12-29",
     color: "amber",
-    note: "Buổi sửa đề đầu tiên ngày 29/12/2026: hoàn thành 5 bài Sản Phụ Khoa.",
+    note: "Block 1 (Sản Y6): THA thai kỳ, ĐTĐ thai kỳ, Bệnh tim, Cường giáp, VRT, COVID-19 và thai kỳ.",
   },
   {
     id: "g_gd1a",
-    title: "GĐ1a · Chu kỳ 2 Sản – 1 Ngoại (3 bài/tuần)",
+    title: "GĐ1a · Block 2–8 Sản + 10 bài Ngoại (2 Sản – 1 Ngoại)",
     startDate: "2026-12-30",
     endDate: "2027-03-16",
     color: "sky",
-    note: "Hết 10 bài Ngoại + 23 bài Sản (3 bài/tuần, tổng 28 bài Sản tính cả 5 bài ngày 29/12).",
+    note: "Hết 10 bài Ngoại Tổng Quát + Block 1–8 Sản (27 bài Sản).",
   },
   {
     id: "g_gd1b",
-    title: "GĐ1b · Dứt điểm 37 bài Sản (13 tuần)",
+    title: "GĐ1b · Dứt điểm Block 9–21 Sản (39 bài · 13 tuần)",
     startDate: "2027-03-17",
     endDate: "2027-06-15",
     color: "rose",
-    note: "3 bài Sản/tuần (tuần cuối 1 bài) + đánh đề Ngoại định kỳ.",
+    note: "Block 9–12 Sản Y4, Block 13–18 Phụ khoa, Block 19 KHHGĐ, Block 20–21 Sơ sinh + đề Ngoại định kỳ.",
   },
   {
     id: "g_hoasinh",
