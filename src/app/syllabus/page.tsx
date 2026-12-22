@@ -11,6 +11,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -37,6 +39,10 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isPrivateMaterialUrl, uploadPrivateMaterialFile } from "@/lib/supabaseSync";
+import {
+  isGoogleDriveConfigured,
+  uploadFileToGoogleDrive,
+} from "@/lib/googleDriveUpload";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { StatusSelect } from "@/components/StatusBadge";
 import type { Resource, ResourceTrack, Topic } from "@/types";
@@ -344,11 +350,15 @@ function UnifiedDocumentsContent() {
   const [resTitle, setResTitle] = useState("");
   const [resUrl, setResUrl] = useState("");
   const [resTopicId, setResTopicId] = useState("");
-  const [resSourceMode, setResSourceMode] = useState<"drive" | "upload">("drive");
+  const [resSourceMode, setResSourceMode] = useState<"drive" | "gdrive_upload" | "upload">("drive");
   const [resUploading, setResUploading] = useState(false);
+  const [resUploadPct, setResUploadPct] = useState(0);
   const [resUploadProgress, setResUploadProgress] = useState<string>("");
   const [resUploadError, setResUploadError] = useState<string | null>(null);
+  const [resUploadWarning, setResUploadWarning] = useState<string | null>(null);
+  const [resCopiedUrl, setResCopiedUrl] = useState(false);
   const resFileRef = useRef<HTMLInputElement>(null);
+  const resGdriveFileRef = useRef<HTMLInputElement>(null);
 
   // 3. Import Topics (.txt) Modal
   const [importOpen, setImportOpen] = useState(false);
@@ -449,9 +459,47 @@ function UnifiedDocumentsContent() {
     setResTitle("");
     setResUrl("");
     setResTopicId(presetTopicId);
-    setResSourceMode("drive");
+    setResSourceMode(isGoogleDriveConfigured() ? "gdrive_upload" : "drive");
     setResUploadError(null);
+    setResUploadWarning(null);
+    setResUploadPct(0);
+    setResCopiedUrl(false);
     setResModalOpen(true);
+  };
+
+  const handleUploadToGoogleDrive = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setResUploadError(null);
+    setResUploadWarning(null);
+    setResUploading(true);
+    setResUploadPct(0);
+    setResUploadProgress("Đang chuẩn bị tải lên Google Drive...");
+    try {
+      const result = await uploadFileToGoogleDrive(file, (pct, msg) => {
+        setResUploadPct(pct);
+        setResUploadProgress(msg);
+      });
+      setResUrl(result.webViewLink);
+      if (!resTitle.trim()) {
+        setResTitle(file.name);
+      }
+      if (result.warning) {
+        setResUploadWarning(result.warning);
+      }
+    } catch (err) {
+      setResUploadError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải file lên Google Drive."
+      );
+    } finally {
+      setResUploading(false);
+      setResUploadProgress("");
+      e.target.value = "";
+    }
   };
 
   const handleUploadPrivateFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1576,10 +1624,29 @@ function UnifiedDocumentsContent() {
                 />
               </div>
               {!editingRes && (
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs dark:bg-slate-800">
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] dark:bg-slate-800">
                   <button
                     type="button"
-                    onClick={() => setResSourceMode("drive")}
+                    onClick={() => {
+                      setResSourceMode("gdrive_upload");
+                      setResUploadError(null);
+                    }}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition",
+                      resSourceMode === "gdrive_upload"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-sky-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    )}
+                  >
+                    <Cloud className="h-3 w-3" />
+                    Tải lên Drive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResSourceMode("drive");
+                      setResUploadError(null);
+                    }}
                     className={cn(
                       "rounded-lg py-1.5 font-semibold transition",
                       resSourceMode === "drive"
@@ -1587,11 +1654,14 @@ function UnifiedDocumentsContent() {
                         : "text-slate-600 dark:text-slate-300"
                     )}
                   >
-                    Link Google Drive
+                    Dán link Drive
                   </button>
                   <button
                     type="button"
-                    onClick={() => setResSourceMode("upload")}
+                    onClick={() => {
+                      setResSourceMode("upload");
+                      setResUploadError(null);
+                    }}
                     className={cn(
                       "inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition",
                       resSourceMode === "upload"
@@ -1600,12 +1670,129 @@ function UnifiedDocumentsContent() {
                     )}
                   >
                     <Lock className="h-3 w-3" />
-                    Tải file từ máy
+                    Kho riêng
                   </button>
                 </div>
               )}
 
-              {resSourceMode === "drive" || editingRes ? (
+              {resSourceMode === "gdrive_upload" && !editingRes ? (
+                <div className="space-y-2.5">
+                  {!isGoogleDriveConfigured() ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                      <p className="font-semibold">
+                        Chưa liên kết Google Drive trên trình duyệt này.
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed">
+                        Chỉ cần dán Google OAuth Client ID 1 lần trong trang Cài đặt, từ sau tải sách/giáo trình sẽ tự lưu lên Drive và tự tạo link.
+                      </p>
+                      <Link
+                        href="/settings"
+                        onClick={() => setResModalOpen(false)}
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                      >
+                        Mở Cài đặt → Liên kết Google Drive
+                      </Link>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        ref={resGdriveFileRef}
+                        type="file"
+                        accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                        onChange={handleUploadToGoogleDrive}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={resUploading}
+                        onClick={() => resGdriveFileRef.current?.click()}
+                        className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-sky-500/40 bg-sky-500/5 p-4 text-center transition hover:bg-sky-500/10 disabled:opacity-80"
+                      >
+                        {resUploading ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-sky-500" />
+                        ) : (
+                          <Cloud className="h-5 w-5 text-sky-500" />
+                        )}
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          {resUploading
+                            ? resUploadProgress || "Đang tải lên Google Drive..."
+                            : resUrl && !isPrivateMaterialUrl(resUrl)
+                            ? "Đã tải lên Google Drive ✓ (bấm để chọn file khác)"
+                            : "Chọn file Sách / Giáo trình từ máy để lưu thẳng lên Google Drive"}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Hỗ trợ PDF nặng — tự động lưu Drive và hiển thị link chia sẻ ngay bên dưới.
+                        </span>
+                      </button>
+
+                      {resUploading && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                          <div
+                            className="h-full rounded-full bg-sky-500 transition-all duration-150"
+                            style={{ width: `${resUploadPct}%` }}
+                          />
+                        </div>
+                      )}
+
+                      {resUrl && !isPrivateMaterialUrl(resUrl) && (
+                        <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-2.5 text-xs">
+                          <p className="font-semibold text-emerald-800 dark:text-emerald-200">
+                            Link Google Drive đã tạo tự động:
+                          </p>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              readOnly
+                              value={resUrl}
+                              className="min-w-0 flex-1 rounded-lg border border-emerald-400/30 bg-white px-2 py-1 font-mono text-[11px] text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(resUrl);
+                                  setResCopiedUrl(true);
+                                  setTimeout(() => setResCopiedUrl(false), 1600);
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                              title="Copy link Drive"
+                              className="shrink-0 rounded-lg border border-emerald-400/40 bg-white p-1.5 text-emerald-700 hover:bg-emerald-50 dark:bg-slate-800 dark:text-emerald-300"
+                            >
+                              {resCopiedUrl ? (
+                                <Check className="h-3.5 w-3.5" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <a
+                              href={resUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Mở thử trên Google Drive"
+                              className="shrink-0 rounded-lg border border-emerald-400/40 bg-white p-1.5 text-emerald-700 hover:bg-emerald-50 dark:bg-slate-800 dark:text-emerald-300"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      {resUploadWarning && (
+                        <p className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                          {resUploadWarning}
+                        </p>
+                      )}
+                      {resUploadError && (
+                        <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                          {resUploadError}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : resSourceMode === "drive" || editingRes ? (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Link Google Drive / URL *
@@ -1684,7 +1871,8 @@ function UnifiedDocumentsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+                  disabled={resUploading || !resUrl.trim()}
+                  className="rounded-xl bg-surgical-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-45 dark:bg-sky-600"
                 >
                   Lưu ngay
                 </button>

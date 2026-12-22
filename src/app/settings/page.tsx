@@ -17,6 +17,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { GoogleDriveSettingsCard } from "@/components/GoogleDriveSettingsCard";
 import type { MemberProfile, MemberRole, StudyTrack } from "@/types";
 import { cn, ROLE_LABEL, TRACK_META } from "@/lib/utils";
 
@@ -542,6 +543,9 @@ export default function SettingsPage() {
           {savedFlag ? "Đã lưu cài đặt" : "Lưu cài đặt"}
         </button>
       </form>
+
+      {/* 1.5 Google Drive Integration */}
+      <GoogleDriveSettingsCard />
 
       {/* 2. Member Profiles / Admin Management */}
       <div className="glass-card space-y-4 p-5 text-xs">
