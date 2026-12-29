@@ -29,21 +29,30 @@ import {
   Crop,
   ExternalLink,
   FileText,
+  Highlighter,
   ImageOff,
   Info,
   Lightbulb,
   Link2,
+  MessageSquareText,
   RefreshCw,
   ShieldAlert,
   Trash2,
   Upload,
   Video,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { uploadNoteImage } from "@/lib/supabaseSync";
 import { Tooltip } from "@/components/Tooltip";
 import { HtmlDiagramBlock } from "@/components/HtmlDiagramBlock";
+import {
+  ImageAnnotationsOverlay,
+  ImageLightboxModal,
+  parseImageAnnotations,
+  type ImageAnnotationTool,
+} from "@/components/ImageLightboxModal";
 import { cn } from "@/lib/utils";
 
 const ImageCropModal = dynamic(
@@ -1314,6 +1323,9 @@ function NotionImageNodeView({
     | "center"
     | "right");
   const widthAttr = node.attrs.width ? String(node.attrs.width) : null;
+  const annotations = parseImageAnnotations(
+    node.attrs.annotations ? String(node.attrs.annotations) : null
+  );
 
   const isAttachment =
     Boolean(node.attrs.dataNotionAttachment) ||
@@ -1324,6 +1336,7 @@ function NotionImageNodeView({
   const [imgError, setImgError] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
+  const [lightboxTool, setLightboxTool] = useState<ImageAnnotationTool | null>(null);
   const [editingCaption, setEditingCaption] = useState(false);
   const [captionDraft, setCaptionDraft] = useState(alt);
   const [draggingPct, setDraggingPct] = useState<number | null>(null);
@@ -1569,6 +1582,39 @@ function NotionImageNodeView({
 
               <span className="mx-0.5 h-3.5 w-px bg-slate-200 dark:bg-slate-700" />
 
+              <Tooltip label="Xem rõ hơn & Zoom">
+                <button
+                  type="button"
+                  onClick={() => setLightboxTool("view")}
+                  className="rounded-lg p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Highlight vùng & Ghi chú trên ảnh">
+                <button
+                  type="button"
+                  onClick={() => setLightboxTool("highlight")}
+                  className={cn(
+                    "rounded-lg p-1 hover:bg-slate-100 dark:hover:bg-slate-800",
+                    annotations.length > 0 && "text-amber-600 dark:text-amber-400"
+                  )}
+                >
+                  <Highlighter className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+              <Tooltip label={alt ? "Sửa chú thích ảnh" : "Thêm chú thích ảnh"}>
+                <button
+                  type="button"
+                  onClick={() => setEditingCaption(true)}
+                  className={cn(
+                    "rounded-lg p-1 hover:bg-slate-100 dark:hover:bg-slate-800",
+                    alt && "text-sky-600 dark:text-sky-400"
+                  )}
+                >
+                  <MessageSquareText className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
               <Tooltip label="Cắt ảnh">
                 <button
                   type="button"
@@ -1607,9 +1653,12 @@ function NotionImageNodeView({
                 alt={alt}
                 draggable={false}
                 referrerPolicy="no-referrer"
+                title="Bấm vào ảnh để xem rõ hơn, zoom & ghi chú"
+                onClick={() => setLightboxTool("view")}
                 onError={() => setImgError(true)}
-                className="my-0 block w-full rounded-xl border border-slate-200 shadow-sm dark:border-slate-700"
+                className="my-0 block w-full cursor-zoom-in rounded-xl border border-slate-200 shadow-sm dark:border-slate-700"
               />
+              <ImageAnnotationsOverlay annotations={annotations} />
 
               <button
                 type="button"
@@ -1631,7 +1680,7 @@ function NotionImageNodeView({
               )}
             </div>
 
-            {/* Inline Editable Caption */}
+            {/* Inline Editable Caption (only shown when editing or caption exists) */}
             {editingCaption ? (
               <input
                 autoFocus
@@ -1650,22 +1699,39 @@ function NotionImageNodeView({
                 placeholder="Nhập chú thích ảnh..."
                 className="mt-1.5 w-full rounded-lg border border-surgical-400 bg-white px-2.5 py-1 text-center text-[11px] text-slate-700 focus:outline-none dark:bg-slate-800 dark:text-slate-200"
               />
-            ) : (
+            ) : alt.trim() ? (
               <button
                 type="button"
                 onClick={() => setEditingCaption(true)}
-                className={cn(
-                  "mt-1 text-center text-[11px] italic transition hover:text-surgical-600",
-                  alt
-                    ? "text-slate-500 dark:text-slate-400"
-                    : "text-slate-400/80 opacity-0 group-hover/img:opacity-100"
-                )}
+                title="Bấm để sửa chú thích"
+                className="mt-1 text-center text-[11px] italic text-slate-500 transition hover:text-surgical-600 dark:text-slate-400"
               >
-                {alt || "Thêm chú thích ảnh..."}
+                {alt}
               </button>
-            )}
+            ) : null}
           </div>
         </div>
+      )}
+
+      {lightboxTool !== null && (
+        <ImageLightboxModal
+          src={src}
+          alt={alt}
+          align={align}
+          width={widthAttr}
+          annotations={annotations}
+          initialTool={lightboxTool}
+          editable={true}
+          onUpdateAlign={(nextAlign) => updateAttributes({ align: nextAlign })}
+          onUpdateWidth={(nextWidth) => updateAttributes({ width: nextWidth })}
+          onUpdateAlt={(nextAlt) => updateAttributes({ alt: nextAlt })}
+          onUpdateAnnotations={(nextAnns) =>
+            updateAttributes({
+              annotations: nextAnns.length > 0 ? JSON.stringify(nextAnns) : null,
+            })
+          }
+          onClose={() => setLightboxTool(null)}
+        />
       )}
 
       {cropOpen && (
@@ -1721,6 +1787,14 @@ export const NotionImageExtension = Image.extend({
         parseHTML: (el) => el.getAttribute("data-filename"),
         renderHTML: (attrs) =>
           attrs.dataFilename ? { "data-filename": attrs.dataFilename } : {},
+      },
+      annotations: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-annotations") || null,
+        renderHTML: (attrs) =>
+          attrs.annotations
+            ? { "data-annotations": String(attrs.annotations) }
+            : {},
       },
       referrerPolicy: {
         default: "no-referrer",

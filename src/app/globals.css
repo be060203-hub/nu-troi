@@ -731,6 +731,48 @@
   transition: opacity 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
 }
 
+.notion-img-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+
+.notion-img-stage > img {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+
+.notion-img-ann-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 0.75rem;
+}
+
+.notion-img-ann-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.notion-img-note-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 220px;
+  border-radius: 0.375rem;
+  border: 1.5px solid #facc15;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
 /* AppFlowy Interactive Task Lists */
 .notion-note-prose ul[data-type="taskList"],
 .ProseMirror ul[data-type="taskList"] {

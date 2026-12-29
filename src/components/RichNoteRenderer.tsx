@@ -13,6 +13,12 @@ import {
   type EmbedKind,
 } from "@/components/editorExtensions";
 import { decodeHtmlBase64 } from "@/components/HtmlDiagramBlock";
+import {
+  ImageLightboxModal,
+  buildAnnotationsOverlayHtml,
+  parseImageAnnotations,
+  type ImageAnnotation,
+} from "@/components/ImageLightboxModal";
 
 interface RichNoteRendererProps {
   html: string;
@@ -72,6 +78,14 @@ function RichNoteRendererInner({
     left: number;
   } | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const [lightboxImage, setLightboxImage] = useState<{
+    imgIndex: number;
+    src: string;
+    alt: string;
+    align: "left" | "center" | "right";
+    width: string | null;
+    annotations: ImageAnnotation[];
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -118,13 +132,15 @@ function RichNoteRendererInner({
       });
     }
 
-    // 2. Harden images & replace private Notion attachment: / blob: images with recovery card
-    doc.querySelectorAll("img").forEach((img) => {
+    // 2. Harden images, render annotation overlays & enable click-to-zoom lightbox
+    doc.querySelectorAll("img").forEach((img, imgIdx) => {
       const src = (img.getAttribute("src") || "").trim();
       const alt = img.getAttribute("alt") || "";
       const filename = img.getAttribute("data-filename") || "";
       const align = img.getAttribute("data-align");
       const width = img.getAttribute("data-width");
+      const rawAnnotations = img.getAttribute("data-annotations");
+      const parsedAnns = parseImageAnnotations(rawAnnotations);
       img.setAttribute("referrerpolicy", "no-referrer");
 
       const isAttachment =
@@ -142,28 +158,42 @@ function RichNoteRendererInner({
         return;
       }
 
+      const figure = doc.createElement("figure");
+      figure.className = "notion-img-figure";
+      figure.setAttribute(
+        "data-align",
+        align === "left" || align === "right" ? align : "center"
+      );
+
+      const stage = doc.createElement("div");
+      stage.className = "notion-img-stage";
+      stage.setAttribute("data-lightbox-img-idx", String(imgIdx));
+      stage.setAttribute("title", "Bấm vào ảnh để xem rõ hơn, zoom & ghi chú");
       if (width) {
-        img.setAttribute("data-width", width);
-        img.setAttribute("style", `width: ${width};`);
+        stage.setAttribute("style", `width: ${width};`);
       }
 
-      if (alt || align) {
-        const figure = doc.createElement("figure");
-        figure.className = "notion-img-figure";
-        figure.setAttribute(
-          "data-align",
-          align === "left" || align === "right" ? align : "center"
-        );
-        const clonedImg = img.cloneNode(true) as HTMLImageElement;
-        figure.appendChild(clonedImg);
-        if (alt.trim()) {
-          const caption = doc.createElement("figcaption");
-          caption.className = "notion-img-caption";
-          caption.textContent = alt.trim();
-          figure.appendChild(caption);
+      const clonedImg = img.cloneNode(true) as HTMLImageElement;
+      clonedImg.removeAttribute("style");
+      clonedImg.setAttribute("data-lightbox-img-idx", String(imgIdx));
+      stage.appendChild(clonedImg);
+
+      if (parsedAnns.length > 0) {
+        const overlayWrap = doc.createElement("div");
+        overlayWrap.innerHTML = buildAnnotationsOverlayHtml(parsedAnns);
+        if (overlayWrap.firstElementChild) {
+          stage.appendChild(overlayWrap.firstElementChild);
         }
-        img.replaceWith(figure);
       }
+
+      figure.appendChild(stage);
+      if (alt.trim()) {
+        const caption = doc.createElement("figcaption");
+        caption.className = "notion-img-caption";
+        caption.textContent = alt.trim();
+        figure.appendChild(caption);
+      }
+      img.replaceWith(figure);
     });
 
     // 3. Ensure task list checkboxes are read-only in Read mode
@@ -402,6 +432,54 @@ function RichNoteRendererInner({
     onUpdateHtml(doc.body.innerHTML, summary);
   };
 
+  const updateReadModeImage = (
+    imgIndex: number,
+    updates: {
+      align?: "left" | "center" | "right";
+      width?: string;
+      alt?: string;
+      annotations?: ImageAnnotation[];
+    },
+    summary: string
+  ) => {
+    if (!onUpdateHtml || typeof DOMParser === "undefined") return;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html || "", "text/html");
+    const imgs = doc.querySelectorAll("img");
+    const target = imgs[imgIndex];
+    if (!target) return;
+    if (updates.align !== undefined) {
+      target.setAttribute("data-align", updates.align);
+    }
+    if (updates.width !== undefined) {
+      target.setAttribute("data-width", updates.width);
+      target.setAttribute("style", `width: ${updates.width};`);
+    }
+    if (updates.alt !== undefined) {
+      if (updates.alt.trim()) target.setAttribute("alt", updates.alt.trim());
+      else target.removeAttribute("alt");
+    }
+    if (updates.annotations !== undefined) {
+      if (updates.annotations.length > 0) {
+        target.setAttribute("data-annotations", JSON.stringify(updates.annotations));
+      } else {
+        target.removeAttribute("data-annotations");
+      }
+    }
+    setLightboxImage((prev) =>
+      prev && prev.imgIndex === imgIndex
+        ? {
+            ...prev,
+            align: updates.align ?? prev.align,
+            width: updates.width ?? prev.width,
+            alt: updates.alt ?? prev.alt,
+            annotations: updates.annotations ?? prev.annotations,
+          }
+        : prev
+    );
+    onUpdateHtml(doc.body.innerHTML, summary);
+  };
+
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const commentSpan = (e.target as HTMLElement).closest(
       "span[data-comment-id]"
@@ -473,10 +551,35 @@ function RichNoteRendererInner({
     const btn = (e.target as HTMLElement).closest(
       "[data-replace-img-src]"
     ) as HTMLElement | null;
-    if (!btn || !onReplaceImage) return;
-    const oldSrc = btn.getAttribute("data-replace-img-src") || "";
-    setPendingReplaceSrc(oldSrc);
-    fileInputRef.current?.click();
+    if (btn && onReplaceImage) {
+      const oldSrc = btn.getAttribute("data-replace-img-src") || "";
+      setPendingReplaceSrc(oldSrc);
+      fileInputRef.current?.click();
+      return;
+    }
+
+    const stageEl = (e.target as HTMLElement).closest(
+      "[data-lightbox-img-idx]"
+    ) as HTMLElement | null;
+    if (stageEl) {
+      const imgEl =
+        stageEl instanceof HTMLImageElement
+          ? stageEl
+          : (stageEl.querySelector("img") as HTMLImageElement | null);
+      if (imgEl && imgEl.getAttribute("src")) {
+        const idxNum = Number(stageEl.getAttribute("data-lightbox-img-idx") || 0);
+        const rawAlign = imgEl.getAttribute("data-align");
+        setLightboxImage({
+          imgIndex: Number.isFinite(idxNum) ? idxNum : 0,
+          src: imgEl.getAttribute("src") || "",
+          alt: imgEl.getAttribute("alt") || "",
+          align: rawAlign === "left" || rawAlign === "right" ? rawAlign : "center",
+          width: imgEl.getAttribute("data-width") || null,
+          annotations: parseImageAnnotations(imgEl.getAttribute("data-annotations")),
+        });
+        return;
+      }
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -508,6 +611,46 @@ function RichNoteRendererInner({
         className={className}
         dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
+
+      {lightboxImage && (
+        <ImageLightboxModal
+          src={lightboxImage.src}
+          alt={lightboxImage.alt}
+          align={lightboxImage.align}
+          width={lightboxImage.width}
+          annotations={lightboxImage.annotations}
+          editable={Boolean(onUpdateHtml)}
+          onUpdateAlign={
+            onUpdateHtml
+              ? (nextAlign) =>
+                  updateReadModeImage(lightboxImage.imgIndex, { align: nextAlign }, "Căn chỉnh lề ảnh")
+              : undefined
+          }
+          onUpdateWidth={
+            onUpdateHtml
+              ? (nextWidth) =>
+                  updateReadModeImage(lightboxImage.imgIndex, { width: nextWidth }, "Đổi kích thước ảnh")
+              : undefined
+          }
+          onUpdateAlt={
+            onUpdateHtml
+              ? (nextAlt) =>
+                  updateReadModeImage(lightboxImage.imgIndex, { alt: nextAlt }, "Cập nhật chú thích ảnh")
+              : undefined
+          }
+          onUpdateAnnotations={
+            onUpdateHtml
+              ? (nextAnns) =>
+                  updateReadModeImage(
+                    lightboxImage.imgIndex,
+                    { annotations: nextAnns },
+                    "Cập nhật highlight & ghi chú trên ảnh"
+                  )
+              : undefined
+          }
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
 
       {activeComment &&
         typeof document !== "undefined" &&

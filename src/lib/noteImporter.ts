@@ -1811,6 +1811,7 @@ export function sanitizePastedHtml(
     const alt = el.getAttribute("alt");
     const dataFilename = el.getAttribute("data-filename");
     const dataAlign = el.getAttribute("data-align");
+    const dataAnnotations = el.getAttribute("data-annotations");
     const dataWidth = el.getAttribute("data-width") || htmlEl.style?.width || "";
     const dataTypeAttr = el.getAttribute("data-type");
     const dataCheckedAttr = el.getAttribute("data-checked");
@@ -1868,6 +1869,9 @@ export function sanitizePastedHtml(
       }
       if (dataWidth && !dataWidth.includes("auto")) {
         el.setAttribute("data-width", dataWidth.trim());
+      }
+      if (dataAnnotations) {
+        el.setAttribute("data-annotations", dataAnnotations);
       }
       if (
         src.startsWith("attachment:") ||
