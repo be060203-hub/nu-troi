@@ -179,25 +179,78 @@ export function sanitizeExternalUrl(rawUrl?: string | null): string | undefined 
   }
 }
 
+export function extractYouTubeEmbedUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const patterns = [
+    /(?:youtube\.com\/watch\?(?:[^#]*&)?v=)([a-zA-Z0-9_-]{11})/,
+    /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/(?:embed|shorts|live)\/)([a-zA-Z0-9_-]{11})/,
+  ];
+  let videoId: string | null = null;
+  for (const re of patterns) {
+    const m = trimmed.match(re);
+    if (m?.[1]) {
+      videoId = m[1];
+      break;
+    }
+  }
+  if (!videoId) return null;
+  // Optional start timestamp (?t=90s or ?t=1m30s or ?start=90)
+  let startSec = 0;
+  const tMatch = trimmed.match(/[?&#](?:t|start)=([0-9hms]+)/i);
+  if (tMatch?.[1]) {
+    const raw = tMatch[1].toLowerCase();
+    if (/^\d+s?$/.test(raw)) {
+      startSec = parseInt(raw, 10);
+    } else {
+      const h = raw.match(/(\d+)h/)?.[1];
+      const m = raw.match(/(\d+)m/)?.[1];
+      const s = raw.match(/(\d+)s/)?.[1];
+      startSec =
+        (h ? parseInt(h, 10) * 3600 : 0) +
+        (m ? parseInt(m, 10) * 60 : 0) +
+        (s ? parseInt(s, 10) : 0);
+    }
+  }
+  return `https://www.youtube.com/embed/${videoId}${startSec > 0 ? `?start=${startSec}` : ""}`;
+}
+
 export function toDrivePreviewUrl(url: string): {
   canEmbed: boolean;
   embedUrl: string;
   isFolder: boolean;
+  isYouTube?: boolean;
 } {
   const trimmed = sanitizeExternalUrl(url) || url.trim();
-  // Match Google Drive folder URL
+
+  // 1. YouTube video / record URL
+  const ytEmbed = extractYouTubeEmbedUrl(trimmed);
+  if (ytEmbed) {
+    return {
+      canEmbed: true,
+      embedUrl: ytEmbed,
+      isFolder: false,
+      isYouTube: true,
+    };
+  }
+
+  // 2. Google Drive folder URL (embed via embeddedfolderview)
   const folderMatch = trimmed.match(
-    /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?folders|folderview\?id=)([a-zA-Z0-9_-]+)/
+    /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?folders\/|folderview\?(?:[^#]*&)?id=)([a-zA-Z0-9_-]+)/
   );
   if (folderMatch?.[1]) {
     return {
-      canEmbed: false,
-      embedUrl: trimmed,
+      canEmbed: true,
+      embedUrl: `https://drive.google.com/embeddedfolderview?id=${folderMatch[1]}#list`,
       isFolder: true,
     };
   }
-  // Match Google Drive file ID
-  const fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+
+  // 3. Google Drive file URL (supports /file/d/{id}, /file/u/0/d/{id}, /open?id={id}, /uc?id={id})
+  const fileMatch =
+    trimmed.match(/drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/) ||
+    trimmed.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([a-zA-Z0-9_-]+)/);
   if (fileMatch?.[1]) {
     return {
       canEmbed: true,
@@ -205,9 +258,22 @@ export function toDrivePreviewUrl(url: string): {
       isFolder: false,
     };
   }
-  // Match Google Docs / Sheets / Slides
+
+  // 4. Google Slides published URL (/presentation/d/e/{id}/pub)
+  const publishedSlidesMatch = trimmed.match(
+    /docs\.google\.com\/presentation\/(?:u\/\d+\/)?d\/e\/([a-zA-Z0-9_-]+)/
+  );
+  if (publishedSlidesMatch?.[1]) {
+    return {
+      canEmbed: true,
+      embedUrl: `https://docs.google.com/presentation/d/e/${publishedSlidesMatch[1]}/embed`,
+      isFolder: false,
+    };
+  }
+
+  // 5. Google Docs / Sheets / Slides (supports /u/0/ multi-account URLs)
   const docsMatch = trimmed.match(
-    /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]+)/
+    /docs\.google\.com\/(document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/
   );
   if (docsMatch?.[1] && docsMatch?.[2]) {
     return {
@@ -216,6 +282,25 @@ export function toDrivePreviewUrl(url: string): {
       isFolder: false,
     };
   }
+
+  // 6. Direct PDF URL
+  if (/\.pdf(\?|$)/i.test(trimmed)) {
+    return {
+      canEmbed: true,
+      embedUrl: trimmed,
+      isFolder: false,
+    };
+  }
+
+  // 7. Direct Office file URL (.ppt/.pptx/.doc/.docx/.xls/.xlsx) via Google Docs Viewer
+  if (/\.(pptx?|docx?|xlsx?)(\?|$)/i.test(trimmed)) {
+    return {
+      canEmbed: true,
+      embedUrl: `https://docs.google.com/gview?url=${encodeURIComponent(trimmed)}&embedded=true`,
+      isFolder: false,
+    };
+  }
+
   return { canEmbed: false, embedUrl: trimmed, isFolder: false };
 }
 

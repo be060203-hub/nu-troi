@@ -25,7 +25,7 @@ import {
   Layers,
   Loader2,
   Lock,
-  NotebookPen,
+  NotebookPen, PlayCircle,
   Plus,
   Presentation,
   Search,
@@ -226,7 +226,14 @@ function UnifiedDocumentsContent() {
     [visibleResources]
   );
 
-  // Map topicId -> linked Slides/Resources
+  const isRecResource = (res: Resource): boolean => {
+    if (res.resourceType === "video") return true;
+    if (/youtube\.com|youtu\.be/i.test(res.driveUrl || "")) return true;
+    if (/\brec\b|record|ghi\s*âm|video/i.test(res.title || "")) return true;
+    return false;
+  };
+
+  // Map topicId -> linked Recs & Slides (Rec always sorted BEFORE Slide)
   const topicSlidesMap = useMemo(() => {
     const map = new Map<string, Resource[]>();
     for (const tr of state.topicResources) {
@@ -236,15 +243,23 @@ function UnifiedDocumentsContent() {
       if (!list.some((item) => item.id === res.id)) list.push(res);
       map.set(tr.topicId, list);
     }
+    for (const [tid, list] of map.entries()) {
+      map.set(
+        tid,
+        [...list].sort((a, b) => (isRecResource(a) ? 0 : 1) - (isRecResource(b) ? 0 : 1))
+      );
+    }
     return map;
   }, [state.topicResources, resourceMap]);
 
-  // Set of resourceIds linked strictly as topic slides
+  // Set of resourceIds linked strictly as topic materials (slide or video/rec)
   const linkedSlideIds = useMemo(() => {
     const set = new Set<string>();
     for (const tr of state.topicResources) {
       const res = resourceMap.get(tr.resourceId);
-      if (res && res.resourceType === "slide") set.add(res.id);
+      if (res && (res.resourceType === "slide" || res.resourceType === "video")) {
+        set.add(res.id);
+      }
     }
     return set;
   }, [state.topicResources, resourceMap]);
@@ -313,8 +328,8 @@ function UnifiedDocumentsContent() {
     if (!activeSubject) return [];
     const base = visibleResources.filter((r) => {
       if (r.subjectId !== activeSubject.id) return false;
-      // Exclude slide-only items already attached to a specific topic
-      if (r.resourceType === "slide" && linkedSlideIds.has(r.id)) return false;
+      // Exclude slide/video items already attached to a specific topic
+      if ((r.resourceType === "slide" || r.resourceType === "video") && linkedSlideIds.has(r.id)) return false;
       return true;
     });
     return applyCustomOrder(base, bookCustomOrderIds);
@@ -350,7 +365,7 @@ function UnifiedDocumentsContent() {
   // 2. Add/Edit Book or Slide Modal (streamlined — Google Drive only)
   const [resModalOpen, setResModalOpen] = useState(false);
   const [editingRes, setEditingRes] = useState<Resource | null>(null);
-  const [resMode, setResMode] = useState<"book" | "slide">("book");
+  const [resMode, setResMode] = useState<"book" | "slide" | "video">("book");
   const [resTitle, setResTitle] = useState("");
   const [resUrl, setResUrl] = useState("");
   const [resTopicId, setResTopicId] = useState("");
@@ -466,13 +481,19 @@ function UnifiedDocumentsContent() {
     setTopicModalOpen(false);
   };
 
-  const openAddResource = (mode: "book" | "slide", presetTopicId = "") => {
+  const openAddResource = (mode: "book" | "slide" | "video", presetTopicId = "") => {
     setEditingRes(null);
     setResMode(mode);
     setResTitle("");
     setResUrl("");
     setResTopicId(presetTopicId);
-    setResSourceMode(isGoogleDriveConfigured() ? "gdrive_upload" : "drive");
+    setResSourceMode(
+      mode === "video"
+        ? "drive"
+        : isGoogleDriveConfigured()
+        ? "gdrive_upload"
+        : "drive"
+    );
     setResUploadError(null);
     setResUploadWarning(null);
     setResUploadPct(0);
@@ -562,7 +583,13 @@ function UnifiedDocumentsContent() {
 
   const openEditResource = (res: Resource) => {
     setEditingRes(res);
-    setResMode(res.resourceType === "slide" ? "slide" : "book");
+    setResMode(
+      res.resourceType === "video"
+        ? "video"
+        : res.resourceType === "slide"
+        ? "slide"
+        : "book"
+    );
     setResTitle(res.title);
     setResUrl(res.driveUrl);
     setResTopicId("");
@@ -576,23 +603,36 @@ function UnifiedDocumentsContent() {
   const handleSaveResource = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resTitle.trim() || !resUrl.trim()) return;
+    const nextResourceType =
+      resMode === "video" ? "video" : resMode === "slide" ? "slide" : "book";
+    const nextSourceLabel =
+      resMode === "video"
+        ? "Record YouTube"
+        : resMode === "slide"
+        ? "Slide bài giảng"
+        : "Sách / Giáo trình";
     if (editingRes) {
       updateResource({
         ...editingRes,
         title: resTitle.trim(),
         driveUrl: resUrl.trim(),
+        resourceType: editingRes.resourceType === "book" ? "book" : nextResourceType,
+        sourceLabel:
+          editingRes.resourceType === "book"
+            ? editingRes.sourceLabel
+            : nextSourceLabel,
       });
     } else {
       addResource({
         title: resTitle.trim(),
         driveUrl: resUrl.trim(),
         subjectId: activeSubject?.id || null,
-        resourceType: resMode === "slide" ? "slide" : "book",
-        sourceLabel: resMode === "slide" ? "Slide bài giảng" : "Sách / Giáo trình",
+        resourceType: nextResourceType,
+        sourceLabel: nextSourceLabel,
         track: activeTrack as ResourceTrack,
         referenceTier: "primary",
         topicLinks:
-          resMode === "slide" && resTopicId
+          (resMode === "slide" || resMode === "video") && resTopicId
             ? [{ topicId: resTopicId, pageHint: "" }]
             : [],
       });
@@ -854,14 +894,14 @@ function UnifiedDocumentsContent() {
               </button>
             )}
 
-            {/* Compact Slide Icon Button */}
+            {/* Compact Add Material (Rec YouTube / Slide) Icon Button */}
             <button
               type="button"
               onClick={() => openAddResource("slide", topic.id)}
               title={
                 slides.length > 0
-                  ? `Đã gắn ${slides.length} slide (bấm để gắn thêm)`
-                  : "Gắn slide cho bài này"
+                  ? `Đã gắn ${slides.length} tài liệu (bấm để thêm tài liệu)`
+                  : "Thêm tài liệu (Rec YouTube / Slide)"
               }
               className={cn(
                 "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition",
@@ -895,44 +935,74 @@ function UnifiedDocumentsContent() {
           </div>
         </div>
 
-        {/* Attached Slides chips right under the row */}
+        {/* Attached Recs & Slides chips right under the row (Rec always before Slide) */}
         {slides.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pl-14">
-            {slides.map((sl) => (
-              <span
-                key={sl.id}
-                className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200"
-              >
-                <Presentation className="h-3 w-3 shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => setPreviewResource(sl)}
-                  className="max-w-[200px] truncate hover:underline"
-                  title={`Xem: ${sl.title}`}
+            {slides.map((sl) => {
+              const isRec = isRecResource(sl);
+              return (
+                <span
+                  key={sl.id}
+                  className={cn(
+                    "inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                    isRec
+                      ? "border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200"
+                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                  )}
                 >
-                  {sl.title}
-                </button>
-                {!isPrivateMaterialUrl(sl.driveUrl) && (
-                  <a
-                    href={sl.driveUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Mở link gốc"
-                    className="text-emerald-600 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                  {isRec ? (
+                    <PlayCircle className="h-3 w-3 shrink-0" />
+                  ) : (
+                    <Presentation className="h-3 w-3 shrink-0" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewResource(sl)}
+                    className="max-w-[200px] truncate hover:underline"
+                    title={`Xem trực tiếp: ${sl.title}`}
                   >
-                    <ExternalLink className="h-2.5 w-2.5" />
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => unlinkResourceFromTopic(topic.id, sl.id)}
-                  title="Gỡ slide"
-                  className="text-slate-400 hover:text-rose-500"
-                >
-                  <Unlink className="h-2.5 w-2.5" />
-                </button>
-              </span>
-            ))}
+                    {sl.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditResource(sl)}
+                    title="Sửa tên / link"
+                    className={cn(
+                      "transition",
+                      isRec
+                        ? "text-rose-500/80 hover:text-rose-900 dark:text-rose-300 dark:hover:text-white"
+                        : "text-emerald-600/80 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                    )}
+                  >
+                    <Edit3 className="h-2.5 w-2.5" />
+                  </button>
+                  {!isPrivateMaterialUrl(sl.driveUrl) && (
+                    <a
+                      href={sl.driveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Mở link gốc"
+                      className={cn(
+                        "transition",
+                        isRec
+                          ? "text-rose-500/80 hover:text-rose-900 dark:text-rose-300 dark:hover:text-white"
+                          : "text-emerald-600/80 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-white"
+                      )}
+                    >
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => unlinkResourceFromTopic(topic.id, sl.id)}
+                    title="Gỡ tài liệu"
+                    className="text-slate-400 hover:text-rose-500"
+                  >
+                    <Unlink className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              );
+            })}
           </div>
         )}
       </div>
@@ -975,7 +1045,7 @@ function UnifiedDocumentsContent() {
             Tài liệu · {TRACK_META[activeTrack].shortLabel}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Bấm trực tiếp vào tên bài để mở Bài soạn chung · Gắn Slide theo bài · Sách giáo trình riêng cột phải.
+            Bấm trực tiếp vào tên bài để mở Bài soạn chung · Thêm tài liệu (Rec YouTube / Slide) theo bài · Sách giáo trình riêng cột phải.
           </p>
         </div>
 
@@ -1047,7 +1117,7 @@ function UnifiedDocumentsContent() {
               [
                 { id: "all", label: `Tất cả (${totalTopicsInSub})` },
                 { id: "notes", label: "Bài soạn" },
-                { id: "slides", label: "Slide" },
+                { id: "slides", label: "Tài liệu" },
               ] as const
             ).map((tab) => (
               <button
@@ -1086,7 +1156,7 @@ function UnifiedDocumentsContent() {
             <div className="flex flex-wrap items-center gap-2.5">
               <NotebookPen className="h-4 w-4 text-surgical-600 dark:text-sky-400" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {activeSubject?.name} — Bài soạn &amp; Slide
+                {activeSubject?.name} — Bài soạn &amp; Tài liệu
               </h2>
               {totalTopicsInSub > 0 && (
                 <div className="flex items-center gap-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -1628,10 +1698,12 @@ function UnifiedDocumentsContent() {
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingRes
-                  ? "Chỉnh sửa tài liệu"
-                  : resMode === "slide"
-                  ? "Gắn Slide cho bài học"
-                  : `Thêm sách · ${activeSubject?.name || ""}`}
+                  ? editingRes.resourceType === "book"
+                    ? "Chỉnh sửa sách / giáo trình"
+                    : "Chỉnh sửa tài liệu"
+                  : resMode === "book"
+                  ? `Thêm sách · ${activeSubject?.name || ""}`
+                  : "Thêm tài liệu cho bài học"}
               </h3>
               <button
                 type="button"
@@ -1642,9 +1714,50 @@ function UnifiedDocumentsContent() {
               </button>
             </div>
             <form onSubmit={handleSaveResource} className="space-y-3">
+              {resMode !== "book" && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResMode("video");
+                      setResSourceMode("drive");
+                      setResUploadError(null);
+                    }}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition",
+                      resMode === "video"
+                        ? "bg-white text-rose-700 shadow-xs dark:bg-rose-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    )}
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    Record YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResMode("slide");
+                      setResUploadError(null);
+                    }}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition",
+                      resMode === "slide"
+                        ? "bg-white text-emerald-700 shadow-xs dark:bg-emerald-600 dark:text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    )}
+                  >
+                    <Presentation className="h-3.5 w-3.5" />
+                    Slide (Drive)
+                  </button>
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {resMode === "slide" ? "Tên Slide *" : "Tên Sách / Giáo trình *"}
+                  {resMode === "video"
+                    ? "Tên Record *"
+                    : resMode === "slide"
+                    ? "Tên Slide *"
+                    : "Tên Sách / Giáo trình *"}
                 </label>
                 <input
                   required
@@ -1652,14 +1765,16 @@ function UnifiedDocumentsContent() {
                   value={resTitle}
                   onChange={(e) => setResTitle(e.target.value)}
                   placeholder={
-                    resMode === "slide"
+                    resMode === "video"
+                      ? "VD: Rec (hoặc Rec Y6 - Thầy/Cô ...)"
+                      : resMode === "slide"
                       ? "VD: Slide Áp xe gan (BM Ngoại PNT)"
                       : "VD: Bệnh học Ngoại Tiêu Hóa PNT 2025.pdf"
                   }
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-              {!editingRes && (
+              {!editingRes && resMode !== "video" && (
                 <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] dark:bg-slate-800">
                   <button
                     type="button"
@@ -1695,7 +1810,7 @@ function UnifiedDocumentsContent() {
                 </div>
               )}
 
-              {resSourceMode === "gdrive_upload" && !editingRes ? (
+              {resSourceMode === "gdrive_upload" && !editingRes && resMode !== "video" ? (
                 <div className="space-y-2.5">
                   {!isGoogleDriveConfigured() ? (
                     <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1859,22 +1974,40 @@ function UnifiedDocumentsContent() {
               ) : (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Link Google Drive / URL *
+                    {resMode === "video"
+                      ? "Link Record YouTube / Drive *"
+                      : "Link Google Drive / URL *"}
                   </label>
                   <input
                     required
                     type="text"
                     value={resUrl}
-                    onChange={(e) => setResUrl(e.target.value)}
-                    placeholder="https://drive.google.com/file/d/..."
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setResUrl(val);
+                      if (
+                        resMode === "video" &&
+                        !resTitle.trim() &&
+                        /youtube\.com|youtu\.be/i.test(val)
+                      ) {
+                        setResTitle("Rec");
+                      }
+                    }}
+                    placeholder={
+                      resMode === "video"
+                        ? "https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."
+                        : "https://drive.google.com/file/d/..."
+                    }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Dán sẵn link Google Drive nếu bạn đã tải tài liệu lên Drive trước đó.
+                    {resMode === "video"
+                      ? "Hỗ trợ xem video YouTube (hoặc video Drive) trực tiếp ngay trên web."
+                      : "Hỗ trợ xem trực tiếp Slide / PDF / Google Slides / thư mục Drive ngay trên web."}
                   </p>
                 </div>
               )}
-              {resMode === "slide" && !editingRes && (
+              {(resMode === "slide" || resMode === "video") && !editingRes && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Gắn vào bài học

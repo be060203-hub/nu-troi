@@ -157,7 +157,8 @@ export function DrivePreviewModal() {
               src={embedUrl}
               title={previewResource.title}
               className="h-full w-full border-0"
-              allow="autoplay"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              allowFullScreen
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center p-8 text-center">
