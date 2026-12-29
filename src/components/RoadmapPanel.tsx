@@ -14,7 +14,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import {
+  addDaysISO,
+  cn,
+  formatDateVN,
+  normalizeVN,
+  stripLeadingTopicNumber,
+} from "@/lib/utils";
+import { useStore } from "@/context/StoreContext";
 import {
   DEFAULT_GANTT_BARS,
   NotionRoadmapTimeline,
@@ -42,6 +49,40 @@ interface RoadmapWeek {
   lessons?: string[];
   remain: string;
   done?: boolean;
+}
+
+interface DisplayRoadmapWeek extends RoadmapWeek {
+  syncedFromDeadline?: boolean;
+  shifted?: boolean;
+  deadlineDate?: string;
+  customTypeLabel?: string;
+  syncedTopics?: Array<{ id: string; title: string; done: boolean }>;
+}
+
+function parseRoadmapDateRange(
+  datesStr: string
+): { startISO: string; endISO: string } | null {
+  const m = datesStr.match(
+    /(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*[–-]\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/
+  );
+  if (!m) return null;
+  const sd = parseInt(m[1], 10);
+  const sm = parseInt(m[2], 10);
+  const ed = parseInt(m[4], 10);
+  const em = parseInt(m[5], 10);
+  const ey = parseInt(m[6], 10);
+  const sy = m[3] ? parseInt(m[3], 10) : sm > em ? ey - 1 : ey;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    startISO: `${sy}-${pad(sm)}-${pad(sd)}`,
+    endISO: `${ey}-${pad(em)}-${pad(ed)}`,
+  };
+}
+
+function formatRoadmapDateRange(startISO: string, endISO: string): string {
+  const [, sm, sd] = startISO.split("-");
+  const [ey, em, ed] = endISO.split("-");
+  return `${sd}/${sm} – ${ed}/${em}/${ey}`;
 }
 
 interface RoadmapOverviewPhase {
@@ -655,6 +696,15 @@ const MAT_COLOR: Record<
 };
 
 export function RoadmapPanel() {
+  const {
+    activeMember,
+    myTopics,
+    mySections,
+    mySubjects,
+    getStudyNoteDeadline,
+    getProgress,
+    updateTopicStatus,
+  } = useStore();
   const [data, setData] = useState<RoadmapData>(() =>
     JSON.parse(JSON.stringify(DEFAULT_ROADMAP))
   );
@@ -718,19 +768,239 @@ export function RoadmapPanel() {
     flash("Đã khôi phục lộ trình mặc định");
   };
 
+  const displayWeeks = useMemo<DisplayRoadmapWeek[]>(() => {
+    if (isEditing) return data.weeks;
+
+    const sectionById = new Map(mySections.map((sec) => [sec.id, sec]));
+    const subjectById = new Map(mySubjects.map((sub) => [sub.id, sub]));
+
+    type ScheduledItem = {
+      id: string;
+      title: string;
+      normTitle: string;
+      subjectName: string;
+      isNgoai: boolean;
+      isSan: boolean;
+      done: boolean;
+    };
+
+    const byDeadline = new Map<string, ScheduledItem[]>();
+    const scheduledTitleSet = new Set<string>();
+
+    for (const topic of myTopics) {
+      const dl = getStudyNoteDeadline(topic.id);
+      if (!dl) continue;
+      const sec = sectionById.get(topic.sectionId);
+      const sub = sec ? subjectById.get(sec.subjectId) : undefined;
+      const subName = sub?.name || "Bài học";
+      const normSub = normalizeVN(subName);
+      const isNgoai = normSub.includes("ngoai");
+      const isSan = normSub.includes("san");
+      const prog = activeMember ? getProgress(activeMember.id, topic.id) : null;
+      const isDone =
+        prog?.status === "round_1" ||
+        prog?.status === "round_2" ||
+        prog?.status === "mastered";
+      const normTitle = normalizeVN(stripLeadingTopicNumber(topic.title));
+      scheduledTitleSet.add(normTitle);
+      const list = byDeadline.get(dl) || [];
+      list.push({
+        id: topic.id,
+        title: topic.title,
+        normTitle,
+        subjectName: subName,
+        isNgoai,
+        isSan,
+        done: isDone,
+      });
+      byDeadline.set(dl, list);
+    }
+
+    if (byDeadline.size === 0) {
+      return data.weeks;
+    }
+
+    const sortedDates = Array.from(byDeadline.keys()).sort();
+    const syncedRows: DisplayRoadmapWeek[] = [];
+    let prevEndISO: string | null = null;
+
+    for (let i = 0; i < sortedDates.length; i += 1) {
+      const dateISO = sortedDates[i];
+      const items = byDeadline.get(dateISO) || [];
+      let startISO =
+        prevEndISO && prevEndISO < dateISO
+          ? addDaysISO(prevEndISO, 1)
+          : addDaysISO(dateISO, -6);
+      if (startISO > dateISO) startISO = dateISO;
+      prevEndISO = dateISO;
+
+      const hasNgoai = items.some((it) => it.isNgoai);
+      const hasSan = items.some((it) => it.isSan);
+      const uniqueSubjects = Array.from(new Set(items.map((it) => it.subjectName)));
+
+      let type: WeekType = "san";
+      let customTypeLabel: string | undefined;
+      if (hasNgoai && hasSan) {
+        type = "combo";
+      } else if (hasNgoai) {
+        type = "ngoai";
+      } else if (hasSan) {
+        type = "san";
+      } else {
+        type = uniqueSubjects.length > 1 ? "combo" : "san";
+        customTypeLabel =
+          uniqueSubjects.length === 1 ? uniqueSubjects[0] : "Tổng hợp";
+      }
+
+      const allTopicsDone = items.length > 0 && items.every((it) => it.done);
+      const doneCountInRow = items.filter((it) => it.done).length;
+      const subSummary = uniqueSubjects.join(" + ");
+      const progressSuffix =
+        doneCountInRow > 0 && !allTopicsDone
+          ? ` · xong ${doneCountInRow}/${items.length}`
+          : "";
+
+      syncedRows.push({
+        id: `synced_dl_${dateISO}`,
+        label: `T${i + 1}`,
+        dates: formatRoadmapDateRange(startISO, dateISO),
+        type,
+        phase: "gd1a",
+        content: `Deadline ${formatDateVN(dateISO)} (${items.length} bài · ${subSummary}${progressSuffix})`,
+        lessons: items.map((it) => it.title),
+        remain: "",
+        done: allTopicsDone,
+        syncedFromDeadline: true,
+        deadlineDate: dateISO,
+        customTypeLabel,
+        syncedTopics: items.map((it) => ({
+          id: it.id,
+          title: it.title,
+          done: it.done,
+        })),
+      });
+    }
+
+    // Filter unscheduled lessons from planned weeks & auto-shift colliding weeks
+    let cursorEndISO = sortedDates[sortedDates.length - 1];
+    const upcomingRows: DisplayRoadmapWeek[] = [];
+
+    for (const week of data.weeks) {
+      const origLessons = week.lessons || [];
+      let nextLessons = origLessons;
+      let nextContent = week.content;
+
+      if (origLessons.length > 0) {
+        const remaining = origLessons.filter(
+          (l) => !scheduledTitleSet.has(normalizeVN(stripLeadingTopicNumber(l)))
+        );
+        if (remaining.length === 0) {
+          continue;
+        }
+        nextLessons = remaining;
+        if (remaining.length < origLessons.length) {
+          const baseTitle = week.content.replace(/\s*\([^)]*\)\s*$/, "");
+          nextContent = `${baseTitle} (còn ${remaining.length} bài chưa xếp lịch)`;
+        }
+      }
+
+      const parsed = parseRoadmapDateRange(week.dates);
+      let nextDates = week.dates;
+      let shifted = false;
+
+      if (parsed) {
+        if (parsed.startISO <= cursorEndISO) {
+          const newStart = addDaysISO(cursorEndISO, 1);
+          const newEnd = addDaysISO(newStart, 6);
+          nextDates = formatRoadmapDateRange(newStart, newEnd);
+          cursorEndISO = newEnd;
+          shifted = true;
+        } else {
+          cursorEndISO = parsed.endISO;
+        }
+      } else {
+        const newStart = addDaysISO(cursorEndISO, 1);
+        const newEnd = addDaysISO(newStart, 6);
+        nextDates = formatRoadmapDateRange(newStart, newEnd);
+        cursorEndISO = newEnd;
+        shifted = true;
+      }
+
+      upcomingRows.push({
+        ...week,
+        dates: nextDates,
+        content: nextContent,
+        lessons: nextLessons,
+        shifted,
+      });
+    }
+
+    const combined: DisplayRoadmapWeek[] = [...syncedRows, ...upcomingRows];
+
+    // Re-number T1..TN and compute dynamic Remaining (Ngoại / Sản)
+    let totalNgoai = 0;
+    let totalSan = 0;
+    const rowCounts = combined.map((w) => {
+      if (w.syncedFromDeadline && w.deadlineDate) {
+        const items = byDeadline.get(w.deadlineDate) || [];
+        const n = items.filter((it) => it.isNgoai).length;
+        const sa = items.filter((it) => it.isSan).length;
+        totalNgoai += n;
+        totalSan += sa;
+        return { n, sa };
+      }
+      const cnt = w.lessons?.length || 0;
+      if (w.type === "ngoai") {
+        const realN = (w.lessons || []).filter(
+          (l) => !normalizeVN(l).startsWith("tong on")
+        ).length;
+        totalNgoai += realN;
+        return { n: realN, sa: 0 };
+      }
+      if (w.type === "san") {
+        totalSan += cnt;
+        return { n: 0, sa: cnt };
+      }
+      totalSan += cnt;
+      return { n: 0, sa: cnt };
+    });
+
+    let remN = totalNgoai;
+    let remS = totalSan;
+    return combined.map((w, idx) => {
+      remN = Math.max(0, remN - rowCounts[idx].n);
+      remS = Math.max(0, remS - rowCounts[idx].sa);
+      return {
+        ...w,
+        label: `T${idx + 1}`,
+        phase: remN > 0 || rowCounts[idx].n > 0 ? "gd1a" : "gd1b",
+        remain: `${remN} / ${remS}`,
+      };
+    });
+  }, [
+    isEditing,
+    data.weeks,
+    myTopics,
+    mySections,
+    mySubjects,
+    getStudyNoteDeadline,
+    getProgress,
+    activeMember,
+  ]);
+
   const doneCount = useMemo(
-    () => data.weeks.filter((w) => Boolean(w.done)).length,
-    [data.weeks]
+    () => displayWeeks.filter((w) => Boolean(w.done)).length,
+    [displayWeeks]
   );
-  const totalWeeks = data.weeks.length;
+  const totalWeeks = displayWeeks.length;
   const pct = totalWeeks > 0 ? Math.round((doneCount / totalWeeks) * 100) : 0;
 
   const visibleWeeks = useMemo(() => {
     if (filter === "gd1a" || filter === "gd1b") {
-      return data.weeks.filter((w) => w.phase === filter);
+      return displayWeeks.filter((w) => w.phase === filter);
     }
-    return data.weeks;
-  }, [data.weeks, filter]);
+    return displayWeeks;
+  }, [displayWeeks, filter]);
 
   const showSchedule = ["all", "gd1a", "gd1b", "schedule"].includes(filter);
   const showMaterials = ["all", "materials"].includes(filter);
@@ -1095,11 +1365,12 @@ export function RoadmapPanel() {
                       ? "bg-purple-500/20 text-purple-700 dark:text-purple-300"
                       : "bg-rose-500/15 text-rose-700 dark:text-rose-300";
                   const typeLabel =
-                    week.type === "ngoai"
+                    week.customTypeLabel ||
+                    (week.type === "ngoai"
                       ? "Ngoại"
                       : week.type === "combo"
                       ? "Kết hợp"
-                      : "Sản";
+                      : "Sản");
 
                   return (
                     <tr
@@ -1174,7 +1445,19 @@ export function RoadmapPanel() {
                             className={inputCls}
                           />
                         ) : (
-                          <span className="whitespace-nowrap">{week.dates}</span>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="whitespace-nowrap">{week.dates}</span>
+                            {week.syncedFromDeadline && (
+                              <span className="inline-flex w-fit items-center rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                Đồng bộ deadline
+                              </span>
+                            )}
+                            {week.shifted && !week.syncedFromDeadline && (
+                              <span className="inline-flex w-fit items-center rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                Tự dời lịch
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3 py-2.5 align-top">
@@ -1265,21 +1548,36 @@ export function RoadmapPanel() {
                                   week.done && "line-through opacity-75"
                                 )}
                               >
-                                {week.lessons.map((lesson, lIdx) => (
-                                  <li key={lIdx} className="flex items-start gap-1.5">
-                                    <span
-                                      className={cn(
-                                        "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-                                        week.type === "ngoai"
-                                          ? "bg-sky-400"
-                                          : week.type === "combo"
-                                          ? "bg-purple-400"
-                                          : "bg-rose-400"
+                                {week.lessons.map((lesson, lIdx) => {
+                                  const syncedTopic = week.syncedTopics?.[lIdx];
+                                  return (
+                                    <li key={lIdx} className="flex items-start gap-1.5">
+                                      {syncedTopic?.done ? (
+                                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
+                                      ) : (
+                                        <span
+                                          className={cn(
+                                            "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
+                                            week.type === "ngoai"
+                                              ? "bg-sky-400"
+                                              : week.type === "combo"
+                                              ? "bg-purple-400"
+                                              : "bg-rose-400"
+                                          )}
+                                        />
                                       )}
-                                    />
-                                    <span>{lesson}</span>
-                                  </li>
-                                ))}
+                                      <span
+                                        className={cn(
+                                          syncedTopic?.done &&
+                                            !week.done &&
+                                            "text-emerald-700 line-through dark:text-emerald-400"
+                                        )}
+                                      >
+                                        {lesson}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                           </div>
@@ -1324,16 +1622,45 @@ export function RoadmapPanel() {
                           <input
                             type="checkbox"
                             checked={Boolean(week.done)}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextChecked = e.target.checked;
+                              if (week.syncedFromDeadline && week.syncedTopics) {
+                                week.syncedTopics.forEach((st) => {
+                                  const curStatus = activeMember
+                                    ? getProgress(activeMember.id, st.id)?.status
+                                    : "not_started";
+                                  if (nextChecked) {
+                                    if (
+                                      !curStatus ||
+                                      curStatus === "not_started" ||
+                                      curStatus === "in_progress"
+                                    ) {
+                                      updateTopicStatus(st.id, "round_1");
+                                    }
+                                  } else if (
+                                    curStatus === "round_1" ||
+                                    curStatus === "round_2" ||
+                                    curStatus === "mastered"
+                                  ) {
+                                    updateTopicStatus(st.id, "not_started");
+                                  }
+                                });
+                                flash(
+                                  nextChecked
+                                    ? "Đã đánh dấu hoàn thành & đồng bộ sang Tài liệu"
+                                    : "Đã bỏ tích hoàn thành & đồng bộ sang Tài liệu"
+                                );
+                                return;
+                              }
                               commitChange((prev) => ({
                                 ...prev,
                                 weeks: prev.weeks.map((w) =>
                                   w.id === week.id
-                                    ? { ...w, done: e.target.checked }
+                                    ? { ...w, done: nextChecked }
                                     : w
                                 ),
-                              }))
-                            }
+                              }));
+                            }}
                             className="h-4 w-4 cursor-pointer rounded accent-emerald-500"
                           />
                         )}
