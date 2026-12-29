@@ -248,8 +248,8 @@ Skill này chuyển đổi toàn bộ tài liệu người dùng gửi từ Goog
 
 ## 2. Nguyên tắc xử lý nguồn tài liệu người dùng gửi
 
-- **Ưu tiên nguồn đề, đáp án và tài liệu có sẵn trong Drive**: Sử dụng trực tiếp dữ liệu người dùng gửi; nếu nguồn đã có đủ câu hỏi, nguồn đề, đáp án và giải thích thì chuẩn hóa đúng định dạng \`.md\` và kiểm tra lại độ chính xác với giáo trình/slide nếu được cung cấp.
-- **Lọc trùng và ưu tiên đề mới nhất**: Nếu gom từ nhiều đề gốc, ưu tiên đề mới nhất trước; câu trùng nhau chỉ giữ 1 bản đầy đủ nhất từ đề mới nhất.
+- **Tổng hợp toàn bộ đề trong link Drive người dùng gửi**: Xem toàn bộ thư mục/link Drive người dùng cung cấp là kho đề chính thức của đúng môn học đó (không tự ý loại bỏ file với suy đoán môn khác). Quét đầy đủ mọi file đề trong Drive (kể cả Google Docs, \`.docx\`, \`.pdf\`, \`.md\` và cả PDF dạng ảnh chụp/Google Form cần OCR) — chỉ cần có câu thuộc bài người dùng yêu cầu là tổng hợp đủ, đồng thời đối chiếu đáp án độc lập theo giáo trình/slide chính gốc.
+- **Xếp câu trùng nối tiếp nhau — Chỉ bỏ bớt khi trùng lặp quá nhiều lần**: Giữ lại và xếp nối tiếp liền kề nhau các câu trùng/biến thể (nhất là các bản đổi chữ, đổi phương án nhiễu hoặc đổi kiểu hỏi) với bản mới nhất/đầy đủ nhất đứng trước để người dùng tự kiểm tra; chỉ bỏ bớt bản dư thừa khi một câu bị trùng lặp quá nhiều lần giống hệt nhau nguyên văn (từ 3 bản y hệt trở lên: giữ 1–2 bản mới nhất/đầy đủ nhất và ghi gộp toàn bộ nguồn trùng vào dòng \`- Nguồn đề:\`).
 - **Giữ nguyên văn 100% đề gốc**: Không tự ý sửa chữ trong câu dẫn và các phương án \`A\`, \`B\`, \`C\`, \`D\` (hỗ trợ cả phương án \`E\` nếu đề gốc có 5 phương án), không đảo thứ tự đáp án. Xóa bỏ các dấu khoanh sẵn hoặc ghi chú lộ đáp án trong phương án.
 - **Tách rõ 2 loại nguồn**:
   - Trên đầu file (\`- Nguồn đề tổng hợp:\`): chỉ liệt kê các link Google Drive của file đề gốc dạng \`  - [Tên đề gốc](link Drive)\`. Không trộn link giáo trình/slide vào mục này.
