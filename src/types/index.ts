@@ -210,6 +210,7 @@ export interface StudyNote {
   topicId: string;
   track: StudyTrack;
   assigneeId?: string | null;
+  examAssigneeId?: string | null;
   sections: NoteSection[];
   updatedBy?: string | null;
   updatedAt: string;

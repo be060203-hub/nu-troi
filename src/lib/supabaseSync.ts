@@ -67,6 +67,47 @@ function normalizeResourceTrack(raw?: string | null): ResourceTrack {
 const CLINIC_ASSIGNEE_TAG_RE = /\[assignee:([^\]]+)\]\s*/;
 const CLINIC_TRACK_TAG_RE = /\[track:(noi|ngoai|y5)\]\s*/;
 
+const EXAM_ASSIGNEE_META_SECTION_ID = "__meta_exam_assignee__";
+
+function encodeStudyNoteSections(
+  sections: NoteSection[],
+  examAssigneeId?: string | null
+): NoteSection[] {
+  const clean = (Array.isArray(sections) ? sections : []).filter(
+    (s) => s.id !== EXAM_ASSIGNEE_META_SECTION_ID
+  );
+  if (examAssigneeId === undefined) return clean;
+  return [
+    ...clean,
+    {
+      id: EXAM_ASSIGNEE_META_SECTION_ID,
+      title: "",
+      contentHtml: examAssigneeId ? examAssigneeId.trim() : "",
+      revisions: [],
+    },
+  ];
+}
+
+function decodeStudyNoteSections(raw: unknown): {
+  sections: NoteSection[];
+  examAssigneeId?: string | null;
+} {
+  if (!Array.isArray(raw)) {
+    return { sections: [] };
+  }
+  const sections: NoteSection[] = [];
+  let examAssigneeId: string | null | undefined = undefined;
+  for (const item of raw as NoteSection[]) {
+    if (item && item.id === EXAM_ASSIGNEE_META_SECTION_ID) {
+      const val = typeof item.contentHtml === "string" ? item.contentHtml.trim() : "";
+      examAssigneeId = val || null;
+    } else if (item) {
+      sections.push(item);
+    }
+  }
+  return { sections, examAssigneeId };
+}
+
 export function encodeClinicTarget(
   targetLecturer: string,
   assignedTo?: string | null,
@@ -340,15 +381,19 @@ export async function fetchWorkspaceFromSupabase(
     createdBy: r.created_by || null,
   }));
 
-  const studyNotes: StudyNote[] = (studyNotesRes.data || []).map((r) => ({
-    id: r.id,
-    topicId: r.topic_id,
-    track: normalizeStudyTrack(r.track),
-    assigneeId: r.assignee_id || null,
-    sections: Array.isArray(r.sections) ? (r.sections as NoteSection[]) : [],
-    updatedBy: r.updated_by || null,
-    updatedAt: r.updated_at || new Date().toISOString(),
-  }));
+  const studyNotes: StudyNote[] = (studyNotesRes.data || []).map((r) => {
+    const decoded = decodeStudyNoteSections(r.sections);
+    return {
+      id: r.id,
+      topicId: r.topic_id,
+      track: normalizeStudyTrack(r.track),
+      assigneeId: r.assignee_id || null,
+      examAssigneeId: decoded.examAssigneeId,
+      sections: decoded.sections,
+      updatedBy: r.updated_by || null,
+      updatedAt: r.updated_at || new Date().toISOString(),
+    };
+  });
 
   const settings: WorkspaceSettings | null = settingsRes.data
     ? {
@@ -589,7 +634,7 @@ export async function seedWorkspaceToSupabase(
         topic_id: n.topicId,
         track: n.track,
         assignee_id: safeUuid(n.assigneeId),
-        sections: n.sections,
+        sections: encodeStudyNoteSections(n.sections, n.examAssigneeId),
         updated_by: safeUuid(n.updatedBy, actorId),
         updated_at: n.updatedAt || new Date().toISOString(),
       })),
@@ -1257,7 +1302,7 @@ export async function upsertStudyNoteRow(
       topic_id: note.topicId,
       track: note.track,
       assignee_id: safeUuid(note.assigneeId),
-      sections: note.sections,
+      sections: encodeStudyNoteSections(note.sections, note.examAssigneeId),
       updated_by: safeUuid(note.updatedBy, currentUserId),
       updated_at: note.updatedAt || new Date().toISOString(),
     },

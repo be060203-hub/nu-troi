@@ -349,6 +349,8 @@ export interface StoreContextValue {
   ) => void;
   replaceStudyNoteSections: (topicId: string, sections: NoteSection[]) => void;
   setStudyNoteAssignee: (topicId: string, assigneeId: string | null) => void;
+  setExamTopicAssignee: (topicId: string, assigneeId: string | null) => void;
+  setDefaultTopicAssignees: (topicId: string, assigneeId: string | null) => void;
   setStudyNoteDeadline: (topicId: string, deadlineISO: string | null) => void;
   getStudyNoteDeadline: (topicId: string) => string | null;
 
@@ -1042,9 +1044,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const visibleTimelineEvents = useMemo(() => {
     const noteAssigneeByTopic = new Map<string, string | null>();
+    const examAssigneeByTopic = new Map<string, string | null>();
     for (const n of state.studyNotes) {
       if (n.track === activeTrack) {
         noteAssigneeByTopic.set(n.topicId, n.assigneeId || null);
+        examAssigneeByTopic.set(
+          n.topicId,
+          n.examAssigneeId !== undefined
+            ? n.examAssigneeId || null
+            : n.assigneeId || null
+        );
       }
     }
 
@@ -1103,9 +1112,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!noteDate) continue;
       const subjectId = sectionById.get(topic.sectionId)?.subjectId || null;
 
-      // 1) Personal exam deadline = noteDeadline - 3 ngày (only for assigned member)
-      const assigneeId = noteAssigneeByTopic.get(topic.id);
-      if (assigneeId === activeMemberId) {
+      // 1) Personal exam deadline = noteDeadline - 3 ngày (for exam assignee, independent from study note)
+      const examAssigneeId = examAssigneeByTopic.get(topic.id);
+      if (examAssigneeId === activeMemberId) {
         const examDate = addDaysISO(noteDate, -3);
         derivedEvents.push({
           id: `te_auto_exam_dl_${topic.id}_${activeTrack}`,
@@ -2814,6 +2823,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       upsertStudyNote({
         ...base,
         assigneeId,
+        // Freeze current exam assignee on first independent edit so future changes stay decoupled
+        examAssigneeId:
+          base.examAssigneeId !== undefined
+            ? base.examAssigneeId
+            : base.assigneeId ?? null,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  const setExamTopicAssignee = useCallback(
+    (topicId: string, assigneeId: string | null) => {
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        examAssigneeId: assigneeId,
+        updatedBy: activeMemberId,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, createInitialStudyNote, upsertStudyNote]
+  );
+
+  // Used when setting deadlines so both study note & exam question bank share the same default assignee
+  const setDefaultTopicAssignees = useCallback(
+    (topicId: string, assigneeId: string | null) => {
+      const base =
+        stateRef.current.studyNotes.find(
+          (n) => n.topicId === topicId && n.track === activeTrack
+        ) || createInitialStudyNote(topicId, activeTrack);
+      const now = new Date().toISOString();
+      upsertStudyNote({
+        ...base,
+        assigneeId,
+        examAssigneeId: assigneeId,
         updatedBy: activeMemberId,
         updatedAt: now,
       });
@@ -3333,6 +3383,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     reorderStudyNoteSection,
     replaceStudyNoteSections,
     setStudyNoteAssignee,
+    setExamTopicAssignee,
+    setDefaultTopicAssignees,
     setStudyNoteDeadline,
     getStudyNoteDeadline,
     updateMemberProfile,

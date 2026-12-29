@@ -106,6 +106,7 @@ function UnifiedDocumentsContent() {
     updateTopicStatus,
     getStudyNote,
     setStudyNoteAssignee,
+    setDefaultTopicAssignees,
     getStudyNoteDeadline,
     setStudyNoteDeadline,
     addSection,
@@ -425,8 +426,8 @@ function UnifiedDocumentsContent() {
     });
     Object.entries(deadlineAssigneeMap).forEach(([tid, nextAssigneeId]) => {
       const currentAssigneeId = getStudyNote(tid, activeTrack)?.assigneeId || "";
-      if (nextAssigneeId !== currentAssigneeId) {
-        setStudyNoteAssignee(tid, nextAssigneeId || null);
+      if (nextAssigneeId !== currentAssigneeId || (deadlineSelectedIds.has(tid) && nextAssigneeId !== (getStudyNote(tid, activeTrack)?.examAssigneeId !== undefined ? getStudyNote(tid, activeTrack)?.examAssigneeId || "" : currentAssigneeId))) {
+        setDefaultTopicAssignees(tid, nextAssigneeId || null);
       }
     });
     setDeadlineModalOpen(false);
@@ -2023,7 +2024,7 @@ function UnifiedDocumentsContent() {
               </button>
             </div>
             <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
-              Chọn ngày deadline, tick các bài cần hoàn thành và phân công người soạn từng bài — tự động đồng bộ sang <strong>Đề thi theo bài</strong>, <strong>Lịch</strong> và <strong>Lộ trình</strong>.
+              Chọn ngày deadline, tick các bài cần hoàn thành và phân công mặc định cho cả <strong>Bài soạn</strong> & <strong>Đề thi</strong> (sau đó vẫn có thể đổi riêng từng bên cho 2 người khác nhau).
             </p>
             <form onSubmit={handleSaveBatchDeadline} className="flex min-h-0 flex-1 flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">

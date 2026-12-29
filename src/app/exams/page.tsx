@@ -191,7 +191,7 @@ function ExamsPageContent() {
     getExamDeadline,
     setExamDeadline,
     getStudyNote,
-    setStudyNoteAssignee,
+    setExamTopicAssignee,
     getStudyNoteDeadline,
     setStudyNoteDeadline,
     getProgress,
@@ -1238,8 +1238,12 @@ function ExamsPageContent() {
     const isExpanded = Boolean(expandedTopics[topic.id]);
     const prog = getProgress(activeMember.id, topic.id);
     const note = getStudyNote(topic.id, activeTrack);
-    const assignee = note?.assigneeId
-      ? state.members.find((m) => m.id === note.assigneeId) || null
+    const examAssigneeId =
+      note?.examAssigneeId !== undefined
+        ? note.examAssigneeId || null
+        : note?.assigneeId || null;
+    const assignee = examAssigneeId
+      ? state.members.find((m) => m.id === examAssigneeId) || null
       : null;
     const noteDeadline = getStudyNoteDeadline(topic.id);
     const topicDeadline = noteDeadline ? addDaysISO(noteDeadline, -3) : null;
@@ -1375,7 +1379,7 @@ function ExamsPageContent() {
           </div>
 
           <div className="flex flex-wrap shrink-0 items-center gap-1.5 pl-6 sm:pl-0">
-            {/* Compact Colored Assignee Icon (synced with Tài liệu) */}
+            {/* Compact Colored Assignee Icon (independent from Bài soạn) */}
             <div
               className={cn(
                 "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition",
@@ -1400,9 +1404,9 @@ function ExamsPageContent() {
               <select
                 value={assignee?.id || ""}
                 onChange={(e) =>
-                  setStudyNoteAssignee(topic.id, e.target.value || null)
+                  setExamTopicAssignee(topic.id, e.target.value || null)
                 }
-                aria-label="Phân công người phụ trách bài học"
+                aria-label="Phân công người soạn đề thi (độc lập với bài soạn)"
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
                 <option value="">Chưa phân công</option>
