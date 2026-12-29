@@ -1814,6 +1814,7 @@ export function sanitizePastedHtml(
     const dataWidth = el.getAttribute("data-width") || htmlEl.style?.width || "";
     const dataTypeAttr = el.getAttribute("data-type");
     const dataCheckedAttr = el.getAttribute("data-checked");
+    const dataIndentAttr = el.getAttribute("data-indent");
     const inputTypeAttr = el.getAttribute("type");
     const isInputChecked =
       tag === "INPUT" &&
@@ -1830,6 +1831,9 @@ export function sanitizePastedHtml(
       el.setAttribute("rel", "noopener noreferrer");
     }
 
+    if (tag === "P" && dataIndentAttr) {
+      el.setAttribute("data-indent", dataIndentAttr);
+    }
     if (tag === "UL" && dataTypeAttr === "taskList") {
       el.setAttribute("data-type", "taskList");
     }

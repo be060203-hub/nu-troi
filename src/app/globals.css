@@ -234,6 +234,56 @@
   margin: 0.12em 0;
 }
 
+/* Paragraph Indentation (aligned with bullet/list nesting levels) */
+.notion-note-prose p[data-indent="1"],
+.ProseMirror p[data-indent="1"] {
+  padding-left: 1.35rem;
+}
+.notion-note-prose p[data-indent="2"],
+.ProseMirror p[data-indent="2"] {
+  padding-left: 2.8rem;
+}
+.notion-note-prose p[data-indent="3"],
+.ProseMirror p[data-indent="3"] {
+  padding-left: 4.25rem;
+}
+.notion-note-prose p[data-indent="4"],
+.ProseMirror p[data-indent="4"] {
+  padding-left: 5.7rem;
+}
+.notion-note-prose p[data-indent="5"],
+.ProseMirror p[data-indent="5"] {
+  padding-left: 7.15rem;
+}
+.notion-note-prose p[data-indent="6"],
+.ProseMirror p[data-indent="6"] {
+  padding-left: 8.6rem;
+}
+.notion-note-prose li > p[data-indent="1"],
+.ProseMirror li > p[data-indent="1"] {
+  padding-left: 1.45rem;
+}
+.notion-note-prose li > p[data-indent="2"],
+.ProseMirror li > p[data-indent="2"] {
+  padding-left: 2.9rem;
+}
+.notion-note-prose li > p[data-indent="3"],
+.ProseMirror li > p[data-indent="3"] {
+  padding-left: 4.35rem;
+}
+.notion-note-prose li > p[data-indent="4"],
+.ProseMirror li > p[data-indent="4"] {
+  padding-left: 5.8rem;
+}
+.notion-note-prose li > p[data-indent="5"],
+.ProseMirror li > p[data-indent="5"] {
+  padding-left: 7.25rem;
+}
+.notion-note-prose li > p[data-indent="6"],
+.ProseMirror li > p[data-indent="6"] {
+  padding-left: 8.7rem;
+}
+
 .notion-note-prose table,
 .ProseMirror table {
   border-collapse: collapse;

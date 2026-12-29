@@ -117,6 +117,29 @@ export const BlockEnterBehaviorExtension = Extension.create({
   name: "blockEnterBehavior",
   priority: 1000,
 
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph"],
+        attributes: {
+          indent: {
+            default: 0,
+            parseHTML: (element) => {
+              const raw = element.getAttribute("data-indent");
+              const n = raw ? parseInt(raw, 10) : 0;
+              return Number.isFinite(n) && n > 0 ? Math.min(6, n) : 0;
+            },
+            renderHTML: (attributes) => {
+              const level = Number(attributes.indent) || 0;
+              if (level <= 0) return {};
+              return { "data-indent": String(Math.min(6, level)) };
+            },
+          },
+        },
+      },
+    ];
+  },
+
   addKeyboardShortcuts() {
     return {
       "Shift-Enter": ({ editor }) => {
@@ -130,134 +153,55 @@ export const BlockEnterBehaviorExtension = Extension.create({
         const { $from } = selection;
         if ($from.parentOffset !== 0) return false;
 
-        // At the start of a list item / sub-item: handle ONLY this item cleanly
-        // so bullets below NEVER jump, shift indentation, or get swallowed.
+        const TextSel = selection.constructor as unknown as {
+          near: (pos: ReturnType<typeof state.tr.doc.resolve>) => typeof selection;
+        };
+
+        // Case A: Paragraph with explicit indent > 0 -> step back 1 indent level
+        if (
+          $from.parent.type.name === "paragraph" &&
+          (Number($from.parent.attrs?.indent) || 0) > 0
+        ) {
+          const curIndent = Number($from.parent.attrs?.indent) || 0;
+          const paraPos = $from.before($from.depth);
+          const tr = state.tr.setNodeMarkup(paraPos, undefined, {
+            ...$from.parent.attrs,
+            indent: Math.max(0, curIndent - 1),
+          });
+          tr.setSelection(
+            TextSel.near(tr.doc.resolve(Math.min(paraPos + 1, tr.doc.content.size)))
+          );
+          editor.view.dispatch(tr.scrollIntoView());
+          return true;
+        }
+
+        // Inspect enclosing listItem / taskItem (stopping at isolating containers)
         for (let d = $from.depth - 1; d >= 1; d--) {
           const node = $from.node(d);
           const name = node.type.name;
           if (name === "listItem" || name === "taskItem") {
-            if (d === $from.depth - 1 && $from.index(d) === 0) {
-              const listDepth = d - 1;
-              if (listDepth < 1) return false;
-              const listNode = $from.node(listDepth);
-              const listName = listNode.type.name;
-              if (
-                listName !== "bulletList" &&
-                listName !== "orderedList" &&
-                listName !== "taskList"
-              ) {
-                return false;
-              }
+            if (d !== $from.depth - 1) return false;
+            const listDepth = d - 1;
+            if (listDepth < 1) return false;
+            const listNode = $from.node(listDepth);
+            const listName = listNode.type.name;
+            if (
+              listName !== "bulletList" &&
+              listName !== "orderedList" &&
+              listName !== "taskList"
+            ) {
+              return false;
+            }
 
-              const itemIndex = $from.index(listDepth);
-              const itemStart = $from.before(d);
-              const itemEnd = $from.after(d);
-              const listStart = $from.before(listDepth);
-              const listEnd = $from.after(listDepth);
-              const isEmptySinglePara =
-                node.childCount === 1 &&
-                $from.parent.type.name === "paragraph" &&
-                $from.parent.content.size === 0;
-              const TextSel = selection.constructor as unknown as {
-                near: (pos: ReturnType<typeof state.tr.doc.resolve>) => typeof selection;
-              };
+            const childIndexInItem = $from.index(d);
+            const itemIndex = $from.index(listDepth);
+            const listStart = $from.before(listDepth);
+            const listEnd = $from.after(listDepth);
 
-              // Case 1: Empty bullet/task line -> delete ONLY this line
-              if (isEmptySinglePara) {
-                if (listNode.childCount > 1) {
-                  let targetPos = itemStart + 2;
-                  if (itemIndex > 0) {
-                    const prevSibling = listNode.child(itemIndex - 1);
-                    let walkNode: typeof prevSibling | null = prevSibling;
-                    let walkPos = itemStart - prevSibling.nodeSize;
-                    while (walkNode && !walkNode.isTextblock && walkNode.childCount > 0) {
-                      let offset = 1;
-                      for (let i = 0; i < walkNode.childCount - 1; i += 1) {
-                        offset += walkNode.child(i).nodeSize;
-                      }
-                      walkPos += offset;
-                      walkNode = walkNode.lastChild;
-                    }
-                    if (walkNode && walkNode.isTextblock) {
-                      targetPos = walkPos + 1 + walkNode.content.size;
-                    }
-                  }
-                  const tr = state.tr.delete(itemStart, itemEnd);
-                  tr.setSelection(
-                    TextSel.near(
-                      tr.doc.resolve(Math.min(Math.max(1, targetPos), tr.doc.content.size))
-                    )
-                  );
-                  tr.setStoredMarks([]);
-                  editor.view.dispatch(tr.scrollIntoView());
-                  return true;
-                }
-
-                // Only 1 empty item in this list
-                const parentListDepth = listDepth - 1;
-                const parentContainer = parentListDepth >= 1 ? $from.node(parentListDepth) : null;
-                if (
-                  parentContainer &&
-                  (parentContainer.type.name === "listItem" ||
-                    parentContainer.type.name === "taskItem")
-                ) {
-                  // Nested empty sub-list -> remove sub-list, move cursor to end of parent item's paragraph
-                  const tr = state.tr.delete(listStart, listEnd);
-                  const targetPos = Math.max(1, listStart - 1);
-                  tr.setSelection(
-                    TextSel.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)))
-                  );
-                  tr.setStoredMarks([]);
-                  editor.view.dispatch(tr.scrollIntoView());
-                  return true;
-                }
-
-                // Top-level list with 1 empty item -> convert to clean empty paragraph
-                const paraType = state.schema.nodes.paragraph;
-                if (paraType) {
-                  const tr = state.tr.replaceWith(listStart, listEnd, paraType.create());
-                  tr.setSelection(
-                    TextSel.near(tr.doc.resolve(Math.min(listStart + 1, tr.doc.content.size)))
-                  );
-                  tr.setStoredMarks([]);
-                  editor.view.dispatch(tr.scrollIntoView());
-                  return true;
-                }
-                return false;
-              }
-
-              // Case 2: Non-empty item at offset 0 -> outdent ONLY this item,
-              // keeping following siblings at their exact current indentation/list.
-              const parentListDepth = listDepth - 1;
-              const parentContainer = parentListDepth >= 1 ? $from.node(parentListDepth) : null;
-              const isNested =
-                Boolean(parentContainer) &&
-                (parentContainer!.type.name === "listItem" ||
-                  parentContainer!.type.name === "taskItem") &&
-                parentListDepth >= 2;
-
-              if (isNested && parentContainer) {
-                // Remove ONLY this item from nested list and insert it right after parentContainer
-                // in the outer list, leaving sibling items untouched in the nested list.
-                const outerItemEnd = $from.after(parentListDepth);
-                const tr = state.tr;
-                if (listNode.childCount === 1) {
-                  tr.delete(listStart, listEnd);
-                } else {
-                  tr.delete(itemStart, itemEnd);
-                }
-                const mappedInsertPos = tr.mapping.map(outerItemEnd);
-                tr.insert(mappedInsertPos, node);
-                tr.setSelection(
-                  TextSel.near(
-                    tr.doc.resolve(Math.min(mappedInsertPos + 2, tr.doc.content.size))
-                  )
-                );
-                editor.view.dispatch(tr.scrollIntoView());
-                return true;
-              }
-
-              // Top-level non-empty item: split list cleanly into [before?, itemChildren..., after?]
+            // Case B: First block of a bullet/numbered/task item (empty OR non-empty):
+            // Remove ONLY the bullet/number marker while preserving the exact indentation
+            // (indent: 1). Never insert into an outer orderedList or disrupt numbering.
+            if (childIndexInItem === 0) {
               const beforeItems: typeof node[] = [];
               const afterItems: typeof node[] = [];
               for (let i = 0; i < listNode.childCount; i += 1) {
@@ -271,11 +215,28 @@ export const BlockEnterBehaviorExtension = Extension.create({
                 replacement.push(beforeList);
                 cursorOffset += beforeList.nodeSize;
               }
-              node.forEach((child) => {
-                replacement.push(child);
+              node.forEach((child, _offset, idx) => {
+                if (idx === 0 && child.type.name === "paragraph") {
+                  replacement.push(
+                    child.type.create(
+                      { ...child.attrs, indent: 1 },
+                      child.content,
+                      child.marks
+                    )
+                  );
+                } else {
+                  replacement.push(child);
+                }
               });
               if (afterItems.length > 0) {
-                const afterList = listNode.type.create(listNode.attrs, afterItems);
+                const afterAttrs =
+                  listName === "orderedList"
+                    ? {
+                        ...listNode.attrs,
+                        start: (Number(listNode.attrs?.start) || 1) + beforeItems.length,
+                      }
+                    : listNode.attrs;
+                const afterList = listNode.type.create(afterAttrs, afterItems);
                 replacement.push(afterList);
               }
               const tr = state.tr.replaceWith(listStart, listEnd, replacement);
@@ -284,8 +245,87 @@ export const BlockEnterBehaviorExtension = Extension.create({
                   tr.doc.resolve(Math.min(listStart + cursorOffset, tr.doc.content.size))
                 )
               );
+              tr.setStoredMarks([]);
               editor.view.dispatch(tr.scrollIntoView());
               return true;
+            }
+
+            // Case C: Continuation paragraph inside a listItem with indent === 0:
+            // Step out 1 more indentation level (without turning into a bullet/number).
+            if ($from.parent.type.name === "paragraph" && childIndexInItem > 0) {
+              const curPara = $from.parent;
+              const isLastChildOfItem = childIndexInItem === node.childCount - 1;
+
+              if (isLastChildOfItem) {
+                const keptChildren: typeof node[] = [];
+                for (let i = 0; i < node.childCount - 1; i += 1) {
+                  keptChildren.push(node.child(i));
+                }
+                const updatedItem = node.type.create(node.attrs, keptChildren, node.marks);
+                const beforeItems: typeof node[] = [];
+                const afterItems: typeof node[] = [];
+                for (let i = 0; i < listNode.childCount; i += 1) {
+                  if (i < itemIndex) beforeItems.push(listNode.child(i));
+                  else if (i === itemIndex) beforeItems.push(updatedItem);
+                  else afterItems.push(listNode.child(i));
+                }
+                const replacement: typeof node[] = [];
+                const beforeList = listNode.type.create(listNode.attrs, beforeItems);
+                replacement.push(beforeList);
+                const liftedPara = curPara.type.create(
+                  { ...curPara.attrs, indent: 0 },
+                  curPara.content,
+                  curPara.marks
+                );
+                replacement.push(liftedPara);
+                if (afterItems.length > 0) {
+                  const afterAttrs =
+                    listName === "orderedList"
+                      ? {
+                          ...listNode.attrs,
+                          start: (Number(listNode.attrs?.start) || 1) + beforeItems.length,
+                        }
+                      : listNode.attrs;
+                  replacement.push(listNode.type.create(afterAttrs, afterItems));
+                }
+                const tr = state.tr.replaceWith(listStart, listEnd, replacement);
+                const cursorPos = listStart + beforeList.nodeSize + 1;
+                tr.setSelection(
+                  TextSel.near(tr.doc.resolve(Math.min(cursorPos, tr.doc.content.size)))
+                );
+                editor.view.dispatch(tr.scrollIntoView());
+                return true;
+              }
+
+              // If there are following siblings inside this listItem, merge up into
+              // the previous sibling inside the same listItem so nothing below jumps.
+              const prevChild = node.child(childIndexInItem - 1);
+              const curFrom = $from.before($from.depth);
+              const curTo = $from.after($from.depth);
+              let walkNode: typeof prevChild | null = prevChild;
+              let walkPos = curFrom - prevChild.nodeSize;
+              while (walkNode && !walkNode.isTextblock && walkNode.childCount > 0) {
+                let offset = 1;
+                for (let i = 0; i < walkNode.childCount - 1; i += 1) {
+                  offset += walkNode.child(i).nodeSize;
+                }
+                walkPos += offset;
+                walkNode = walkNode.lastChild;
+              }
+              if (walkNode && walkNode.isTextblock) {
+                const targetEndPos = walkPos + 1 + walkNode.content.size;
+                const tr = state.tr.delete(curFrom, curTo);
+                if (curPara.content.size > 0) {
+                  tr.insert(targetEndPos, curPara.content);
+                }
+                tr.setSelection(
+                  TextSel.near(
+                    tr.doc.resolve(Math.min(targetEndPos, tr.doc.content.size))
+                  )
+                );
+                editor.view.dispatch(tr.scrollIntoView());
+                return true;
+              }
             }
             return false;
           }
@@ -300,14 +340,19 @@ export const BlockEnterBehaviorExtension = Extension.create({
           }
         }
 
-        // Once completely outdented into a plain paragraph (no bullet/indent left),
-        // pressing Backspace at offset 0 jumps/merges back up into the last bullet above.
+        // Case D: Completely outdented plain paragraph (indent === 0) outside lists:
+        // Pressing Backspace at offset 0 jumps/merges up into the last line above
+        // (and rejoins split lists of the same type cleanly).
         if ($from.parent.type.name === "paragraph" && $from.depth >= 1) {
           const parentDepth = $from.depth - 1;
           const parent = $from.node(parentDepth);
           const indexInParent = $from.index(parentDepth);
           if (indexInParent > 0) {
             const prevSibling = parent.child(indexInParent - 1);
+            const nextSibling =
+              indexInParent + 1 < parent.childCount
+                ? parent.child(indexInParent + 1)
+                : null;
             if (
               prevSibling.type.name === "bulletList" ||
               prevSibling.type.name === "orderedList" ||
@@ -333,9 +378,16 @@ export const BlockEnterBehaviorExtension = Extension.create({
                 if (curContent.size > 0) {
                   tr.insert(targetEndPos, curContent);
                 }
-                const TextSel = selection.constructor as unknown as {
-                  near: (pos: ReturnType<typeof tr.doc.resolve>) => typeof selection;
-                };
+                if (nextSibling && nextSibling.type.name === prevSibling.type.name) {
+                  const joinPos = tr.mapping.map(curTo);
+                  if (joinPos > 0 && joinPos < tr.doc.content.size) {
+                    try {
+                      tr.join(joinPos);
+                    } catch {
+                      // ignore if nodes cannot be joined
+                    }
+                  }
+                }
                 tr.setSelection(
                   TextSel.near(
                     tr.doc.resolve(Math.min(targetEndPos, tr.doc.content.size))
@@ -357,8 +409,8 @@ export const BlockEnterBehaviorExtension = Extension.create({
         if ($from.parent.type.name === "codeBlock") return false;
         if ($from.parent.type.name === "toggleSummary") return false;
 
-        // Inside an empty bullet / task item: pressing Enter creates another bullet/task
-        // below (double bullet) rather than auto-exiting the list; Backspace handles outdenting.
+        // Inside an empty bullet / numbered / task item: pressing Enter continues
+        // the same bullet/list item below rather than auto-exiting the list.
         if (
           $from.parent.type.name === "paragraph" &&
           $from.parent.content.size === 0 &&
