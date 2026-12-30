@@ -227,7 +227,7 @@ ${STUDY_NOTE_MD_TEMPLATE.trim()}
 
 export const AI_SKILL_DE_THI_MD = `---
 name: de-moi-hlh
-description: "Tổng hợp và định dạng lại đề thi BSNT từ Google Drive (đề thi, nguồn đề, đáp án, giáo trình, slide) thành 1 file Markdown (.md) chuẩn duy nhất để import lên web Nụ Trối cho cả 3 kiểu: đề 1 bài, đề cả môn sắp xếp theo nhiều bài, và đề cả môn liền mạch. Sử dụng khi người dùng gọi de moi HLH, yêu cầu tạo đề mới, tổng hợp đề theo bài hoặc đề cả môn để up lên web Nụ Trối."
+description: "Tổng hợp và định dạng lại đề thi BSNT từ Google Drive (đề thi, nguồn đề, đáp án, giáo trình, slide) thành 1 file Markdown (.md) chuẩn duy nhất để import lên web Nụ Trối cho cả 3 kiểu: đề 1 bài, đề cả môn sắp xếp theo nhiều bài, và đề cả môn liền mạch; giữ trọn bộ chùm câu tình huống liên hoàn đúng thứ tự đề gốc. Sử dụng khi người dùng gọi de moi HLH, yêu cầu tạo đề mới, tổng hợp đề theo bài hoặc đề cả môn để up lên web Nụ Trối."
 ---
 # de moi HLH - Tạo đề thi mới chuẩn Import Web Nụ Trối (.md)
 
@@ -248,8 +248,9 @@ Skill này chuyển đổi toàn bộ tài liệu người dùng gửi từ Goog
 
 ## 2. Nguyên tắc xử lý nguồn tài liệu người dùng gửi
 
-- **Tổng hợp toàn bộ đề trong link Drive người dùng gửi**: Xem toàn bộ thư mục/link Drive người dùng cung cấp là kho đề chính thức của đúng môn học đó (không tự ý loại bỏ file với suy đoán môn khác). Quét đầy đủ mọi file đề trong Drive (kể cả Google Docs, \`.docx\`, \`.pdf\`, \`.md\` và cả PDF dạng ảnh chụp/Google Form cần OCR) — chỉ cần có câu thuộc bài người dùng yêu cầu là tổng hợp đủ, đồng thời đối chiếu đáp án độc lập theo giáo trình/slide chính gốc.
-- **Xếp câu trùng nối tiếp nhau — Chỉ bỏ bớt khi trùng lặp quá nhiều lần**: Giữ lại và xếp nối tiếp liền kề nhau các câu trùng/biến thể (nhất là các bản đổi chữ, đổi phương án nhiễu hoặc đổi kiểu hỏi) với bản mới nhất/đầy đủ nhất đứng trước để người dùng tự kiểm tra; chỉ bỏ bớt bản dư thừa khi một câu bị trùng lặp quá nhiều lần giống hệt nhau nguyên văn (từ 3 bản y hệt trở lên: giữ 1–2 bản mới nhất/đầy đủ nhất và ghi gộp toàn bộ nguồn trùng vào dòng \`- Nguồn đề:\`).
+- **Tổng hợp toàn bộ đề trong link Drive người dùng gửi**: Xem toàn bộ thư mục/link Drive người dùng cung cấp là kho đề chính thức của đúng môn học đó (không tự ý loại bỏ file với suy đoán môn khác). Quét đầy đủ mọi file đề trong Drive (kể cả Google Docs, \`.docx\`, \`.pdf\`, \`.md\` và cả PDF dạng ảnh chụp/Google Form cần OCR) - chỉ cần có câu thuộc bài người dùng yêu cầu là tổng hợp đủ, đồng thời đối chiếu đáp án độc lập theo giáo trình/slide chính gốc.
+- **Giữ trọn bộ chùm câu tình huống liên hoàn (1 case lâm sàng dùng cho nhiều câu)**: Khi đề gốc có 1 tình huống lâm sàng dùng chung để trả lời nhiều câu hỏi sau (VD: 4-5 câu liên hoàn), nếu khi tổng hợp 1 bài nào đó chỉ có 1 câu liên quan còn các câu khác không liên quan thì **vẫn bắt buộc tổng hợp trọn vẹn cả case lâm sàng đó và đầy đủ tất cả các câu hỏi trong chùm**, xếp liền kề nhau theo **đúng thứ tự đề gốc** (không tách rời, không cắt bớt, không đảo thứ tự). Đặt nguyên văn đoạn case ở đầu câu dẫn câu đầu tiên trong chùm (\`[Tình huống lâm sàng cho Câu X-Y] ...\`) và ghi \`[Theo tình huống Câu X]\` ở các câu sau trong chùm.
+- **Xếp câu trùng nối tiếp nhau - Chỉ bỏ bớt khi trùng lặp quá nhiều lần**: Giữ lại và xếp nối tiếp liền kề nhau các câu trùng/biến thể (nhất là các bản đổi chữ, đổi phương án nhiễu hoặc đổi kiểu hỏi) với bản mới nhất/đầy đủ nhất đứng trước để người dùng tự kiểm tra; chỉ bỏ bớt bản dư thừa khi một câu bị trùng lặp quá nhiều lần giống hệt nhau nguyên văn (từ 3 bản y hệt trở lên: giữ 1-2 bản mới nhất/đầy đủ nhất và ghi gộp toàn bộ nguồn trùng vào dòng \`- Nguồn đề:\`).
 - **Giữ nguyên văn 100% đề gốc**: Không tự ý sửa chữ trong câu dẫn và các phương án \`A\`, \`B\`, \`C\`, \`D\` (hỗ trợ cả phương án \`E\` nếu đề gốc có 5 phương án), không đảo thứ tự đáp án. Xóa bỏ các dấu khoanh sẵn hoặc ghi chú lộ đáp án trong phương án.
 - **Tách rõ 2 loại nguồn**:
   - Trên đầu file (\`- Nguồn đề tổng hợp:\`): chỉ liệt kê các link Google Drive của file đề gốc dạng \`  - [Tên đề gốc](link Drive)\`. Không trộn link giáo trình/slide vào mục này.
@@ -299,15 +300,16 @@ Skill này chuyển đổi toàn bộ tài liệu người dùng gửi từ Goog
 ## 4. Checklist kiểm tra trước khi xuất file
 
 1. Đủ 6 dòng thông tin dưới \`# Thông tin đề thi\`, link Drive chỉ nằm ở \`- Nguồn đề tổng hợp:\`.
-2. Mọi câu hỏi bắt đầu bằng \`### Câu <số>. <Nội dung>\` (có dấu chấm và cùng dòng), số câu tăng liên tục từ 1 đến hết file.
-3. Mọi phương án có gạch đầu dòng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (thêm \`- E.\` nếu có 5 phương án).
-4. Mọi câu có đủ \`- Đáp án:\` (1 ký tự duy nhất A/B/C/D/E), \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
-5. Xuất thành 1 file \`.md\` (UTF-8) để người dùng bấm **Thêm đề thi -> Chọn file .md** trên web Nụ Trối.
+2. Mọi chùm câu tình huống liên hoàn (1 case dùng cho nhiều câu) có ít nhất 1 câu liên quan đều đã được giữ trọn vẹn cả case và đủ tất cả các câu hỏi theo đúng thứ tự đề gốc.
+3. Mọi câu hỏi bắt đầu bằng \`### Câu <số>. <Nội dung>\` (có dấu chấm và cùng dòng), số câu tăng liên tục từ 1 đến hết file.
+4. Mọi phương án có gạch đầu dòng \`- A.\`, \`- B.\`, \`- C.\`, \`- D.\` (thêm \`- E.\` nếu có 5 phương án).
+5. Mọi câu có đủ \`- Đáp án:\` (1 ký tự duy nhất A/B/C/D/E), \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
+6. Xuất thành 1 file \`.md\` (UTF-8) để người dùng bấm **Thêm đề thi -> Chọn file .md** trên web Nụ Trối.
 `;
 
 export const AI_SKILL_THEM_DE_MD = `---
 name: them-de-hlh
-description: "Soạn và định dạng các câu hỏi mới từ Google Drive thành file Markdown (.md) để bấm Import thêm trực tiếp vào một đề thi đang có sẵn trên web Nụ Trối (tự động gộp câu mới vào đúng bài có sẵn hoặc tạo bài mới trong đề cả môn sắp xếp theo bài). Sử dụng khi người dùng gọi them de HLH, yêu cầu thêm câu hỏi mới, cập nhật đề mới vào đề có sẵn, hoặc nối thêm bài mới vào đề trên web Nụ Trối."
+description: "Soạn và định dạng các câu hỏi mới từ Google Drive thành file Markdown (.md) để bấm Import thêm trực tiếp vào một đề thi đang có sẵn trên web Nụ Trối (tự động gộp câu mới vào đúng bài có sẵn hoặc tạo bài mới trong đề cả môn sắp xếp theo bài; giữ trọn bộ chùm câu tình huống liên hoàn đúng thứ tự đề gốc). Sử dụng khi người dùng gọi them de HLH, yêu cầu thêm câu hỏi mới, cập nhật đề mới vào đề có sẵn, hoặc nối thêm bài mới vào đề trên web Nụ Trối."
 ---
 # them de HLH - Thêm câu hỏi vào đề có sẵn trên Web Nụ Trối (.md)
 
@@ -323,6 +325,7 @@ Skill này dùng khi bạn đã có sẵn một đề thi trên web Nụ Trối 
 ## 2. Nguyên tắc xử lý dữ liệu nguồn
 
 - Chỉ xuất **các câu hỏi mới cần thêm** (tránh lặp lại các câu đã có trong đề cũ nếu người dùng gửi kèm danh sách câu cũ).
+- **Giữ trọn bộ chùm câu tình huống liên hoàn (1 case lâm sàng dùng cho nhiều câu)**: Nếu đề bổ sung có 1 tình huống lâm sàng dùng chung cho 4-5 câu hỏi nối tiếp nhau và chỉ có 1 câu liên quan đến bài đang bổ sung (còn các câu khác không liên quan), **vẫn bắt buộc tổng hợp trọn vẹn cả case lâm sàng đó và đầy đủ tất cả các câu hỏi trong chùm**, đặt liền kề nhau theo **đúng thứ tự đề gốc** (không cắt bớt, không tách rời, không đảo thứ tự). Đặt nguyên văn đoạn case ở đầu câu dẫn câu đầu tiên trong chùm (\`[Tình huống lâm sàng cho Câu X-Y] ...\`) và ghi \`[Theo tình huống Câu X]\` ở các câu sau.
 - Giữ nguyên văn 100% câu dẫn và phương án \`A\`, \`B\`, \`C\`, \`D\` (và \`E\` nếu có 5 phương án), không đảo đáp án, bỏ dấu khoanh sẵn/gợi ý lộ đáp án.
 - Đối chiếu đáp án theo nguồn đáp án và giáo trình/slide người dùng gửi.
 - Nếu có nguồn đề mới từ Google Drive, liệt kê ở mục \`- Nguồn đề tổng hợp:\` trên đầu file để web tự gộp vào danh sách nguồn của đề đang làm.
@@ -364,8 +367,9 @@ Skill này dùng khi bạn đã có sẵn một đề thi trên web Nụ Trối 
 ## 4. Checklist trước khi xuất file
 
 1. Tên bài sau \`## \` viết chuẩn, sạch (nếu muốn gộp vào bài đã có thì viết khớp tên bài trong đề đang mở).
-2. Mọi câu đều dùng \`### Câu <số>. <Nội dung>\`, phương án \`- A.\` đến \`- D.\` (hoặc \`- E.\`), kèm đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
-3. Xuất thành 1 file \`.md\` (UTF-8) để người dùng mở đề đang làm trên web Nụ Trối và bấm **Import thêm**.
+2. Mọi chùm câu tình huống liên hoàn (1 case dùng cho nhiều câu) có ít nhất 1 câu liên quan đều đã được giữ trọn vẹn cả case và đủ tất cả các câu hỏi theo đúng thứ tự đề gốc.
+3. Mọi câu đều dùng \`### Câu <số>. <Nội dung>\`, phương án \`- A.\` đến \`- D.\` (hoặc \`- E.\`), kèm đủ \`- Đáp án:\`, \`- Giải thích:\`, \`- Nguồn đề:\`, \`- Nguồn tài liệu:\`.
+4. Xuất thành 1 file \`.md\` (UTF-8) để người dùng mở đề đang làm trên web Nụ Trối và bấm **Import thêm**.
 `;
 
 /**
