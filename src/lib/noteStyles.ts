@@ -8,7 +8,7 @@ export const RICH_NOTE_PROSE_CLASS = [
   "[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol_li]:my-0.5",
   "[&_blockquote]:border-l-4 [&_blockquote]:border-surgical-500 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-slate-600 dark:[&_blockquote]:text-slate-300 [&_blockquote]:my-2",
   "[&_code]:rounded [&_code]:bg-slate-100 dark:[&_code]:bg-sky-950/70 dark:[&_code]:text-sky-200 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12.5px]",
-  "[&_mark]:rounded [&_mark]:px-1 [&_mark]:py-0.5",
+  "[&_mark]:rounded-none [&_mark]:px-0 [&_mark]:py-[1px]",
   "[&_a]:text-surgical-600 dark:[&_a]:text-sky-300 [&_a]:underline [&_a]:underline-offset-2",
   "[&_img]:max-w-full [&_img]:rounded-xl [&_img]:border [&_img]:border-slate-200 dark:[&_img]:border-sky-300/20 [&_img]:my-2.5 [&_img]:shadow-sm",
   "[&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_table]:text-[13px] [&_table]:overflow-hidden [&_table]:rounded-lg",

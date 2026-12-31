@@ -335,8 +335,11 @@
 
 .notion-note-prose mark,
 .ProseMirror mark {
-  border-radius: 0.25rem;
-  padding: 0.05rem 0.25rem;
+  border-radius: 0;
+  padding: 0.08em 0;
+  margin: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   color: #0f172a;
 }
 

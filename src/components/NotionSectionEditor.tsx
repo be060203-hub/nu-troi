@@ -2148,7 +2148,7 @@ export function NotionSectionEditor({
       Underline,
       TextStyle,
       Color,
-      Highlight.configure({ multicolor: true }),
+      Highlight.extend({ priority: 200 }).configure({ multicolor: true }),
       Link.configure({
         openOnClick: false,
         autolink: true,
