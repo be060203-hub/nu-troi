@@ -68,11 +68,14 @@ import {
   upsertQuizAttemptRow,
 } from "@/lib/supabaseSync";
 import {
+  isQuizAttemptMeaningful,
   loadMemberHighlightColor,
   loadQuizAttempt,
   mergeQuizSourceExams,
+  packAttemptTextHighlightsForCloud,
   saveQuizAttempt,
   saveQuizBankItem,
+  unpackAttemptFromCloudRow,
   type HighlightColor,
   type QuizAttempt,
   type QuizBankItem,
@@ -312,6 +315,10 @@ export function ExamQuizRunner({
     loadQuizAttempt(`${initialQuiz.examPaperId}__group`)
   );
   const skipNextGroupSyncRef = useRef(false);
+  const skipNextPersonalSyncRef = useRef(true);
+  const personalMountedPaperRef = useRef<string>(initialQuiz.examPaperId);
+  const personalAttemptRef = useRef<QuizAttempt>(personalAttempt);
+  personalAttemptRef.current = personalAttempt;
 
   const attempt = viewMode === "group" ? groupAttempt : personalAttempt;
   const setAttempt = useCallback(
@@ -402,41 +409,131 @@ export function ExamQuizRunner({
     loadMemberHighlightColor(activeMember.id)
   );
 
-  // Load & subscribe to shared GROUP attempt in real time (used in "Nhóm" mode for meeting review)
+  // Load & subscribe to BOTH personal and shared GROUP attempts in real time
   useEffect(() => {
     if (!isSupabaseReady || !authUser) return;
     const client = getSupabaseClient();
     if (!client) return;
 
     let cancelled = false;
-    const loadGroup = async () => {
+    const loadAttemptsFromCloud = async () => {
       const { rows } = await fetchQuizAttemptsFromCloud(client, quiz.examPaperId);
       if (cancelled) return;
+
+      // 1. Personal attempt for this signed-in account
+      const personalRow = rows.find((r) => r.member_id === authUser.id);
+      const localPersonal = personalAttemptRef.current;
+      if (personalRow) {
+        const cloudPersonal = unpackAttemptFromCloudRow(personalRow);
+        const cloudTs = Date.parse(cloudPersonal.updatedAt || "") || 0;
+        const localTs = Date.parse(localPersonal.updatedAt || "") || 0;
+        const localMeaningful = isQuizAttemptMeaningful(localPersonal);
+        const cloudMeaningful = isQuizAttemptMeaningful(cloudPersonal);
+
+        if ((!localMeaningful && cloudMeaningful) || cloudTs > localTs) {
+          skipNextPersonalSyncRef.current = true;
+          saveQuizAttempt(cloudPersonal, { preserveUpdatedAt: true });
+          setPersonalAttempt(cloudPersonal);
+        } else if (localMeaningful && localTs > cloudTs) {
+          void upsertQuizAttemptRow(client, {
+            examPaperId: quiz.examPaperId,
+            memberId: authUser.id,
+            memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
+            track: activeTrack,
+            highlightColor: activeColor,
+            selectedAnswers: localPersonal.selectedAnswers || {},
+            textHighlights: packAttemptTextHighlightsForCloud(localPersonal),
+            notes: localPersonal.notes || {},
+            flaggedQuestionIds: localPersonal.flaggedQuestionIds || [],
+          });
+        }
+      } else if (isQuizAttemptMeaningful(localPersonal)) {
+        // First time pushing existing local attempt to cloud
+        void upsertQuizAttemptRow(client, {
+          examPaperId: quiz.examPaperId,
+          memberId: authUser.id,
+          memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
+          track: activeTrack,
+          highlightColor: activeColor,
+          selectedAnswers: localPersonal.selectedAnswers || {},
+          textHighlights: packAttemptTextHighlightsForCloud(localPersonal),
+          notes: localPersonal.notes || {},
+          flaggedQuestionIds: localPersonal.flaggedQuestionIds || [],
+        });
+      }
+
+      // 2. Shared GROUP attempt (used in "Nhóm" mode for meeting review)
       const sharedRow = rows.find((r) => r.member_id === GROUP_ATTEMPT_MEMBER_ID);
-      if (!sharedRow) return;
-      skipNextGroupSyncRef.current = true;
-      setGroupAttempt((prev) => ({
-        ...prev,
-        examPaperId: `${quiz.examPaperId}__group`,
-        selectedAnswers: (sharedRow.selected_answers || {}) as Record<string, QuizOptionKey>,
-        notes: (sharedRow.notes || {}) as Record<string, string>,
-        flaggedQuestionIds: Array.isArray(sharedRow.flagged_question_ids)
-          ? sharedRow.flagged_question_ids
-          : [],
-        updatedAt: sharedRow.updated_at || new Date().toISOString(),
-      }));
+      if (sharedRow) {
+        skipNextGroupSyncRef.current = true;
+        setGroupAttempt((prev) => ({
+          ...prev,
+          examPaperId: `${quiz.examPaperId}__group`,
+          selectedAnswers: (sharedRow.selected_answers || {}) as Record<string, QuizOptionKey>,
+          notes: (sharedRow.notes || {}) as Record<string, string>,
+          flaggedQuestionIds: Array.isArray(sharedRow.flagged_question_ids)
+            ? sharedRow.flagged_question_ids
+            : [],
+          updatedAt: sharedRow.updated_at || new Date().toISOString(),
+        }));
+      }
     };
 
-    void loadGroup();
+    void loadAttemptsFromCloud();
     const unsub = subscribeQuizAttemptsRealtime(client, quiz.examPaperId, () => {
-      void loadGroup();
+      void loadAttemptsFromCloud();
     });
 
     return () => {
       cancelled = true;
       unsub();
     };
-  }, [isSupabaseReady, authUser, quiz.examPaperId]);
+  }, [isSupabaseReady, authUser, quiz.examPaperId, activeMember.fullName, activeMember.shortName, activeTrack, activeColor]);
+
+  // Auto-sync personal attempt to Supabase whenever the user answers, notes, flags, highlights, or grades
+  useEffect(() => {
+    if (!isSupabaseReady || !authUser) return;
+    if (skipNextPersonalSyncRef.current) {
+      skipNextPersonalSyncRef.current = false;
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const timer = setTimeout(() => {
+      void upsertQuizAttemptRow(client, {
+        examPaperId: quiz.examPaperId,
+        memberId: authUser.id,
+        memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
+        track: activeTrack,
+        highlightColor: activeColor,
+        selectedAnswers: personalAttempt.selectedAnswers || {},
+        textHighlights: packAttemptTextHighlightsForCloud(personalAttempt),
+        notes: personalAttempt.notes || {},
+        flaggedQuestionIds: personalAttempt.flaggedQuestionIds || [],
+      });
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [
+    isSupabaseReady,
+    authUser,
+    quiz.examPaperId,
+    activeMember.fullName,
+    activeMember.shortName,
+    activeTrack,
+    activeColor,
+    personalAttempt.selectedAnswers,
+    personalAttempt.notes,
+    personalAttempt.textHighlights,
+    personalAttempt.flaggedQuestionIds,
+    personalAttempt.gradedQuestionIds,
+    personalAttempt.revealedQuestionIds,
+    personalAttempt.struckOptions,
+    personalAttempt.mode,
+    personalAttempt.autoReveal,
+    personalAttempt.submitted,
+  ]);
 
   // Auto-sync shared GROUP attempt to Supabase when editing in "Nhóm" mode
   useEffect(() => {
@@ -610,6 +707,8 @@ export function ExamQuizRunner({
 
   // Sync only when switching to a different examPaperId
   useEffect(() => {
+    skipNextPersonalSyncRef.current = true;
+    personalMountedPaperRef.current = initialQuiz.examPaperId;
     setQuiz(initialQuiz);
     setPersonalAttempt(loadQuizAttempt(initialQuiz.examPaperId));
     setGroupAttempt(loadQuizAttempt(`${initialQuiz.examPaperId}__group`));
@@ -624,6 +723,10 @@ export function ExamQuizRunner({
 
   // Auto-persist personal & group attempts locally
   useEffect(() => {
+    if (personalMountedPaperRef.current === personalAttempt.examPaperId && skipNextPersonalSyncRef.current) {
+      saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true });
+      return;
+    }
     saveQuizAttempt(personalAttempt);
   }, [personalAttempt]);
 

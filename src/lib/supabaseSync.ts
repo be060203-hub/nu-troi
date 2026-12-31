@@ -1368,6 +1368,7 @@ export function subscribeWorkspaceRealtime(
     "group_sessions",
     "clinic_questions",
     "exam_papers",
+    "exam_quizzes",
     "timeline_events",
     "study_notes",
     "workspace_settings",
@@ -1531,6 +1532,57 @@ export async function upsertQuizAttemptRow(
       error: err instanceof Error ? err.message : "Lỗi lưu highlight nhóm",
     };
   }
+}
+
+export async function fetchAllMemberQuizAttemptsFromCloud(
+  client: SupabaseClient,
+  memberId: string
+): Promise<{ rows: CloudQuizAttemptRow[]; error: string | null }> {
+  try {
+    const { data, error } = await client
+      .from("exam_quiz_attempts")
+      .select(
+        "exam_paper_id, member_id, member_name, track, highlight_color, selected_answers, text_highlights, notes, flagged_question_ids, updated_at"
+      )
+      .eq("member_id", memberId);
+    if (error) return { rows: [], error: error.message };
+    return { rows: (data || []) as CloudQuizAttemptRow[], error: null };
+  } catch (err) {
+    return {
+      rows: [],
+      error: err instanceof Error ? err.message : "Lỗi tải danh sách bài đang làm",
+    };
+  }
+}
+
+export function subscribeMemberQuizAttemptsRealtime(
+  client: SupabaseClient,
+  memberId: string,
+  onChange: () => void
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(onChange, 300);
+  };
+  const channel = client
+    .channel(`member-quiz-attempts-${memberId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "exam_quiz_attempts",
+        filter: `member_id=eq.${memberId}`,
+      },
+      trigger
+    )
+    .subscribe();
+
+  return () => {
+    if (timer) clearTimeout(timer);
+    void client.removeChannel(channel);
+  };
 }
 
 export function subscribeQuizAttemptsRealtime(

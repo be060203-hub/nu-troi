@@ -52,12 +52,29 @@ export interface MemberSyllabusPrefs {
   sectionOverrides: Record<string, string>;
 }
 
+export interface AccountSyncPayload {
+  roadmap?: unknown;
+  roadmapUpdatedAt?: string;
+  customOrders?: Record<string, string[]>;
+  customOrdersUpdatedAt?: string;
+  memberHighlightColors?: Record<string, string>;
+  memberHighlightColorsUpdatedAt?: string;
+  googleDriveConfig?: {
+    clientId: string;
+    folderId: string;
+    shareAnyoneWithLink: boolean;
+  };
+  googleDriveConfigUpdatedAt?: string;
+  updatedAt?: string;
+}
+
 export interface MemberSyncPrefs {
   syncExams: boolean;
   syncTimeline: boolean;
   syncLibrary: boolean;
   syncAllMembers: boolean;
   syncedMemberIds: string[];
+  accountSync?: AccountSyncPayload;
 }
 
 export interface MemberProfile {

@@ -152,6 +152,36 @@ export function loadGoogleDriveConfig(): GoogleDriveConfig {
   }
 }
 
+export function hasStoredGoogleDriveConfig(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function applySyncedGoogleDriveConfig(config: GoogleDriveConfig): void {
+  const normalized: GoogleDriveConfig = {
+    clientId: (config.clientId || "").trim(),
+    folderId: extractDriveFolderId(config.folderId || ""),
+    shareAnyoneWithLink:
+      typeof config.shareAnyoneWithLink === "boolean"
+        ? config.shareAnyoneWithLink
+        : true,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (cachedTokenClientId && cachedTokenClientId !== normalized.clientId) {
+    clearGoogleDriveToken();
+  }
+}
+
 export function saveGoogleDriveConfig(config: GoogleDriveConfig): GoogleDriveConfig {
   const normalized: GoogleDriveConfig = {
     clientId: config.clientId.trim(),
@@ -161,6 +191,11 @@ export function saveGoogleDriveConfig(config: GoogleDriveConfig): GoogleDriveCon
   if (typeof window !== "undefined") {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      window.dispatchEvent(
+        new CustomEvent("nu-troi:account-data-changed", {
+          detail: { domain: "googleDriveConfig" },
+        })
+      );
     } catch {
       // ignore storage errors
     }

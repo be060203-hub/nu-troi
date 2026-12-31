@@ -183,6 +183,8 @@ function ExamsPageContent() {
     quizBank,
     mobileMode,
     quizSyncError: syncErrorMsg,
+    quizAttemptsVersion,
+    accountDataVersion,
     saveQuizToBank,
     removeQuizFromBank,
     addExamPaper,
@@ -397,6 +399,20 @@ function ExamsPageContent() {
   const [activeQuizIsEphemeral, setActiveQuizIsEphemeral] = useState(false);
   const [attemptTick, setAttemptTick] = useState(0);
   const openedParamRef = useRef<string | null>(null);
+
+  // Refresh in-progress counts & filters whenever cloud exam attempts sync
+  useEffect(() => {
+    if (quizAttemptsVersion > 0) {
+      setAttemptTick((t) => t + 1);
+    }
+  }, [quizAttemptsVersion]);
+
+  useEffect(() => {
+    if (accountDataVersion > 0) {
+      setSubjectCustomOrderIds(loadCustomOrder(`exams-subject:${activeTrack}`));
+      setTopicCustomOrderIds(loadCustomOrder(`exams-topic:${activeTrack}`));
+    }
+  }, [accountDataVersion, activeTrack]);
 
   // Auto-open quiz when navigated via /exams?open=<paperId>
   useEffect(() => {

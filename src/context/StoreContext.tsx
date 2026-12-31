@@ -36,16 +36,34 @@ import type {
   TopicPriority,
   UserTopicProgress,
   WeeklySprint,
+  AccountSyncPayload,
   WorkspaceSettings,
 } from "@/types";
 import {
+  ACCOUNT_DATA_CHANGED_EVENT,
+  ACCOUNT_DATA_HYDRATED_EVENT,
+  QUIZ_ATTEMPTS_HYDRATED_EVENT,
   deleteQuizBankItem,
+  isQuizAttemptMeaningful,
+  loadAllMemberHighlightColors,
+  loadAllQuizAttempts,
+  loadMemberHighlightColor,
   loadQuizBank,
+  packAttemptTextHighlightsForCloud,
+  saveAllMemberHighlightColors,
+  saveAllQuizAttempts,
   saveQuizBankItem,
+  unpackAttemptFromCloudRow,
   type QuizBankItem,
   type QuizQuestion,
   type QuizSourceExam,
 } from "@/types/quiz";
+import { loadAllCustomOrders, saveAllCustomOrders } from "@/lib/sortOrder";
+import {
+  applySyncedGoogleDriveConfig,
+  hasStoredGoogleDriveConfig,
+  loadGoogleDriveConfig,
+} from "@/lib/googleDriveUpload";
 import { createSeedState } from "@/data/seed";
 import {
   addDaysISO,
@@ -76,6 +94,7 @@ import {
   deleteTimelineEventRow,
   deleteTopicResourceRow,
   deleteTopicRow,
+  fetchAllMemberQuizAttemptsFromCloud,
   fetchExamQuizzesFromCloud,
   fetchWorkspaceFromSupabase,
   insertClinicQuestionRow,
@@ -86,6 +105,7 @@ import {
   insertTopicRow,
   insertTopicRows,
   seedWorkspaceToSupabase,
+  subscribeMemberQuizAttemptsRealtime,
   subscribeWorkspaceRealtime,
   updateClinicQuestionRow,
   updateProfileRow,
@@ -96,6 +116,7 @@ import {
   updateResourceRow,
   upsertExamPaperRow,
   upsertExamQuizRow,
+  upsertQuizAttemptRow,
   upsertPhaseRow,
   upsertProgressRow,
   upsertSessionRow,
@@ -111,6 +132,8 @@ const ACTIVE_MEMBER_KEY = "nu-troi-active-member";
 const ACTIVE_TRACK_KEY = "nu-troi-active-track";
 const THEME_KEY = "nu-troi-theme";
 const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
+const ACCOUNT_SYNC_META_KEY = "nu-troi-account-sync-meta-v1";
+const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v3";
 
 const REMOVED_NGOAI_Y6_SECTION_IDS = new Set(["sec_n_ln_tg", "sec_n_dc"]);
 const REMOVED_NGOAI_Y6_TOPIC_IDS = new Set([
@@ -193,7 +216,10 @@ export interface StoreContextValue {
   quizBank: Record<string, QuizBankItem>;
   quizSyncing: boolean;
   quizSyncError: string | null;
+  quizAttemptsVersion: number;
+  accountDataVersion: number;
   syncQuizBankFromCloud: () => Promise<void>;
+  syncPersonalQuizAttemptsFromCloud: () => Promise<void>;
   saveQuizToBank: (item: QuizBankItem, delayMs?: number) => void;
   removeQuizFromBank: (examPaperId: string) => void;
   updateMySyllabusSubjects: (subjectIds: string[]) => void;
@@ -429,6 +455,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isCloudEmpty, setIsCloudEmpty] = useState(false);
+  const [quizAttemptsVersion, setQuizAttemptsVersion] = useState(0);
+  const [accountDataVersion, setAccountDataVersion] = useState(0);
 
   const isCloudActive =
     isSupabaseReady && !localPreviewMode && Boolean(authUser) && !profileMissing;
@@ -817,6 +845,356 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void refreshCloudState();
     });
   }, [isCloudActive, refreshCloudState]);
+
+  // Bidirectional sync of personal in-progress & completed exam attempts across devices
+  const syncAttemptsBusyRef = useRef(false);
+  const syncPersonalQuizAttemptsFromCloud = useCallback(async () => {
+    if (!isCloudActive || !authUser || syncAttemptsBusyRef.current) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    syncAttemptsBusyRef.current = true;
+    try {
+      const { rows, error } = await fetchAllMemberQuizAttemptsFromCloud(
+        client,
+        authUser.id
+      );
+      if (error) return;
+
+      const localMap = loadAllQuizAttempts();
+      const mergedLocal = { ...localMap };
+      const cloudByPaperId = new Map<string, (typeof rows)[number]>();
+      let localChanged = false;
+      const toUpload: Array<ReturnType<typeof unpackAttemptFromCloudRow>> = [];
+
+      for (const row of rows) {
+        if (!row.exam_paper_id || row.exam_paper_id.endsWith("__group")) continue;
+        cloudByPaperId.set(row.exam_paper_id, row);
+        const cloudAttempt = unpackAttemptFromCloudRow(row);
+        const localAttempt = localMap[row.exam_paper_id];
+        const cloudTs = Date.parse(cloudAttempt.updatedAt || "") || 0;
+        const localTs = Date.parse(localAttempt?.updatedAt || "") || 0;
+        const localMeaningful = isQuizAttemptMeaningful(localAttempt);
+        const cloudMeaningful = isQuizAttemptMeaningful(cloudAttempt);
+
+        if (!localAttempt || (!localMeaningful && cloudMeaningful) || cloudTs > localTs) {
+          mergedLocal[row.exam_paper_id] = cloudAttempt;
+          localChanged = true;
+        } else if (localMeaningful && localTs > cloudTs) {
+          toUpload.push(localAttempt);
+        }
+      }
+
+      // Upload local-only meaningful attempts that haven't reached Supabase yet
+      for (const [paperId, localAttempt] of Object.entries(localMap)) {
+        if (!paperId || paperId.endsWith("__group")) continue;
+        if (cloudByPaperId.has(paperId)) continue;
+        if (!isQuizAttemptMeaningful(localAttempt)) continue;
+        toUpload.push(localAttempt);
+      }
+
+      if (localChanged) {
+        saveAllQuizAttempts(mergedLocal);
+        setQuizAttemptsVersion((v) => v + 1);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT));
+        }
+      }
+
+      if (toUpload.length > 0) {
+        const myProfile = state.members.find((m) => m.id === authUser.id);
+        const memberName =
+          myProfile?.fullName || myProfile?.shortName || authUser.email || "Thành viên";
+        const memberTrack = myProfile?.track || "ngoai";
+        const memberColor = loadMemberHighlightColor(authUser.id);
+
+        for (const attempt of toUpload) {
+          await upsertQuizAttemptRow(client, {
+            examPaperId: attempt.examPaperId,
+            memberId: authUser.id,
+            memberName,
+            track: memberTrack,
+            highlightColor: memberColor,
+            selectedAnswers: attempt.selectedAnswers || {},
+            textHighlights: packAttemptTextHighlightsForCloud(attempt),
+            notes: attempt.notes || {},
+            flaggedQuestionIds: attempt.flaggedQuestionIds || [],
+          });
+        }
+      }
+    } catch {
+      // ignore transient sync errors
+    } finally {
+      syncAttemptsBusyRef.current = false;
+    }
+  }, [isCloudActive, authUser, state.members]);
+
+  useEffect(() => {
+    if (!isCloudActive || !authUser) return;
+    void syncPersonalQuizAttemptsFromCloud();
+    const client = getSupabaseClient();
+    if (!client) return;
+    return subscribeMemberQuizAttemptsRealtime(client, authUser.id, () => {
+      void syncPersonalQuizAttemptsFromCloud();
+    });
+  }, [isCloudActive, authUser, syncPersonalQuizAttemptsFromCloud]);
+
+  // Refresh cloud state & personal exam attempts when returning to tab / switching devices
+  useEffect(() => {
+    if (!isCloudActive || !authUser || typeof window === "undefined") return;
+    let lastFocusSyncAt = 0;
+    const handleResume = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusSyncAt < 3000) return;
+      lastFocusSyncAt = now;
+      void refreshCloudState();
+      void syncPersonalQuizAttemptsFromCloud();
+    };
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+    return () => {
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
+  }, [isCloudActive, authUser, refreshCloudState, syncPersonalQuizAttemptsFromCloud]);
+
+  // Bidirectional sync of per-account local data (roadmap, customOrders, highlight colors, Google Drive config) via profiles.sync_prefs.accountSync
+  const accountSyncPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAppliedAccountSyncRef = useRef<string>("");
+
+  const readLocalAccountSyncMeta = useCallback((): Record<string, string> => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = localStorage.getItem(ACCOUNT_SYNC_META_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const writeLocalAccountSyncMeta = useCallback((meta: Record<string, string>) => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(ACCOUNT_SYNC_META_KEY, JSON.stringify(meta));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const pushLocalAccountDataToCloud = useCallback(() => {
+    if (!isCloudActive || !authUser) return;
+    if (accountSyncPushTimerRef.current) {
+      clearTimeout(accountSyncPushTimerRef.current);
+    }
+    accountSyncPushTimerRef.current = setTimeout(async () => {
+      const client = getSupabaseClient();
+      if (!client) return;
+      const myProfile = state.members.find((m) => m.id === authUser.id);
+      if (!myProfile) return;
+
+      const meta = readLocalAccountSyncMeta();
+      const nowIso = new Date().toISOString();
+      const existingSync = myProfile.syncPrefs?.accountSync || {};
+      const nextAccountSync: AccountSyncPayload = {
+        ...existingSync,
+        updatedAt: nowIso,
+      };
+
+      try {
+        const rawRoadmap = localStorage.getItem(ROADMAP_STORAGE_KEY);
+        if (rawRoadmap) {
+          nextAccountSync.roadmap = JSON.parse(rawRoadmap);
+          nextAccountSync.roadmapUpdatedAt = meta.roadmapUpdatedAt || nowIso;
+        }
+      } catch {
+        // ignore
+      }
+
+      const orders = loadAllCustomOrders();
+      if (Object.keys(orders).length > 0) {
+        nextAccountSync.customOrders = orders;
+        nextAccountSync.customOrdersUpdatedAt = meta.customOrdersUpdatedAt || nowIso;
+      }
+
+      const colors = loadAllMemberHighlightColors();
+      if (Object.keys(colors).length > 0) {
+        nextAccountSync.memberHighlightColors = colors;
+        nextAccountSync.memberHighlightColorsUpdatedAt =
+          meta.memberHighlightColorsUpdatedAt || nowIso;
+      }
+
+      if (hasStoredGoogleDriveConfig()) {
+        nextAccountSync.googleDriveConfig = loadGoogleDriveConfig();
+        nextAccountSync.googleDriveConfigUpdatedAt =
+          meta.googleDriveConfigUpdatedAt || nowIso;
+      }
+
+      const nextSyncPrefs: MemberSyncPrefs = {
+        ...normalizeSyncPrefs(myProfile.syncPrefs),
+        accountSync: nextAccountSync,
+      };
+
+      try {
+        lastAppliedAccountSyncRef.current = nextAccountSync.updatedAt || nowIso;
+        await updateProfileRow(client, {
+          ...myProfile,
+          syncPrefs: nextSyncPrefs,
+        });
+      } catch {
+        // ignore transient sync error
+      }
+    }, 900);
+  }, [isCloudActive, authUser, state.members, readLocalAccountSyncMeta]);
+
+  // Listen for local account-data changes from RoadmapPanel, sortOrder, highlight colors, Google Drive config
+  useEffect(() => {
+    if (!isCloudActive || !authUser || typeof window === "undefined") return;
+    const onChanged = (e: Event) => {
+      const domain = (e as CustomEvent<{ domain?: string }>).detail?.domain;
+      const meta = readLocalAccountSyncMeta();
+      const nowIso = new Date().toISOString();
+      if (domain === "roadmap") meta.roadmapUpdatedAt = nowIso;
+      else if (domain === "customOrders") meta.customOrdersUpdatedAt = nowIso;
+      else if (domain === "memberHighlightColors") meta.memberHighlightColorsUpdatedAt = nowIso;
+      else if (domain === "googleDriveConfig") meta.googleDriveConfigUpdatedAt = nowIso;
+      writeLocalAccountSyncMeta(meta);
+      pushLocalAccountDataToCloud();
+    };
+    window.addEventListener(ACCOUNT_DATA_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener(ACCOUNT_DATA_CHANGED_EVENT, onChanged);
+      if (accountSyncPushTimerRef.current) {
+        clearTimeout(accountSyncPushTimerRef.current);
+      }
+    };
+  }, [
+    isCloudActive,
+    authUser,
+    readLocalAccountSyncMeta,
+    writeLocalAccountSyncMeta,
+    pushLocalAccountDataToCloud,
+  ]);
+
+  // Hydrate local storage when cloud profile's syncPrefs.accountSync is newer, or push local-only data up
+  useEffect(() => {
+    if (!isCloudActive || !authUser || typeof window === "undefined") return;
+    const myProfile = state.members.find((m) => m.id === authUser.id);
+    if (!myProfile) return;
+    const cloudSync = myProfile.syncPrefs?.accountSync;
+    const cloudStamp = cloudSync?.updatedAt || "";
+
+    const meta = readLocalAccountSyncMeta();
+    let hydratedAny = false;
+    let needsPush = false;
+    const hydratedDomains: string[] = [];
+
+    // 1. Roadmap
+    const localRoadmapRaw = localStorage.getItem(ROADMAP_STORAGE_KEY);
+    const localRoadmapTs = Date.parse(meta.roadmapUpdatedAt || "") || 0;
+    const cloudRoadmapTs = Date.parse(cloudSync?.roadmapUpdatedAt || "") || 0;
+    if (
+      cloudSync?.roadmap &&
+      (!localRoadmapRaw || cloudRoadmapTs > localRoadmapTs)
+    ) {
+      try {
+        localStorage.setItem(ROADMAP_STORAGE_KEY, JSON.stringify(cloudSync.roadmap));
+        meta.roadmapUpdatedAt = cloudSync.roadmapUpdatedAt || new Date().toISOString();
+        hydratedAny = true;
+        hydratedDomains.push("roadmap");
+      } catch {
+        // ignore
+      }
+    } else if (localRoadmapRaw && (!cloudSync?.roadmap || localRoadmapTs > cloudRoadmapTs)) {
+      needsPush = true;
+    }
+
+    // 2. Custom orders
+    const localOrders = loadAllCustomOrders();
+    const hasLocalOrders = Object.keys(localOrders).length > 0;
+    const localOrdersTs = Date.parse(meta.customOrdersUpdatedAt || "") || 0;
+    const cloudOrdersTs = Date.parse(cloudSync?.customOrdersUpdatedAt || "") || 0;
+    if (
+      cloudSync?.customOrders &&
+      Object.keys(cloudSync.customOrders).length > 0 &&
+      (!hasLocalOrders || cloudOrdersTs > localOrdersTs)
+    ) {
+      saveAllCustomOrders(cloudSync.customOrders, true);
+      meta.customOrdersUpdatedAt =
+        cloudSync.customOrdersUpdatedAt || new Date().toISOString();
+      hydratedAny = true;
+      hydratedDomains.push("customOrders");
+    } else if (
+      hasLocalOrders &&
+      (!cloudSync?.customOrders || localOrdersTs > cloudOrdersTs)
+    ) {
+      needsPush = true;
+    }
+
+    // 3. Member highlight colors
+    const localColors = loadAllMemberHighlightColors();
+    const hasLocalColors = Object.keys(localColors).length > 0;
+    const localColorsTs = Date.parse(meta.memberHighlightColorsUpdatedAt || "") || 0;
+    const cloudColorsTs =
+      Date.parse(cloudSync?.memberHighlightColorsUpdatedAt || "") || 0;
+    if (
+      cloudSync?.memberHighlightColors &&
+      Object.keys(cloudSync.memberHighlightColors).length > 0 &&
+      (!hasLocalColors || cloudColorsTs > localColorsTs)
+    ) {
+      saveAllMemberHighlightColors(cloudSync.memberHighlightColors, true);
+      meta.memberHighlightColorsUpdatedAt =
+        cloudSync.memberHighlightColorsUpdatedAt || new Date().toISOString();
+      hydratedAny = true;
+      hydratedDomains.push("memberHighlightColors");
+    } else if (
+      hasLocalColors &&
+      (!cloudSync?.memberHighlightColors || localColorsTs > cloudColorsTs)
+    ) {
+      needsPush = true;
+    }
+
+    // 4. Google Drive config
+    const hasLocalDrive = hasStoredGoogleDriveConfig();
+    const localDriveTs = Date.parse(meta.googleDriveConfigUpdatedAt || "") || 0;
+    const cloudDriveTs =
+      Date.parse(cloudSync?.googleDriveConfigUpdatedAt || "") || 0;
+    if (
+      cloudSync?.googleDriveConfig &&
+      (!hasLocalDrive || cloudDriveTs > localDriveTs)
+    ) {
+      applySyncedGoogleDriveConfig(cloudSync.googleDriveConfig);
+      meta.googleDriveConfigUpdatedAt =
+        cloudSync.googleDriveConfigUpdatedAt || new Date().toISOString();
+      hydratedAny = true;
+      hydratedDomains.push("googleDriveConfig");
+    } else if (
+      hasLocalDrive &&
+      (!cloudSync?.googleDriveConfig || localDriveTs > cloudDriveTs)
+    ) {
+      needsPush = true;
+    }
+
+    if (hydratedAny) {
+      writeLocalAccountSyncMeta(meta);
+      lastAppliedAccountSyncRef.current = cloudStamp;
+      setAccountDataVersion((v) => v + 1);
+      window.dispatchEvent(
+        new CustomEvent(ACCOUNT_DATA_HYDRATED_EVENT, {
+          detail: { domains: hydratedDomains },
+        })
+      );
+    } else if (needsPush && cloudStamp !== lastAppliedAccountSyncRef.current) {
+      pushLocalAccountDataToCloud();
+    }
+  }, [
+    isCloudActive,
+    authUser,
+    state.members,
+    readLocalAccountSyncMeta,
+    writeLocalAccountSyncMeta,
+    pushLocalAccountDataToCloud,
+  ]);
 
   const persistToCloud = useCallback(
     async (fn: (client: SupabaseClient, userId: string) => Promise<void>) => {
@@ -3309,7 +3687,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     quizBank,
     quizSyncing,
     quizSyncError,
+    quizAttemptsVersion,
+    accountDataVersion,
     syncQuizBankFromCloud,
+    syncPersonalQuizAttemptsFromCloud,
     saveQuizToBank,
     removeQuizFromBank,
     updateMySyllabusSubjects,

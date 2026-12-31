@@ -724,15 +724,39 @@ export function RoadmapPanel() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2000);
   };
 
+  const skipNextRoadmapBroadcastRef = useRef(true);
+
   useEffect(() => {
+    skipNextRoadmapBroadcastRef.current = true;
     setData(loadInitialRoadmap());
     setHydrated(true);
+
+    const onCloudHydrated = (e: Event) => {
+      const domains = (e as CustomEvent<{ domains?: string[] }>).detail?.domains || [];
+      if (domains.length === 0 || domains.includes("roadmap")) {
+        skipNextRoadmapBroadcastRef.current = true;
+        setData(loadInitialRoadmap());
+      }
+    };
+    window.addEventListener("nu-troi:account-data-hydrated", onCloudHydrated);
+    return () => {
+      window.removeEventListener("nu-troi:account-data-hydrated", onCloudHydrated);
+    };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
+    if (skipNextRoadmapBroadcastRef.current) {
+      skipNextRoadmapBroadcastRef.current = false;
+      return;
+    }
     try {
       localStorage.setItem(ROADMAP_STORAGE_KEY, JSON.stringify(data));
+      window.dispatchEvent(
+        new CustomEvent("nu-troi:account-data-changed", {
+          detail: { domain: "roadmap" },
+        })
+      );
     } catch {
       // ignore storage errors
     }

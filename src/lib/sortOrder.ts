@@ -114,6 +114,49 @@ export function saveCustomOrder(scopeKey: string, ids: string[]): void {
     const all = readAllCustomOrders();
     const next = { ...all, [scopeKey]: ids };
     window.localStorage.setItem(CUSTOM_ORDER_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(
+      new CustomEvent("nu-troi:account-data-changed", {
+        detail: { domain: "customOrders" },
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadAllCustomOrders(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_ORDER_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const result: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        result[k] = v.filter((x): x is string => typeof x === "string");
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveAllCustomOrders(
+  orders: Record<string, string[]>,
+  silent = false
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_ORDER_STORAGE_KEY, JSON.stringify(orders));
+    if (!silent) {
+      window.dispatchEvent(
+        new CustomEvent("nu-troi:account-data-changed", {
+          detail: { domain: "customOrders" },
+        })
+      );
+    }
   } catch {
     // ignore storage quota errors
   }

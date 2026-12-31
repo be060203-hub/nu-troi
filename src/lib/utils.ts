@@ -566,6 +566,9 @@ export function normalizeSyncPrefs(
     syncedMemberIds: Array.isArray(raw?.syncedMemberIds)
       ? raw.syncedMemberIds.filter((x) => typeof x === "string")
       : [],
+    ...(raw?.accountSync && typeof raw.accountSync === "object"
+      ? { accountSync: raw.accountSync }
+      : {}),
   };
 }
 
