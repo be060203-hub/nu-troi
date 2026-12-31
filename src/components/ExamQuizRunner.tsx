@@ -26,6 +26,7 @@ import {
   MessageCircleQuestion,
   Minimize2,
   PanelTopClose,
+  Lock,
   PanelTopOpen,
   Pencil,
   Plus,
@@ -402,6 +403,7 @@ export function ExamQuizRunner({
     mySections,
     myTopics,
     getStudyNote,
+    getPrivateStudyNote,
     isSupabaseReady,
     authUser,
     addClinicQuestion,
@@ -853,6 +855,11 @@ export function ExamQuizRunner({
     });
   }, [myTopics, mySubjects, mySections, getStudyNote, activeTrack, noteSearchQuery, quiz.subjectId]);
 
+  const [noteViewScope, setNoteViewScope] = useState<"shared" | "private">("shared");
+  const effectiveNoteViewScope: "shared" | "private" = isAdmin
+    ? noteViewScope
+    : "shared";
+
   const activeNoteTopic = useMemo(
     () =>
       selectedNoteTopicId
@@ -861,10 +868,27 @@ export function ExamQuizRunner({
     [myTopics, selectedNoteTopicId]
   );
 
-  const activeStudyNote = useMemo(
-    () => (activeNoteTopic ? getStudyNote(activeNoteTopic.id, activeTrack) : null),
-    [activeNoteTopic, getStudyNote, activeTrack]
+  const activePrivateStudyNote = useMemo(
+    () =>
+      isAdmin && activeNoteTopic
+        ? getPrivateStudyNote(activeNoteTopic.id, activeTrack)
+        : null,
+    [isAdmin, activeNoteTopic, getPrivateStudyNote, activeTrack]
   );
+
+  const activeStudyNote = useMemo(() => {
+    if (!activeNoteTopic) return null;
+    if (effectiveNoteViewScope === "private") {
+      return activePrivateStudyNote || null;
+    }
+    return getStudyNote(activeNoteTopic.id, activeTrack) || null;
+  }, [
+    activeNoteTopic,
+    effectiveNoteViewScope,
+    activePrivateStudyNote,
+    getStudyNote,
+    activeTrack,
+  ]);
 
   const handleSelectNoteTopic = (topicId: string) => {
     setSelectedNoteTopicId(topicId);
@@ -3313,6 +3337,39 @@ export function ExamQuizRunner({
                 </h3>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                {isAdmin && activeNoteTopic && !notePickerOpen && (
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 dark:border-sky-300/20 dark:bg-[#0e1b30]">
+                    <button
+                      type="button"
+                      onClick={() => setNoteViewScope("shared")}
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                        effectiveNoteViewScope === "shared"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      Chung
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoteViewScope("private")}
+                      title="Xem bài soạn riêng chỉ cá nhân bạn thấy"
+                      className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                        effectiveNoteViewScope === "private"
+                          ? "bg-violet-600 text-white"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      <Lock className="h-2.5 w-2.5" />
+                      <span>Riêng</span>
+                      {activePrivateStudyNote &&
+                        activePrivateStudyNote.sections.length > 0 &&
+                        effectiveNoteViewScope !== "private" && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+                        )}
+                    </button>
+                  </div>
+                )}
                 {activeNoteTopic && (
                   <button
                     type="button"

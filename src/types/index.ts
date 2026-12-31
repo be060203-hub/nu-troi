@@ -52,6 +52,13 @@ export interface MemberSyllabusPrefs {
   sectionOverrides: Record<string, string>;
 }
 
+export interface PrivateStudyNoteRecord {
+  topicId: string;
+  track: StudyTrack;
+  sections: NoteSection[];
+  updatedAt: string;
+}
+
 export interface AccountSyncPayload {
   roadmap?: unknown;
   roadmapUpdatedAt?: string;
@@ -67,6 +74,8 @@ export interface AccountSyncPayload {
   googleDriveConfigUpdatedAt?: string;
   quizAttempts?: Record<string, unknown>;
   quizAttemptsUpdatedAt?: string;
+  privateStudyNotes?: Record<string, PrivateStudyNoteRecord>;
+  privateStudyNotesUpdatedAt?: string;
   updatedAt?: string;
 }
 

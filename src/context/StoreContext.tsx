@@ -21,6 +21,7 @@ import type {
   MemberSyncPrefs,
   NoteSection,
   NoteSectionRevision,
+  PrivateStudyNoteRecord,
   ProgressStatus,
   ReferenceTier,
   Resource,
@@ -142,6 +143,79 @@ const THEME_KEY = "nu-troi-theme";
 const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
 const ACCOUNT_SYNC_META_KEY = "nu-troi-account-sync-meta-v1";
 const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v3";
+const PRIVATE_STUDY_NOTES_STORAGE_KEY = "nu-troi-admin-private-notes-v1";
+
+function readLocalPrivateStudyNotes(
+  memberId: string
+): Record<string, PrivateStudyNoteRecord> {
+  if (typeof window === "undefined" || !memberId) return {};
+  try {
+    const raw = window.localStorage.getItem(PRIVATE_STUDY_NOTES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    const byMember = parsed?.[memberId];
+    return byMember && typeof byMember === "object"
+      ? (byMember as Record<string, PrivateStudyNoteRecord>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalPrivateStudyNotes(
+  memberId: string,
+  records: Record<string, PrivateStudyNoteRecord>
+): void {
+  if (typeof window === "undefined" || !memberId) return;
+  try {
+    const raw = window.localStorage.getItem(PRIVATE_STUDY_NOTES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const next = {
+      ...(parsed && typeof parsed === "object" ? parsed : {}),
+      [memberId]: records,
+    };
+    window.localStorage.setItem(
+      PRIVATE_STUDY_NOTES_STORAGE_KEY,
+      JSON.stringify(next)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mergePrivateStudyNoteMaps(
+  localMap: Record<string, PrivateStudyNoteRecord>,
+  cloudMap: Record<string, PrivateStudyNoteRecord>
+): {
+  merged: Record<string, PrivateStudyNoteRecord>;
+  localChanged: boolean;
+  cloudNeedsUpdate: boolean;
+} {
+  const merged: Record<string, PrivateStudyNoteRecord> = { ...localMap };
+  let localChanged = false;
+  let cloudNeedsUpdate = false;
+  const keys = new Set([...Object.keys(localMap), ...Object.keys(cloudMap)]);
+  for (const key of keys) {
+    const local = localMap[key];
+    const cloud = cloudMap[key];
+    const localTs = Date.parse(local?.updatedAt || "") || 0;
+    const cloudTs = Date.parse(cloud?.updatedAt || "") || 0;
+    if (!local && cloud) {
+      merged[key] = cloud;
+      localChanged = true;
+    } else if (local && !cloud) {
+      cloudNeedsUpdate = true;
+    } else if (local && cloud) {
+      if (cloudTs > localTs) {
+        merged[key] = cloud;
+        localChanged = true;
+      } else if (localTs > cloudTs) {
+        cloudNeedsUpdate = true;
+      }
+    }
+  }
+  return { merged, localChanged, cloudNeedsUpdate };
+}
 const DEVICE_ID_KEY = "nu-troi-device-id-v1";
 
 function getOrCreateDeviceId(): string {
@@ -441,6 +515,22 @@ export interface StoreContextValue {
     direction: "up" | "down"
   ) => void;
   replaceStudyNoteSections: (topicId: string, sections: NoteSection[]) => void;
+  // Admin-only personal private study notes (visible ONLY to that individual admin)
+  getPrivateStudyNote: (topicId: string, track?: StudyTrack) => StudyNote | undefined;
+  updatePrivateStudyNoteSection: (
+    topicId: string,
+    sectionId: string,
+    contentHtml: string,
+    summary?: string,
+    title?: string,
+    options?: {
+      skipRevision?: boolean;
+      previousHtmlOverride?: string;
+      revisionId?: string;
+      removeRevisionId?: string;
+    }
+  ) => void;
+  replacePrivateStudyNoteSections: (topicId: string, sections: NoteSection[]) => void;
   setStudyNoteAssignee: (topicId: string, assigneeId: string | null) => void;
   setExamTopicAssignee: (topicId: string, assigneeId: string | null) => void;
   setDefaultTopicAssignees: (topicId: string, assigneeId: string | null) => void;
@@ -524,6 +614,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isCloudEmpty, setIsCloudEmpty] = useState(false);
   const [quizAttemptsVersion, setQuizAttemptsVersion] = useState(0);
   const [accountDataVersion, setAccountDataVersion] = useState(0);
+  const [privateStudyNotesByKey, setPrivateStudyNotesByKey] = useState<
+    Record<string, PrivateStudyNoteRecord>
+  >({});
+  const privateStudyNotesRef = useRef<Record<string, PrivateStudyNoteRecord>>({});
+  privateStudyNotesRef.current = privateStudyNotesByKey;
+  const privateNotesPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [onlinePresence, setOnlinePresence] = useState<
     Record<string, MemberPresenceSummary>
   >({});
@@ -1331,6 +1427,50 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             detail: { paperIds: mergedRes.changedPaperIds },
           })
         );
+      }
+    }
+
+    // 6. Admin-only private study notes (per-account, synced across PC & Phone via profiles.sync_prefs.accountSync)
+    const localPrivateMap = readLocalPrivateStudyNotes(authUser.id);
+    const cloudPrivateMap =
+      cloudSync?.privateStudyNotes && typeof cloudSync.privateStudyNotes === "object"
+        ? (cloudSync.privateStudyNotes as Record<string, PrivateStudyNoteRecord>)
+        : {};
+    const privateMerge = mergePrivateStudyNoteMaps(localPrivateMap, cloudPrivateMap);
+    if (privateMerge.localChanged) {
+      writeLocalPrivateStudyNotes(authUser.id, privateMerge.merged);
+      setPrivateStudyNotesByKey(privateMerge.merged);
+    } else if (
+      Object.keys(privateMerge.merged).length !==
+      Object.keys(privateStudyNotesRef.current).length
+    ) {
+      setPrivateStudyNotesByKey(privateMerge.merged);
+    }
+    if (privateMerge.cloudNeedsUpdate) {
+      const client = getSupabaseClient();
+      if (client) {
+        void (async () => {
+          const latestRes = await fetchProfileSyncPrefs(client, authUser.id);
+          if (latestRes.error || !latestRes.syncPrefs) return;
+          const latestCloudMap =
+            (latestRes.syncPrefs.accountSync?.privateStudyNotes as
+              | Record<string, PrivateStudyNoteRecord>
+              | undefined) || {};
+          const finalMerge = mergePrivateStudyNoteMaps(
+            readLocalPrivateStudyNotes(authUser.id),
+            latestCloudMap
+          );
+          const nowIso = new Date().toISOString();
+          await updateProfileSyncPrefs(client, authUser.id, {
+            ...normalizeSyncPrefs(latestRes.syncPrefs),
+            accountSync: {
+              ...(latestRes.syncPrefs.accountSync || {}),
+              privateStudyNotes: finalMerge.merged,
+              privateStudyNotesUpdatedAt: nowIso,
+              updatedAt: nowIso,
+            },
+          });
+        })();
       }
     }
 
@@ -3172,6 +3312,209 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.studyNotes, activeTrack]
   );
 
+  // Hydrate admin's local private study notes whenever activeMemberId changes (supports both local demo and cloud mode)
+  useEffect(() => {
+    const memberId = authUser?.id || activeMemberId;
+    if (!memberId) {
+      setPrivateStudyNotesByKey({});
+      return;
+    }
+    setPrivateStudyNotesByKey(readLocalPrivateStudyNotes(memberId));
+  }, [authUser?.id, activeMemberId]);
+
+  const schedulePrivateStudyNotesCloudPush = useCallback(() => {
+    if (!isCloudActive || !authUser) return;
+    if (privateNotesPushTimerRef.current) {
+      clearTimeout(privateNotesPushTimerRef.current);
+    }
+    privateNotesPushTimerRef.current = setTimeout(async () => {
+      const client = getSupabaseClient();
+      if (!client) return;
+      try {
+        const latestRes = await fetchProfileSyncPrefs(client, authUser.id);
+        if (latestRes.error || !latestRes.syncPrefs) return;
+        const latestCloudMap =
+          (latestRes.syncPrefs.accountSync?.privateStudyNotes as
+            | Record<string, PrivateStudyNoteRecord>
+            | undefined) || {};
+        const finalMerge = mergePrivateStudyNoteMaps(
+          readLocalPrivateStudyNotes(authUser.id),
+          latestCloudMap
+        );
+        if (finalMerge.localChanged) {
+          writeLocalPrivateStudyNotes(authUser.id, finalMerge.merged);
+          setPrivateStudyNotesByKey(finalMerge.merged);
+        }
+        const nowIso = new Date().toISOString();
+        await updateProfileSyncPrefs(client, authUser.id, {
+          ...normalizeSyncPrefs(latestRes.syncPrefs),
+          accountSync: {
+            ...(latestRes.syncPrefs.accountSync || {}),
+            privateStudyNotes: finalMerge.merged,
+            privateStudyNotesUpdatedAt: nowIso,
+            updatedAt: nowIso,
+          },
+        });
+      } catch {
+        // ignore transient sync error
+      }
+    }, 450);
+  }, [isCloudActive, authUser]);
+
+  const getPrivateStudyNote = useCallback(
+    (topicId: string, track?: StudyTrack): StudyNote | undefined => {
+      const targetTrack = track ?? activeTrack;
+      const key = `${topicId}:${targetTrack}`;
+      const rec = privateStudyNotesByKey[key];
+      if (!rec) return undefined;
+      return {
+        id: `sn_private_${activeMemberId}_${topicId}_${targetTrack}`,
+        topicId: rec.topicId,
+        track: rec.track,
+        assigneeId: activeMemberId,
+        sections: rec.sections || [],
+        updatedBy: activeMemberId,
+        updatedAt: rec.updatedAt,
+      };
+    },
+    [privateStudyNotesByKey, activeTrack, activeMemberId]
+  );
+
+  const persistPrivateStudyNoteRecord = useCallback(
+    (record: PrivateStudyNoteRecord) => {
+      const ownerId = authUser?.id || activeMemberId;
+      if (!ownerId) return;
+      const key = `${record.topicId}:${record.track}`;
+      const nextMap: Record<string, PrivateStudyNoteRecord> = {
+        ...privateStudyNotesRef.current,
+        [key]: record,
+      };
+      privateStudyNotesRef.current = nextMap;
+      setPrivateStudyNotesByKey(nextMap);
+      writeLocalPrivateStudyNotes(ownerId, nextMap);
+      schedulePrivateStudyNotesCloudPush();
+    },
+    [authUser?.id, activeMemberId, schedulePrivateStudyNotesCloudPush]
+  );
+
+  const updatePrivateStudyNoteSection = useCallback(
+    (
+      topicId: string,
+      sectionId: string,
+      contentHtml: string,
+      summary?: string,
+      title?: string,
+      options?: {
+        skipRevision?: boolean;
+        previousHtmlOverride?: string;
+        revisionId?: string;
+        removeRevisionId?: string;
+      }
+    ) => {
+      const key = `${topicId}:${activeTrack}`;
+      const existing = privateStudyNotesRef.current[key];
+      const now = new Date().toISOString();
+      const baseSections: NoteSection[] =
+        existing?.sections && existing.sections.length > 0
+          ? existing.sections
+          : [
+              {
+                id: sectionId,
+                title: title || "Bài soạn riêng",
+                contentHtml: "",
+                updatedBy: activeMemberId,
+                updatedAt: now,
+                revisions: [],
+              },
+            ];
+
+      const nextSections: NoteSection[] = baseSections.map((sec) => {
+        if (sec.id !== sectionId) return sec;
+        const prevHtml = options?.previousHtmlOverride ?? sec.contentHtml;
+        const contentChanged = prevHtml !== contentHtml;
+        const titleChanged = title !== undefined && title !== sec.title;
+        const existingRevs = sec.revisions || [];
+        let nextRevisions: NoteSectionRevision[] = existingRevs;
+
+        if (options?.removeRevisionId) {
+          nextRevisions = existingRevs.filter(
+            (r) => r.id !== options.removeRevisionId
+          );
+        } else if ((contentChanged || titleChanged) && !options?.skipRevision) {
+          const revSummary = summary?.trim() || "Cập nhật nội dung riêng";
+          const revId =
+            options?.revisionId ||
+            `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const revMemberName =
+            activeMember?.shortName || activeMember?.fullName || "Admin";
+          const revMemberColor = activeMember?.avatarColor || "#0f766e";
+
+          if (
+            options?.revisionId &&
+            existingRevs.some((r) => r.id === options.revisionId)
+          ) {
+            nextRevisions = existingRevs.map((r) =>
+              r.id === options.revisionId
+                ? {
+                    ...r,
+                    memberId: activeMemberId,
+                    memberName: revMemberName,
+                    memberColor: revMemberColor,
+                    editedAt: now,
+                    summary: revSummary,
+                    previousHtml: prevHtml,
+                  }
+                : r
+            );
+          } else {
+            nextRevisions = [
+              {
+                id: revId,
+                memberId: activeMemberId,
+                memberName: revMemberName,
+                memberColor: revMemberColor,
+                editedAt: now,
+                summary: revSummary,
+                previousHtml: prevHtml,
+              },
+              ...existingRevs,
+            ].slice(0, 30);
+          }
+        }
+
+        return {
+          ...sec,
+          title: title !== undefined ? title : sec.title,
+          contentHtml,
+          updatedBy: activeMemberId,
+          updatedAt: now,
+          revisions: nextRevisions,
+        };
+      });
+
+      persistPrivateStudyNoteRecord({
+        topicId,
+        track: activeTrack,
+        sections: nextSections,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, activeMemberId, activeMember, persistPrivateStudyNoteRecord]
+  );
+
+  const replacePrivateStudyNoteSections = useCallback(
+    (topicId: string, sections: NoteSection[]) => {
+      const now = new Date().toISOString();
+      persistPrivateStudyNoteRecord({
+        topicId,
+        track: activeTrack,
+        sections,
+        updatedAt: now,
+      });
+    },
+    [activeTrack, persistPrivateStudyNoteRecord]
+  );
+
   const upsertStudyNote = useCallback(
     (note: StudyNote) => {
       setUserState((prev) => {
@@ -3984,6 +4327,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     deleteStudyNoteSection,
     reorderStudyNoteSection,
     replaceStudyNoteSections,
+    getPrivateStudyNote,
+    updatePrivateStudyNoteSection,
+    replacePrivateStudyNoteSections,
     setStudyNoteAssignee,
     setExamTopicAssignee,
     setDefaultTopicAssignees,

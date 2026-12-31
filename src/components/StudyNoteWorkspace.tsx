@@ -15,6 +15,7 @@ import {
   History,
   Layers,
   ListTree,
+  Lock,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -242,12 +243,54 @@ export function StudyNoteWorkspace({
     getStudyNote,
     updateStudyNoteSection,
     replaceStudyNoteSections,
+    getPrivateStudyNote,
+    updatePrivateStudyNoteSection,
+    replacePrivateStudyNoteSections,
     setStudyNoteAssignee,
     getStudyNoteDeadline,
     setStudyNoteDeadline,
   } = useStore();
 
-  const studyNote = getStudyNote(topicId, activeTrack);
+  const memberMap = useMemo(
+    () => new Map(state.members.map((m) => [m.id, m])),
+    [state.members]
+  );
+
+  const currentMemberObj = memberMap.get(activeMemberId);
+  const isAdmin =
+    currentMemberObj?.role === "super_admin" ||
+    currentMemberObj?.role === "track_admin";
+
+  // Admin-only option to compose a private study note visible ONLY to this individual admin
+  const [noteScope, setNoteScope] = useState<"shared" | "private">("shared");
+  const effectiveScope: "shared" | "private" = isAdmin ? noteScope : "shared";
+
+  const sharedStudyNote = getStudyNote(topicId, activeTrack);
+  const privateStudyNote = isAdmin
+    ? getPrivateStudyNote(topicId, activeTrack)
+    : undefined;
+  const studyNote =
+    effectiveScope === "private" ? privateStudyNote : sharedStudyNote;
+  const activeUpdateStudyNoteSection =
+    effectiveScope === "private"
+      ? updatePrivateStudyNoteSection
+      : updateStudyNoteSection;
+  const activeReplaceStudyNoteSections =
+    effectiveScope === "private"
+      ? replacePrivateStudyNoteSections
+      : replaceStudyNoteSections;
+
+  const hasSharedContent = useMemo(
+    () => hasMeaningfulHtml(mergeSectionsToUnifiedHtml(sharedStudyNote?.sections || [])),
+    [sharedStudyNote?.sections]
+  );
+  const hasPrivateContent = useMemo(
+    () =>
+      isAdmin &&
+      hasMeaningfulHtml(mergeSectionsToUnifiedHtml(privateStudyNote?.sections || [])),
+    [isAdmin, privateStudyNote?.sections]
+  );
+
   const noteDeadline = getStudyNoteDeadline(topicId);
   const sections = studyNote?.sections || [];
 
@@ -261,7 +304,10 @@ export function StudyNoteWorkspace({
     [sections]
   );
 
-  const noteStateKey = `topic:${topicId}:${activeTrack}`;
+  const noteStateKey =
+    effectiveScope === "private"
+      ? `topic:${topicId}:${activeTrack}:private`
+      : `topic:${topicId}:${activeTrack}`;
   const noteHydratedKeyRef = useRef<string | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const openEditorFindRef = useRef<((withReplace?: boolean) => void) | null>(null);
@@ -306,16 +352,6 @@ export function StudyNoteWorkspace({
   const [copiedSkill, setCopiedSkill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const memberMap = useMemo(
-    () => new Map(state.members.map((m) => [m.id, m])),
-    [state.members]
-  );
-
-  const currentMemberObj = memberMap.get(activeMemberId);
-  const isAdmin =
-    currentMemberObj?.role === "super_admin" ||
-    currentMemberObj?.role === "track_admin";
-
   const activeMember = useMemo(() => {
     const m = memberMap.get(activeMemberId);
     if (!m) return undefined;
@@ -333,8 +369,8 @@ export function StudyNoteWorkspace({
     sections,
     activeMemberId,
     activeMember,
-    updateStudyNoteSection,
-    replaceStudyNoteSections,
+    updateStudyNoteSection: activeUpdateStudyNoteSection,
+    replaceStudyNoteSections: activeReplaceStudyNoteSections,
   });
   latestCtxRef.current = {
     topicId,
@@ -342,8 +378,8 @@ export function StudyNoteWorkspace({
     sections,
     activeMemberId,
     activeMember,
-    updateStudyNoteSection,
-    replaceStudyNoteSections,
+    updateStudyNoteSection: activeUpdateStudyNoteSection,
+    replaceStudyNoteSections: activeReplaceStudyNoteSections,
   };
 
   const formatTimeHMS = () => {
@@ -801,65 +837,143 @@ export function StudyNoteWorkspace({
               Bài soạn {TRACK_META[activeTrack].shortLabel}
             </span>
 
-            {/* Assignee Selector */}
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800/60">
-              <UserCheck className="h-3.5 w-3.5 text-slate-500" />
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Phụ trách:
-              </span>
-              <select
-                value={studyNote?.assigneeId || ""}
-                onChange={(e) =>
-                  setStudyNoteAssignee(topicId, e.target.value || null)
-                }
-                className="bg-transparent text-xs font-semibold text-slate-800 outline-none dark:text-slate-100"
+            {/* Admin-only toggle: Shared group note vs Private admin-only note */}
+            {isAdmin && (
+              <div
+                className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-sky-300/20 dark:bg-[#0e1b30]"
+                role="group"
+                aria-label="Chế độ hiển thị bài soạn"
               >
-                <option value="">Chưa phân công</option>
-                {trackMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.shortName} ({m.fullName})
-                  </option>
-                ))}
-              </select>
-              {assignee && (
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: assignee.avatarColor }}
-                />
-              )}
-            </div>
-
-            {/* Completion Deadline Picker (Auto-synced to Calendar) */}
-            <div
-              className={cn(
-                "flex items-center gap-1.5 rounded-xl border px-2.5 py-1",
-                noteDeadline
-                  ? "border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-200"
-                  : "border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
-              )}
-              title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
-            >
-              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-              <span className="text-[11px] font-medium">Deadline:</span>
-              <input
-                type="date"
-                value={noteDeadline || ""}
-                onChange={(e) =>
-                  setStudyNoteDeadline(topicId, e.target.value || null)
-                }
-                className="bg-transparent text-xs font-semibold outline-none"
-              />
-              {noteDeadline && (
                 <button
                   type="button"
-                  onClick={() => setStudyNoteDeadline(topicId, null)}
-                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-                  title="Xóa deadline"
+                  onClick={() => {
+                    if (effectiveScope === "shared") return;
+                    flushPendingSave();
+                    setNoteScope("shared");
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                    effectiveScope === "shared"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-[#1c3357] dark:text-white"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  )}
                 >
-                  <X className="h-3 w-3" />
+                  Bài chung
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (effectiveScope === "private") return;
+                    flushPendingSave();
+                    setNoteScope("private");
+                  }}
+                  title="Bài soạn cá nhân — chỉ riêng bạn thấy, không hiện với thành viên khác"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                    effectiveScope === "private"
+                      ? "bg-violet-600 text-white shadow-xs dark:bg-violet-500"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  )}
+                >
+                  <Lock className="h-3 w-3" />
+                  <span>Chỉ mình tôi</span>
+                  {hasPrivateContent && effectiveScope !== "private" && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+                  )}
+                </button>
+              </div>
+            )}
+
+            {effectiveScope === "private" ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300/70 bg-violet-50/90 px-2.5 py-1 text-[11px] font-semibold text-violet-800 dark:border-violet-400/35 dark:bg-violet-500/15 dark:text-violet-200">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  Chỉ cá nhân bạn thấy · Tự đồng bộ
+                </span>
+                {!hasPrivateContent && hasSharedContent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sharedHtml = mergeSectionsToUnifiedHtml(
+                        sharedStudyNote?.sections || []
+                      );
+                      persistUnifiedHtml(sharedHtml, {
+                        summary: "Chép từ bài chung sang bài riêng",
+                        forceNewRevision: true,
+                        resetEditor: true,
+                        badge: "saved",
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-50 dark:border-violet-400/30 dark:bg-[#192c4a] dark:text-violet-200 dark:hover:bg-violet-500/20"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Chép từ bài chung
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {/* Assignee Selector */}
+                <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800/60">
+                  <UserCheck className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Phụ trách:
+                  </span>
+                  <select
+                    value={studyNote?.assigneeId || ""}
+                    onChange={(e) =>
+                      setStudyNoteAssignee(topicId, e.target.value || null)
+                    }
+                    className="bg-transparent text-xs font-semibold text-slate-800 outline-none dark:text-slate-100"
+                  >
+                    <option value="">Chưa phân công</option>
+                    {trackMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.shortName} ({m.fullName})
+                      </option>
+                    ))}
+                  </select>
+                  {assignee && (
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: assignee.avatarColor }}
+                    />
+                  )}
+                </div>
+
+                {/* Completion Deadline Picker (Auto-synced to Calendar) */}
+                <div
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-xl border px-2.5 py-1",
+                    noteDeadline
+                      ? "border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-200"
+                      : "border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"
+                  )}
+                  title="Chọn deadline hoàn thành bài soạn (tự động đồng bộ sang Lịch)"
+                >
+                  <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                  <span className="text-[11px] font-medium">Deadline:</span>
+                  <input
+                    type="date"
+                    value={noteDeadline || ""}
+                    onChange={(e) =>
+                      setStudyNoteDeadline(topicId, e.target.value || null)
+                    }
+                    className="bg-transparent text-xs font-semibold outline-none"
+                  />
+                  {noteDeadline && (
+                    <button
+                      type="button"
+                      onClick={() => setStudyNoteDeadline(topicId, null)}
+                      className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                      title="Xóa deadline"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
