@@ -3361,6 +3361,60 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }, 450);
   }, [isCloudActive, authUser]);
 
+  // One-time private Notion Sản Y6 seed strictly for admin be060203@gmail.com
+  useEffect(() => {
+    const email = authUser?.email?.trim().toLowerCase();
+    if (!isCloudActive || !authUser?.id || email !== "be060203@gmail.com") return;
+    const SEED_FLAG = "nu-troi-private-seed-san-y6-v1";
+    try {
+      if (window.localStorage.getItem(SEED_FLAG) === "1") return;
+    } catch {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/private-seeds/be060203-san-y6.json", {
+          cache: "no-store",
+        });
+        if (!res.ok || cancelled) return;
+        const seedMap = (await res.json()) as Record<
+          string,
+          PrivateStudyNoteRecord
+        >;
+        if (!seedMap || typeof seedMap !== "object" || cancelled) return;
+        const currentLocal = readLocalPrivateStudyNotes(authUser.id);
+        const merged = mergePrivateStudyNoteMaps(currentLocal, seedMap);
+        // Normalize updatedBy to the real authenticated user id on seeded sections
+        const normalizedMerged: Record<string, PrivateStudyNoteRecord> = {};
+        for (const [k, rec] of Object.entries(merged.merged)) {
+          normalizedMerged[k] = {
+            ...rec,
+            sections: (rec.sections || []).map((sec) =>
+              sec.updatedBy === "be060203@gmail.com"
+                ? { ...sec, updatedBy: authUser.id }
+                : sec
+            ),
+          };
+        }
+        privateStudyNotesRef.current = normalizedMerged;
+        setPrivateStudyNotesByKey(normalizedMerged);
+        writeLocalPrivateStudyNotes(authUser.id, normalizedMerged);
+        try {
+          window.localStorage.setItem(SEED_FLAG, "1");
+        } catch {
+          // ignore storage quota errors
+        }
+        schedulePrivateStudyNotesCloudPush();
+      } catch {
+        // ignore transient fetch error; will retry next load
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudActive, authUser?.id, authUser?.email, schedulePrivateStudyNotesCloudPush]);
+
   const getPrivateStudyNote = useCallback(
     (topicId: string, track?: StudyTrack): StudyNote | undefined => {
       const targetTrack = track ?? activeTrack;
