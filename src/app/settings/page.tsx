@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import {
+  Activity,
   Check,
   Download,
   KeyRound,
+  Laptop,
   Loader2,
   Moon,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sun,
+  Tablet,
   Trash2,
   Upload,
   UserPlus,
@@ -32,6 +35,7 @@ export default function SettingsPage() {
     trackMembers,
     isSupabaseReady,
     authUser,
+    onlinePresence,
     darkMode,
     toggleDarkMode,
     mobileMode,
@@ -81,6 +85,57 @@ export default function SettingsPage() {
     activeTrack === "noi" ? "noi" : "ngoai"
   );
   const [creatingMember, setCreatingMember] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<"all" | "online" | "offline">("all");
+
+  const formatActivePathLabel = (rawPath: string) => {
+    const clean = (rawPath || "/").replace(/^\/nu-troi/, "") || "/";
+    if (clean.startsWith("/exams")) return "Đề thi";
+    if (clean.startsWith("/syllabus")) return "Tài liệu";
+    if (clean.startsWith("/topics")) return "Bài học";
+    if (clean.startsWith("/timeline")) return "Lộ trình";
+    if (clean.startsWith("/settings")) return "Cài đặt";
+    if (clean.startsWith("/guide")) return "Hướng dẫn";
+    return "Tổng quan";
+  };
+
+  const memberActivityList = React.useMemo(() => {
+    if (!canManageTrackMembers) return [];
+    const roleRank: Record<MemberRole, number> = {
+      super_admin: 0,
+      track_admin: 1,
+      member: 2,
+    };
+    return state.members
+      .map((member) => {
+        const presence = onlinePresence[member.id];
+        return {
+          member,
+          isOnline: Boolean(presence?.isOnline),
+          deviceCount: presence?.deviceCount || 0,
+          tabCount: presence?.tabCount || 0,
+          devices: presence?.devices || [],
+        };
+      })
+      .sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        if (a.deviceCount !== b.deviceCount) return b.deviceCount - a.deviceCount;
+        if (roleRank[a.member.role] !== roleRank[b.member.role]) {
+          return roleRank[a.member.role] - roleRank[b.member.role];
+        }
+        return a.member.fullName.localeCompare(b.member.fullName, "vi");
+      });
+  }, [canManageTrackMembers, state.members, onlinePresence]);
+
+  const onlineMemberCount = memberActivityList.filter((item) => item.isOnline).length;
+  const totalOpenDevices = memberActivityList.reduce(
+    (sum, item) => sum + item.deviceCount,
+    0
+  );
+  const filteredActivityList = memberActivityList.filter((item) => {
+    if (activityFilter === "online") return item.isOnline;
+    if (activityFilter === "offline") return !item.isOnline;
+    return true;
+  });
 
   const myRoleBadge = (() => {
     if (activeMember.role === "super_admin") {
@@ -546,6 +601,194 @@ export default function SettingsPage() {
 
       {/* 1.5 Google Drive Integration */}
       <GoogleDriveSettingsCard />
+
+      {/* 1.8 Admin-only: Live Member & Admin Activity + Open Devices */}
+      {canManageTrackMembers && (
+        <div className="glass-card space-y-4 p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                <Activity className="h-4 w-4 text-emerald-500" />
+                Hoạt động trực tuyến &amp; Thiết bị đang mở
+                <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Chỉ Admin
+                </span>
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Theo dõi thời gian thực tất cả thành viên và admin khác đang mở web cùng số thiết bị kết nối.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                {onlineMemberCount}/{memberActivityList.length} đang hoạt động
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                <Laptop className="h-3 w-3" />
+                {totalOpenDevices} thiết bị đang mở
+              </span>
+            </div>
+          </div>
+
+          {!isSupabaseReady || !authUser ? (
+            <p className="rounded-xl border border-amber-300/40 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+              Cần đăng nhập chế độ Cloud (Supabase) để theo dõi trạng thái hoạt động trực tuyến giữa các thiết bị.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: `Tất cả (${memberActivityList.length})` },
+                    { id: "online", label: `Đang hoạt động (${onlineMemberCount})` },
+                    {
+                      id: "offline",
+                      label: `Ngoại tuyến (${memberActivityList.length - onlineMemberCount})`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActivityFilter(tab.id)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                      activityFilter === tab.id
+                        ? "bg-surgical-600 text-white"
+                        : "border border-slate-200 bg-white/70 text-slate-600 hover:bg-slate-100 dark:border-sky-300/20 dark:bg-[#101e34] dark:text-slate-300 dark:hover:bg-[#162846]"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {filteredActivityList.map(
+                  ({ member, isOnline, deviceCount, tabCount, devices }) => {
+                    const isSelf = member.id === activeMember.id;
+                    const roleShort =
+                      member.role === "super_admin"
+                        ? "Super Admin"
+                        : member.role === "track_admin"
+                        ? "Admin khối"
+                        : "Thành viên";
+                    return (
+                      <div
+                        key={member.id}
+                        className={cn(
+                          "space-y-2 rounded-xl border p-3 transition",
+                          isOnline
+                            ? "border-emerald-400/45 bg-emerald-50/40 dark:border-emerald-500/35 dark:bg-emerald-950/20"
+                            : "border-slate-200/80 bg-white/60 opacity-80 dark:border-sky-300/15 dark:bg-[#12223c]/60"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="relative flex h-3 w-3 shrink-0">
+                              {isOnline && (
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                              )}
+                              <span
+                                className="relative inline-flex h-3 w-3 rounded-full border border-white/60"
+                                style={{
+                                  backgroundColor: isOnline
+                                    ? "#10b981"
+                                    : member.avatarColor || "#94a3b8",
+                                }}
+                              />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate font-bold text-slate-900 dark:text-white">
+                                  {member.fullName}
+                                </span>
+                                {isSelf && (
+                                  <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                    Bạn
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                                <span
+                                  className={cn(
+                                    "rounded px-1.5 py-0.5 font-semibold",
+                                    member.role === "super_admin"
+                                      ? "bg-surgical-100 text-surgical-700 dark:bg-sky-500/20 dark:text-sky-200"
+                                      : member.role === "track_admin"
+                                      ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200"
+                                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                  )}
+                                >
+                                  {roleShort}
+                                </span>
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800/80">
+                                  {TRACK_META[member.track]?.shortLabel || member.track}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            {isOnline ? (
+                              <div className="flex flex-col items-end gap-0.5">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                  {deviceCount} thiết bị
+                                </span>
+                                {tabCount > deviceCount && (
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    ({tabCount} tab đang mở)
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                Ngoại tuyến · 0 thiết bị
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isOnline && devices.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 border-t border-emerald-500/15 pt-2">
+                            {devices.map((dev) => {
+                              const DevIcon =
+                                dev.deviceType === "mobile"
+                                  ? Smartphone
+                                  : dev.deviceType === "tablet"
+                                  ? Tablet
+                                  : Laptop;
+                              return (
+                                <span
+                                  key={dev.deviceId}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white/85 px-2 py-1 text-[10px] font-medium text-slate-700 dark:border-sky-300/20 dark:bg-[#0f1d33] dark:text-slate-200"
+                                >
+                                  <DevIcon className="h-3 w-3 text-sky-500" />
+                                  <span>{dev.deviceLabel}</span>
+                                  {dev.tabCount > 1 && (
+                                    <span className="text-slate-400">
+                                      ({dev.tabCount} tab)
+                                    </span>
+                                  )}
+                                  <span className="text-slate-400">·</span>
+                                  <span className="text-emerald-600 dark:text-emerald-400">
+                                    {formatActivePathLabel(dev.currentPath)}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* 2. Member Profiles / Admin Management */}
       <div className="glass-card space-y-4 p-5 text-xs">

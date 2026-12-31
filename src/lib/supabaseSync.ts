@@ -28,6 +28,8 @@ import type {
   TopicResource,
   UserTopicProgress,
   WeeklySprint,
+  MemberPresenceSummary,
+  OnlineDeviceSession,
   WorkspaceSettings,
 } from "@/types";
 import { normalizeSyllabusPrefs, normalizeSyncPrefs } from "@/lib/utils";
@@ -1612,6 +1614,133 @@ export function subscribeQuizAttemptsRealtime(
   return () => {
     if (timer) clearTimeout(timer);
     void client.removeChannel(channel);
+  };
+}
+
+export interface OnlinePresenceHandle {
+  updatePayload: (patch: Partial<OnlineDeviceSession>) => void;
+  unsubscribe: () => void;
+}
+
+export function subscribeOnlinePresence(
+  client: SupabaseClient,
+  initialPayload: OnlineDeviceSession,
+  listenToOthers: boolean,
+  onSync: (byMemberId: Record<string, MemberPresenceSummary>) => void
+): OnlinePresenceHandle {
+  let currentPayload: OnlineDeviceSession = { ...initialPayload };
+  let subscribed = false;
+
+  const channel = client.channel("nu-troi-online-presence-v1", {
+    config: {
+      presence: {
+        key: initialPayload.sessionId,
+      },
+    },
+  });
+
+  const emitSummary = () => {
+    if (!listenToOthers) return;
+    const rawState = channel.presenceState<OnlineDeviceSession>();
+    const sessionsByMember = new Map<string, OnlineDeviceSession[]>();
+
+    for (const metas of Object.values(rawState)) {
+      if (!Array.isArray(metas)) continue;
+      for (const meta of metas) {
+        if (!meta || typeof meta.memberId !== "string" || !meta.memberId) continue;
+        const list = sessionsByMember.get(meta.memberId) || [];
+        list.push(meta);
+        sessionsByMember.set(meta.memberId, list);
+      }
+    }
+
+    const summary: Record<string, MemberPresenceSummary> = {};
+    for (const [memberId, sessions] of sessionsByMember.entries()) {
+      const deviceMap = new Map<
+        string,
+        {
+          deviceId: string;
+          deviceType: "desktop" | "mobile" | "tablet";
+          deviceLabel: string;
+          tabCount: number;
+          currentPath: string;
+          lastActiveAt: string;
+        }
+      >();
+
+      for (const s of sessions) {
+        const dId = s.deviceId || s.sessionId;
+        const existing = deviceMap.get(dId);
+        if (!existing) {
+          deviceMap.set(dId, {
+            deviceId: dId,
+            deviceType: s.deviceType || "desktop",
+            deviceLabel: s.deviceLabel || "Thiết bị",
+            tabCount: 1,
+            currentPath: s.currentPath || "/",
+            lastActiveAt: s.lastActiveAt || s.onlineSince || new Date().toISOString(),
+          });
+        } else {
+          existing.tabCount += 1;
+          const prevTs = Date.parse(existing.lastActiveAt) || 0;
+          const curTs = Date.parse(s.lastActiveAt || "") || 0;
+          if (curTs >= prevTs) {
+            existing.currentPath = s.currentPath || existing.currentPath;
+            existing.lastActiveAt = s.lastActiveAt || existing.lastActiveAt;
+          }
+        }
+      }
+
+      const devices = Array.from(deviceMap.values()).sort(
+        (a, b) => (Date.parse(b.lastActiveAt) || 0) - (Date.parse(a.lastActiveAt) || 0)
+      );
+
+      summary[memberId] = {
+        memberId,
+        isOnline: devices.length > 0,
+        deviceCount: devices.length,
+        tabCount: sessions.length,
+        devices,
+      };
+    }
+
+    onSync(summary);
+  };
+
+  if (listenToOthers) {
+    channel.on("presence", { event: "sync" }, emitSummary);
+  }
+
+  channel.subscribe(async (status) => {
+    if (status === "SUBSCRIBED") {
+      subscribed = true;
+      try {
+        await channel.track(currentPayload);
+      } catch {
+        // ignore transient track error
+      }
+      if (listenToOthers) {
+        emitSummary();
+      }
+    }
+  });
+
+  return {
+    updatePayload(patch: Partial<OnlineDeviceSession>) {
+      currentPayload = {
+        ...currentPayload,
+        ...patch,
+        lastActiveAt: new Date().toISOString(),
+      };
+      if (subscribed) {
+        void channel.track(currentPayload).catch(() => {});
+      }
+    },
+    unsubscribe() {
+      subscribed = false;
+      void channel.untrack().catch(() => {});
+      void client.removeChannel(channel);
+    },
   };
 }
 

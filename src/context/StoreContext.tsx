@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import React, {
   createContext,
   useCallback,
@@ -37,6 +38,7 @@ import type {
   UserTopicProgress,
   WeeklySprint,
   AccountSyncPayload,
+  MemberPresenceSummary,
   WorkspaceSettings,
 } from "@/types";
 import {
@@ -106,6 +108,7 @@ import {
   insertTopicRows,
   seedWorkspaceToSupabase,
   subscribeMemberQuizAttemptsRealtime,
+  subscribeOnlinePresence,
   subscribeWorkspaceRealtime,
   updateClinicQuestionRow,
   updateProfileRow,
@@ -134,6 +137,64 @@ const THEME_KEY = "nu-troi-theme";
 const MOBILE_MODE_KEY = "nu-troi-mobile-mode";
 const ACCOUNT_SYNC_META_KEY = "nu-troi-account-sync-meta-v1";
 const ROADMAP_STORAGE_KEY = "nu_troi_bsnt_roadmap_v3";
+const DEVICE_ID_KEY = "nu-troi-device-id-v1";
+
+function getOrCreateDeviceId(): string {
+  if (typeof window === "undefined") return "server";
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function detectCurrentDeviceInfo(): {
+  deviceType: "desktop" | "mobile" | "tablet";
+  deviceLabel: string;
+} {
+  if (typeof navigator === "undefined") {
+    return { deviceType: "desktop", deviceLabel: "Máy tính" };
+  }
+  const ua = navigator.userAgent || "";
+  const isIPad =
+    /iPad/i.test(ua) ||
+    (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1);
+  const isTablet = isIPad || (/Android/i.test(ua) && !/Mobile/i.test(ua));
+  const isMobile = !isTablet && /iPhone|iPod|Android.*Mobile|Mobile|Windows Phone/i.test(ua);
+
+  const deviceType: "desktop" | "mobile" | "tablet" = isTablet
+    ? "tablet"
+    : isMobile
+    ? "mobile"
+    : "desktop";
+
+  let os = "Máy tính";
+  if (/iPhone/i.test(ua)) os = "iPhone";
+  else if (isIPad) os = "iPad";
+  else if (/Android/i.test(ua)) os = isTablet ? "Android Tablet" : "Android";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Macintosh|Mac OS/i.test(ua)) os = "Mac";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  let browser = "";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+  else if (/CriOS|Chrome\//i.test(ua)) browser = "Chrome";
+  else if (/FxiOS|Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Safari\//i.test(ua)) browser = "Safari";
+
+  return {
+    deviceType,
+    deviceLabel: browser ? `${os} · ${browser}` : os,
+  };
+}
 
 const REMOVED_NGOAI_Y6_SECTION_IDS = new Set(["sec_n_ln_tg", "sec_n_dc"]);
 const REMOVED_NGOAI_Y6_TOPIC_IDS = new Set([
@@ -218,6 +279,7 @@ export interface StoreContextValue {
   quizSyncError: string | null;
   quizAttemptsVersion: number;
   accountDataVersion: number;
+  onlinePresence: Record<string, MemberPresenceSummary>;
   syncQuizBankFromCloud: () => Promise<void>;
   syncPersonalQuizAttemptsFromCloud: () => Promise<void>;
   saveQuizToBank: (item: QuizBankItem, delayMs?: number) => void;
@@ -457,6 +519,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isCloudEmpty, setIsCloudEmpty] = useState(false);
   const [quizAttemptsVersion, setQuizAttemptsVersion] = useState(0);
   const [accountDataVersion, setAccountDataVersion] = useState(0);
+  const [onlinePresence, setOnlinePresence] = useState<
+    Record<string, MemberPresenceSummary>
+  >({});
+  const currentPathname = usePathname() || "/";
+  const presenceHandleRef = useRef<ReturnType<typeof subscribeOnlinePresence> | null>(
+    null
+  );
 
   const isCloudActive =
     isSupabaseReady && !localPreviewMode && Boolean(authUser) && !profileMissing;
@@ -1279,6 +1348,67 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const isSuperAdmin = activeMember?.role === "super_admin";
   const isTrackAdmin = activeMember?.role === "track_admin";
   const canManageTrackMembers = isSuperAdmin || isTrackAdmin;
+
+  // Realtime multi-device presence: every signed-in user broadcasts their active device;
+  // only admins (super_admin / track_admin) listen and view all members' live activity & device count.
+  useEffect(() => {
+    if (!isCloudActive || !authUser) {
+      setOnlinePresence({});
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const deviceId = getOrCreateDeviceId();
+    const sessionId = `${deviceId}_${Math.random().toString(36).slice(2, 10)}`;
+    const { deviceType, deviceLabel } = detectCurrentDeviceInfo();
+    const nowIso = new Date().toISOString();
+
+    const handle = subscribeOnlinePresence(
+      client,
+      {
+        sessionId,
+        deviceId,
+        memberId: authUser.id,
+        deviceType,
+        deviceLabel,
+        currentPath:
+          typeof window !== "undefined" ? window.location.pathname || "/" : "/",
+        onlineSince: nowIso,
+        lastActiveAt: nowIso,
+      },
+      canManageTrackMembers,
+      (summary) => {
+        setOnlinePresence(summary);
+      }
+    );
+    presenceHandleRef.current = handle;
+
+    const onActivityPing = () => {
+      if (document.visibilityState === "hidden") return;
+      handle.updatePayload({
+        currentPath: window.location.pathname || "/",
+      });
+    };
+    window.addEventListener("focus", onActivityPing);
+    document.addEventListener("visibilitychange", onActivityPing);
+
+    return () => {
+      window.removeEventListener("focus", onActivityPing);
+      document.removeEventListener("visibilitychange", onActivityPing);
+      handle.unsubscribe();
+      if (presenceHandleRef.current === handle) {
+        presenceHandleRef.current = null;
+      }
+    };
+  }, [isCloudActive, authUser, canManageTrackMembers]);
+
+  useEffect(() => {
+    if (!presenceHandleRef.current) return;
+    presenceHandleRef.current.updatePayload({
+      currentPath: currentPathname,
+    });
+  }, [currentPathname]);
 
   const [trackOverride, setTrackOverride] = useState<StudyTrack | null>(null);
 
@@ -3689,6 +3819,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     quizSyncError,
     quizAttemptsVersion,
     accountDataVersion,
+    onlinePresence,
     syncQuizBankFromCloud,
     syncPersonalQuizAttemptsFromCloud,
     saveQuizToBank,

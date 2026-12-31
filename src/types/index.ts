@@ -264,6 +264,34 @@ export interface TimelineEvent {
   createdBy?: string | null;
 }
 
+export interface OnlineDeviceSession {
+  sessionId: string;
+  deviceId: string;
+  memberId: string;
+  deviceType: "desktop" | "mobile" | "tablet";
+  deviceLabel: string;
+  currentPath: string;
+  onlineSince: string;
+  lastActiveAt: string;
+}
+
+export interface MemberPresenceDevice {
+  deviceId: string;
+  deviceType: "desktop" | "mobile" | "tablet";
+  deviceLabel: string;
+  tabCount: number;
+  currentPath: string;
+  lastActiveAt: string;
+}
+
+export interface MemberPresenceSummary {
+  memberId: string;
+  isOnline: boolean;
+  deviceCount: number;
+  tabCount: number;
+  devices: MemberPresenceDevice[];
+}
+
 export interface AppState {
   members: MemberProfile[];
   subjects: Subject[];
