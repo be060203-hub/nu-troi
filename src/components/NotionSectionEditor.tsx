@@ -2215,7 +2215,7 @@ export function NotionSectionEditor({
       attributes: {
         class: cn(
           minHeightClass,
-          "py-3 sm:py-4 focus:outline-none",
+          "py-5 sm:py-7 pr-4 sm:pr-8 focus:outline-none",
           RICH_NOTE_PROSE_CLASS
         ),
       },

@@ -121,10 +121,9 @@
 .ProseMirror h2,
 .ProseMirror h3 {
   font-weight: 700;
-  line-height: 1.3;
-  margin-top: 0.9em;
-  margin-bottom: 0.35em;
-  color: #102a6e;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: #0f172a;
 }
 
 .dark .notion-note-prose h1,
@@ -133,52 +132,60 @@
 .dark .ProseMirror h1,
 .dark .ProseMirror h2,
 .dark .ProseMirror h3 {
-  color: #dbeafe;
+  color: #f8fafc;
+}
+
+.notion-note-prose h1,
+.ProseMirror h1 {
+  font-size: 1.85rem;
+  margin-top: 2rem;
+  margin-bottom: 0.7rem;
 }
 
 .notion-note-prose h2,
 .ProseMirror h2 {
-  font-size: 1.12rem;
-  font-weight: 800;
-  color: #92400e;
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.04));
-  border-left: 4px solid #d97706;
-  padding: 0.38rem 0.75rem;
-  border-radius: 0.45rem;
-  margin-top: 1.25em;
-  margin-bottom: 0.5em;
+  font-size: 1.48rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: transparent;
+  border-left: none;
+  padding: 0;
+  border-radius: 0;
+  margin-top: 2rem;
+  margin-bottom: 0.6rem;
 }
 
 .dark .notion-note-prose h2,
 .dark .ProseMirror h2 {
-  color: #fde68a;
-  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22), rgba(251, 191, 36, 0.04));
-  border-left-color: #fbbf24;
+  color: #f8fafc;
+  background: transparent;
+  border-left: none;
 }
 
 .notion-note-prose h3,
 .ProseMirror h3 {
-  font-size: 0.98rem;
-  color: #1d4ed8;
-  border-left: 3px solid #3b82f6;
-  padding-left: 0.6rem;
-  margin-top: 1.05em;
-  margin-bottom: 0.4em;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #1e293b;
+  border-left: none;
+  padding-left: 0;
+  margin-top: 1.5rem;
+  margin-bottom: 0.45rem;
 }
 
 .dark .notion-note-prose h3,
 .dark .ProseMirror h3 {
-  color: #93c5fd;
-  border-left-color: #60a5fa;
+  color: #e2e8f0;
+  border-left: none;
 }
 
 .notion-note-prose h4,
 .ProseMirror h4 {
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: 1.05rem;
+  font-weight: 600;
   color: #334155;
-  margin-top: 0.75em;
-  margin-bottom: 0.25em;
+  margin-top: 1.15rem;
+  margin-bottom: 0.35rem;
 }
 
 .dark .notion-note-prose h4,
@@ -186,32 +193,38 @@
   color: #cbd5e1;
 }
 
+.notion-note-prose p,
+.ProseMirror p {
+  line-height: 1.72;
+  margin: 0.48rem 0;
+}
+
 .notion-note-prose ul,
 .ProseMirror ul {
   list-style-type: disc;
-  padding-left: 1.35rem;
-  margin: 0.4em 0;
+  padding-left: 1.55rem;
+  margin: 0.5rem 0;
 }
 
 .notion-note-prose ol,
 .ProseMirror ol {
   list-style-type: decimal;
-  padding-left: 1.35rem;
-  margin: 0.4em 0;
+  padding-left: 1.55rem;
+  margin: 0.5rem 0;
 }
 
 .notion-note-prose ul ul,
 .ProseMirror ul ul {
   list-style-type: circle;
-  padding-left: 1.45rem;
-  margin: 0.22em 0;
+  padding-left: 1.6rem;
+  margin: 0.3rem 0;
 }
 
 .notion-note-prose ul ul ul,
 .ProseMirror ul ul ul {
   list-style-type: square;
-  padding-left: 1.45rem;
-  margin: 0.18em 0;
+  padding-left: 1.6rem;
+  margin: 0.25rem 0;
 }
 
 .notion-note-prose ol ol,
@@ -220,18 +233,20 @@
 .ProseMirror ol ol,
 .ProseMirror ul ol,
 .ProseMirror ol ul {
-  padding-left: 1.45rem;
-  margin: 0.22em 0;
+  padding-left: 1.6rem;
+  margin: 0.3rem 0;
 }
 
 .notion-note-prose li,
 .ProseMirror li {
-  margin: 0.28em 0;
+  margin: 0.4rem 0;
+  line-height: 1.72;
 }
 
 .notion-note-prose li > p,
 .ProseMirror li > p {
-  margin: 0.12em 0;
+  margin: 0.16rem 0;
+  line-height: 1.72;
 }
 
 /* Paragraph Indentation (aligned with bullet/list nesting levels) */
@@ -288,8 +303,9 @@
 .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
-  margin: 0.75rem 0;
-  font-size: 0.82rem;
+  margin: 1rem 0;
+  font-size: 0.92rem;
+  line-height: 1.62;
   overflow: hidden;
   border-radius: 0.5rem;
 }
@@ -299,7 +315,7 @@
 .ProseMirror th,
 .ProseMirror td {
   border: 1px solid #cbd5e1;
-  padding: 0.45rem 0.65rem;
+  padding: 0.6rem 0.85rem;
   vertical-align: top;
   text-align: left;
 }
@@ -308,20 +324,20 @@
 .dark .notion-note-prose td,
 .dark .ProseMirror th,
 .dark .ProseMirror td {
-  border-color: rgba(125, 168, 230, 0.24);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .notion-note-prose th,
 .ProseMirror th {
-  background-color: #eef3ff;
-  font-weight: 700;
-  color: #102a6e;
+  background-color: #f1f5f9;
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .dark .notion-note-prose th,
 .dark .ProseMirror th {
-  background-color: rgba(37, 99, 235, 0.28);
-  color: #e0f2fe;
+  background-color: rgba(30, 58, 102, 0.55);
+  color: #f1f5f9;
 }
 
 .notion-note-prose img,
