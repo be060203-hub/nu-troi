@@ -51,11 +51,14 @@ import {
   loadAllQuizAttempts,
   loadMemberHighlightColor,
   loadQuizBank,
+  mergeQuizAttemptMaps,
+  normalizeCloudQuizAttemptMap,
   packAttemptTextHighlightsForCloud,
   saveAllMemberHighlightColors,
   saveAllQuizAttempts,
   saveQuizBankItem,
   unpackAttemptFromCloudRow,
+  type QuizAttempt,
   type QuizBankItem,
   type QuizQuestion,
   type QuizSourceExam,
@@ -98,6 +101,7 @@ import {
   deleteTopicRow,
   fetchAllMemberQuizAttemptsFromCloud,
   fetchExamQuizzesFromCloud,
+  fetchProfileSyncPrefs,
   fetchWorkspaceFromSupabase,
   insertClinicQuestionRow,
   insertExamPaperRows,
@@ -112,6 +116,7 @@ import {
   subscribeWorkspaceRealtime,
   updateClinicQuestionRow,
   updateProfileRow,
+  updateProfileSyncPrefs,
   updateSectionRow,
   updateSprintRow,
   updateTopicRow,
@@ -916,84 +921,121 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudActive, refreshCloudState]);
 
   // Bidirectional sync of personal in-progress & completed exam attempts across devices
+  // Uses BOTH profiles.sync_prefs.accountSync.quizAttempts (guaranteed on all accounts/tracks)
+  // AND exam_quiz_attempts table (best-effort per-exam Realtime channel).
   const syncAttemptsBusyRef = useRef(false);
+  const syncAttemptsPendingRef = useRef(false);
   const syncPersonalQuizAttemptsFromCloud = useCallback(async () => {
-    if (!isCloudActive || !authUser || syncAttemptsBusyRef.current) return;
+    if (!isCloudActive || !authUser) return;
+    if (syncAttemptsBusyRef.current) {
+      syncAttemptsPendingRef.current = true;
+      return;
+    }
     const client = getSupabaseClient();
     if (!client) return;
     syncAttemptsBusyRef.current = true;
     try {
-      const { rows, error } = await fetchAllMemberQuizAttemptsFromCloud(
-        client,
-        authUser.id
+      const [profileRes, tableRes] = await Promise.all([
+        fetchProfileSyncPrefs(client, authUser.id),
+        fetchAllMemberQuizAttemptsFromCloud(client, authUser.id),
+      ]);
+
+      const profileAttempts = normalizeCloudQuizAttemptMap(
+        profileRes.syncPrefs?.accountSync?.quizAttempts
       );
-      if (error) return;
 
-      const localMap = loadAllQuizAttempts();
-      const mergedLocal = { ...localMap };
-      const cloudByPaperId = new Map<string, (typeof rows)[number]>();
-      let localChanged = false;
-      const toUpload: Array<ReturnType<typeof unpackAttemptFromCloudRow>> = [];
-
-      for (const row of rows) {
-        if (!row.exam_paper_id || row.exam_paper_id.endsWith("__group")) continue;
-        cloudByPaperId.set(row.exam_paper_id, row);
-        const cloudAttempt = unpackAttemptFromCloudRow(row);
-        const localAttempt = localMap[row.exam_paper_id];
-        const cloudTs = Date.parse(cloudAttempt.updatedAt || "") || 0;
-        const localTs = Date.parse(localAttempt?.updatedAt || "") || 0;
-        const localMeaningful = isQuizAttemptMeaningful(localAttempt);
-        const cloudMeaningful = isQuizAttemptMeaningful(cloudAttempt);
-
-        if (!localAttempt || (!localMeaningful && cloudMeaningful) || cloudTs > localTs) {
-          mergedLocal[row.exam_paper_id] = cloudAttempt;
-          localChanged = true;
-        } else if (localMeaningful && localTs > cloudTs) {
-          toUpload.push(localAttempt);
+      const tableAttempts: Record<string, QuizAttempt> = {};
+      if (!tableRes.error) {
+        for (const row of tableRes.rows) {
+          if (!row.exam_paper_id || row.exam_paper_id.endsWith("__group")) continue;
+          tableAttempts[row.exam_paper_id] = unpackAttemptFromCloudRow(row);
         }
       }
 
-      // Upload local-only meaningful attempts that haven't reached Supabase yet
-      for (const [paperId, localAttempt] of Object.entries(localMap)) {
-        if (!paperId || paperId.endsWith("__group")) continue;
-        if (cloudByPaperId.has(paperId)) continue;
-        if (!isQuizAttemptMeaningful(localAttempt)) continue;
-        toUpload.push(localAttempt);
-      }
+      // Combine both cloud sources (newest updatedAt per examPaperId wins)
+      const combinedCloudMerge = mergeQuizAttemptMaps(profileAttempts, tableAttempts);
+      const combinedCloud = combinedCloudMerge.merged;
+
+      // Merge combined cloud with local attempts
+      const localMap = loadAllQuizAttempts();
+      const { merged, localChanged, cloudNeedsUpdate, changedPaperIds } =
+        mergeQuizAttemptMaps(localMap, combinedCloud);
 
       if (localChanged) {
-        saveAllQuizAttempts(mergedLocal);
+        saveAllQuizAttempts(merged);
         setQuizAttemptsVersion((v) => v + 1);
         if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT));
+          window.dispatchEvent(
+            new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT, {
+              detail: { paperIds: changedPaperIds },
+            })
+          );
         }
       }
 
-      if (toUpload.length > 0) {
-        const myProfile = state.members.find((m) => m.id === authUser.id);
-        const memberName =
-          myProfile?.fullName || myProfile?.shortName || authUser.email || "Thành viên";
-        const memberTrack = myProfile?.track || "ngoai";
-        const memberColor = loadMemberHighlightColor(authUser.id);
+      // Keep profiles.sync_prefs.accountSync.quizAttempts updated whenever local or table had newer entries
+      const profileNeedsUpdate =
+        !profileRes.error &&
+        (cloudNeedsUpdate || combinedCloudMerge.localChanged);
 
-        for (const attempt of toUpload) {
-          await upsertQuizAttemptRow(client, {
-            examPaperId: attempt.examPaperId,
-            memberId: authUser.id,
-            memberName,
-            track: memberTrack,
-            highlightColor: memberColor,
-            selectedAnswers: attempt.selectedAnswers || {},
-            textHighlights: packAttemptTextHighlightsForCloud(attempt),
-            notes: attempt.notes || {},
-            flaggedQuestionIds: attempt.flaggedQuestionIds || [],
-          });
+      if (profileNeedsUpdate && profileRes.syncPrefs) {
+        const cleanForCloud: Record<string, QuizAttempt> = {};
+        for (const [paperId, att] of Object.entries(merged)) {
+          if (!paperId || paperId.endsWith("__group")) continue;
+          // Persist meaningful attempts AND explicit resets (updatedAt > 0) so resets propagate across devices
+          if (isQuizAttemptMeaningful(att) || Boolean(att.updatedAt)) {
+            cleanForCloud[paperId] = att;
+          }
+        }
+        const nowIso = new Date().toISOString();
+        const existingAccountSync = profileRes.syncPrefs.accountSync || {};
+        const nextSyncPrefs: MemberSyncPrefs = {
+          ...normalizeSyncPrefs(profileRes.syncPrefs),
+          accountSync: {
+            ...existingAccountSync,
+            quizAttempts: cleanForCloud,
+            quizAttemptsUpdatedAt: nowIso,
+            updatedAt: nowIso,
+          },
+        };
+        await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
+      }
+
+      // Best-effort mirror to exam_quiz_attempts table (if table exists & RLS allows)
+      if (!tableRes.error) {
+        const tableSyncCheck = mergeQuizAttemptMaps(tableAttempts, merged);
+        if (tableSyncCheck.localChanged && tableSyncCheck.changedPaperIds.length > 0) {
+          const myProfile = state.members.find((m) => m.id === authUser.id);
+          const memberName =
+            myProfile?.fullName || myProfile?.shortName || authUser.email || "Thành viên";
+          const memberTrack = myProfile?.track || "ngoai";
+          const memberColor = loadMemberHighlightColor(authUser.id);
+
+          for (const paperId of tableSyncCheck.changedPaperIds) {
+            const attempt = merged[paperId];
+            if (!attempt) continue;
+            await upsertQuizAttemptRow(client, {
+              examPaperId: attempt.examPaperId,
+              memberId: authUser.id,
+              memberName,
+              track: memberTrack,
+              highlightColor: memberColor,
+              selectedAnswers: attempt.selectedAnswers || {},
+              textHighlights: packAttemptTextHighlightsForCloud(attempt),
+              notes: attempt.notes || {},
+              flaggedQuestionIds: attempt.flaggedQuestionIds || [],
+            });
+          }
         }
       }
     } catch {
       // ignore transient sync errors
     } finally {
       syncAttemptsBusyRef.current = false;
+      if (syncAttemptsPendingRef.current) {
+        syncAttemptsPendingRef.current = false;
+        void syncPersonalQuizAttemptsFromCloud();
+      }
     }
   }, [isCloudActive, authUser, state.members]);
 
@@ -1008,21 +1050,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudActive, authUser, syncPersonalQuizAttemptsFromCloud]);
 
   // Refresh cloud state & personal exam attempts when returning to tab / switching devices
+  // plus a lightweight 15s safety-net poll while visible (handles mobile browsers dropping WebSockets)
   useEffect(() => {
     if (!isCloudActive || !authUser || typeof window === "undefined") return;
     let lastFocusSyncAt = 0;
     const handleResume = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden") {
+        // Flush any local quiz progress right before mobile app/tab goes to background
+        void syncPersonalQuizAttemptsFromCloud();
+        return;
+      }
       const now = Date.now();
-      if (now - lastFocusSyncAt < 3000) return;
+      if (now - lastFocusSyncAt < 2000) return;
       lastFocusSyncAt = now;
       void refreshCloudState();
       void syncPersonalQuizAttemptsFromCloud();
     };
+    const handlePageHide = () => {
+      void syncPersonalQuizAttemptsFromCloud();
+    };
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncPersonalQuizAttemptsFromCloud();
+      }
+    }, 15000);
     window.addEventListener("focus", handleResume);
+    window.addEventListener("pagehide", handlePageHide);
     document.addEventListener("visibilitychange", handleResume);
     return () => {
+      window.clearInterval(intervalId);
       window.removeEventListener("focus", handleResume);
+      window.removeEventListener("pagehide", handlePageHide);
       document.removeEventListener("visibilitychange", handleResume);
     };
   }, [isCloudActive, authUser, refreshCloudState, syncPersonalQuizAttemptsFromCloud]);
@@ -1064,7 +1122,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const meta = readLocalAccountSyncMeta();
       const nowIso = new Date().toISOString();
-      const existingSync = myProfile.syncPrefs?.accountSync || {};
+      const latestProfileRes = await fetchProfileSyncPrefs(client, authUser.id);
+      const baseSyncPrefs =
+        !latestProfileRes.error && latestProfileRes.syncPrefs
+          ? latestProfileRes.syncPrefs
+          : normalizeSyncPrefs(myProfile.syncPrefs);
+      const existingSync = baseSyncPrefs.accountSync || {};
       const nextAccountSync: AccountSyncPayload = {
         ...existingSync,
         updatedAt: nowIso,
@@ -1100,27 +1163,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nextSyncPrefs: MemberSyncPrefs = {
-        ...normalizeSyncPrefs(myProfile.syncPrefs),
+        ...baseSyncPrefs,
         accountSync: nextAccountSync,
       };
 
       try {
         lastAppliedAccountSyncRef.current = nextAccountSync.updatedAt || nowIso;
-        await updateProfileRow(client, {
-          ...myProfile,
-          syncPrefs: nextSyncPrefs,
-        });
+        await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
       } catch {
         // ignore transient sync error
       }
     }, 900);
   }, [isCloudActive, authUser, state.members, readLocalAccountSyncMeta]);
 
-  // Listen for local account-data changes from RoadmapPanel, sortOrder, highlight colors, Google Drive config
+  // Listen for local account-data changes from RoadmapPanel, sortOrder, highlight colors, Google Drive config, and quizAttempts
+  const quizAttemptPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!isCloudActive || !authUser || typeof window === "undefined") return;
     const onChanged = (e: Event) => {
       const domain = (e as CustomEvent<{ domain?: string }>).detail?.domain;
+      if (domain === "quizAttempts") {
+        if (quizAttemptPushTimerRef.current) {
+          clearTimeout(quizAttemptPushTimerRef.current);
+        }
+        quizAttemptPushTimerRef.current = setTimeout(() => {
+          void syncPersonalQuizAttemptsFromCloud();
+        }, 350);
+        return;
+      }
       const meta = readLocalAccountSyncMeta();
       const nowIso = new Date().toISOString();
       if (domain === "roadmap") meta.roadmapUpdatedAt = nowIso;
@@ -1136,6 +1206,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (accountSyncPushTimerRef.current) {
         clearTimeout(accountSyncPushTimerRef.current);
       }
+      if (quizAttemptPushTimerRef.current) {
+        clearTimeout(quizAttemptPushTimerRef.current);
+      }
     };
   }, [
     isCloudActive,
@@ -1143,6 +1216,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     readLocalAccountSyncMeta,
     writeLocalAccountSyncMeta,
     pushLocalAccountDataToCloud,
+    syncPersonalQuizAttemptsFromCloud,
   ]);
 
   // Hydrate local storage when cloud profile's syncPrefs.accountSync is newer, or push local-only data up
@@ -1242,6 +1316,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (!cloudSync?.googleDriveConfig || localDriveTs > cloudDriveTs)
     ) {
       needsPush = true;
+    }
+
+    // 5. Personal exam quiz attempts (realtime hydration via profiles.sync_prefs.accountSync)
+    if (cloudSync?.quizAttempts && typeof cloudSync.quizAttempts === "object") {
+      const cloudAttemptsMap = normalizeCloudQuizAttemptMap(cloudSync.quizAttempts);
+      const localAttemptsMap = loadAllQuizAttempts();
+      const mergedRes = mergeQuizAttemptMaps(localAttemptsMap, cloudAttemptsMap);
+      if (mergedRes.localChanged) {
+        saveAllQuizAttempts(mergedRes.merged);
+        setQuizAttemptsVersion((v) => v + 1);
+        window.dispatchEvent(
+          new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT, {
+            detail: { paperIds: mergedRes.changedPaperIds },
+          })
+        );
+      }
     }
 
     if (hydratedAny) {

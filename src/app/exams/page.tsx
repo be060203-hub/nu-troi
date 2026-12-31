@@ -185,6 +185,7 @@ function ExamsPageContent() {
     quizSyncError: syncErrorMsg,
     quizAttemptsVersion,
     accountDataVersion,
+    syncPersonalQuizAttemptsFromCloud,
     saveQuizToBank,
     removeQuizFromBank,
     addExamPaper,
@@ -399,6 +400,11 @@ function ExamsPageContent() {
   const [activeQuizIsEphemeral, setActiveQuizIsEphemeral] = useState(false);
   const [attemptTick, setAttemptTick] = useState(0);
   const openedParamRef = useRef<string | null>(null);
+
+  // Trigger immediate cloud sync of personal exam attempts when opening /exams
+  useEffect(() => {
+    void syncPersonalQuizAttemptsFromCloud();
+  }, [syncPersonalQuizAttemptsFromCloud]);
 
   // Refresh in-progress counts & filters whenever cloud exam attempts sync
   useEffect(() => {

@@ -240,7 +240,7 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
     mode: "practice",
     autoReveal: false,
     submitted: false,
-    updatedAt: new Date().toISOString(),
+    updatedAt: "",
   };
   if (typeof window === "undefined") return fallback;
   try {
@@ -284,7 +284,7 @@ export function loadQuizAttempt(examPaperId: string): QuizAttempt {
 
 export function saveQuizAttempt(
   attempt: QuizAttempt,
-  options?: { preserveUpdatedAt?: boolean }
+  options?: { preserveUpdatedAt?: boolean; silent?: boolean }
 ): void {
   if (typeof window === "undefined") return;
   try {
@@ -302,9 +302,181 @@ export function saveQuizAttempt(
       },
     };
     window.localStorage.setItem(QUIZ_ATTEMPTS_STORAGE_KEY, JSON.stringify(next));
+    if (!options?.silent && !attempt.examPaperId.endsWith("__group")) {
+      window.dispatchEvent(
+        new CustomEvent(ACCOUNT_DATA_CHANGED_EVENT, {
+          detail: { domain: "quizAttempts", examPaperId: attempt.examPaperId },
+        })
+      );
+    }
   } catch {
     // ignore
   }
+}
+
+export function normalizeCloudQuizAttempt(
+  raw: unknown,
+  examPaperId: string
+): QuizAttempt | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<QuizAttempt>;
+  return {
+    examPaperId,
+    selectedAnswers:
+      obj.selectedAnswers && typeof obj.selectedAnswers === "object"
+        ? (obj.selectedAnswers as Record<string, QuizOptionKey>)
+        : {},
+    notes:
+      obj.notes && typeof obj.notes === "object"
+        ? (obj.notes as Record<string, string>)
+        : {},
+    textHighlights:
+      obj.textHighlights && typeof obj.textHighlights === "object"
+        ? (obj.textHighlights as Record<string, Record<string, TextHighlight[]>>)
+        : {},
+    struckOptions:
+      obj.struckOptions && typeof obj.struckOptions === "object"
+        ? (obj.struckOptions as Record<string, QuizOptionKey[]>)
+        : {},
+    flaggedQuestionIds: Array.isArray(obj.flaggedQuestionIds)
+      ? obj.flaggedQuestionIds.filter((x): x is string => typeof x === "string")
+      : [],
+    highlightedPhrases:
+      obj.highlightedPhrases && typeof obj.highlightedPhrases === "object"
+        ? (obj.highlightedPhrases as Record<string, string[]>)
+        : {},
+    revealedQuestionIds: Array.isArray(obj.revealedQuestionIds)
+      ? obj.revealedQuestionIds.filter((x): x is string => typeof x === "string")
+      : [],
+    gradedQuestionIds: Array.isArray(obj.gradedQuestionIds)
+      ? obj.gradedQuestionIds.filter((x): x is string => typeof x === "string")
+      : [],
+    mode: obj.mode === "exam" ? "exam" : "practice",
+    autoReveal: Boolean(obj.autoReveal),
+    submitted: Boolean(obj.submitted),
+    updatedAt: typeof obj.updatedAt === "string" ? obj.updatedAt : "",
+  };
+}
+
+export function normalizeCloudQuizAttemptMap(
+  raw: unknown
+): Record<string, QuizAttempt> {
+  if (!raw || typeof raw !== "object") return {};
+  const result: Record<string, QuizAttempt> = {};
+  for (const [paperId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!paperId || paperId.endsWith("__group")) continue;
+    const normalized = normalizeCloudQuizAttempt(value, paperId);
+    if (normalized) {
+      result[paperId] = normalized;
+    }
+  }
+  return result;
+}
+
+export function areQuizAttemptsEquivalent(
+  a?: QuizAttempt | null,
+  b?: QuizAttempt | null
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    JSON.stringify({
+      selectedAnswers: a.selectedAnswers || {},
+      notes: a.notes || {},
+      textHighlights: a.textHighlights || {},
+      struckOptions: a.struckOptions || {},
+      flaggedQuestionIds: a.flaggedQuestionIds || [],
+      revealedQuestionIds: a.revealedQuestionIds || [],
+      gradedQuestionIds: a.gradedQuestionIds || [],
+      mode: a.mode || "practice",
+      autoReveal: Boolean(a.autoReveal),
+      submitted: Boolean(a.submitted),
+    }) ===
+    JSON.stringify({
+      selectedAnswers: b.selectedAnswers || {},
+      notes: b.notes || {},
+      textHighlights: b.textHighlights || {},
+      struckOptions: b.struckOptions || {},
+      flaggedQuestionIds: b.flaggedQuestionIds || [],
+      revealedQuestionIds: b.revealedQuestionIds || [],
+      gradedQuestionIds: b.gradedQuestionIds || [],
+      mode: b.mode || "practice",
+      autoReveal: Boolean(b.autoReveal),
+      submitted: Boolean(b.submitted),
+    })
+  );
+}
+
+export function mergeQuizAttemptMaps(
+  localMap: Record<string, QuizAttempt>,
+  cloudMap: Record<string, QuizAttempt>
+): {
+  merged: Record<string, QuizAttempt>;
+  localChanged: boolean;
+  cloudNeedsUpdate: boolean;
+  changedPaperIds: string[];
+} {
+  const merged: Record<string, QuizAttempt> = { ...localMap };
+  let localChanged = false;
+  let cloudNeedsUpdate = false;
+  const changedPaperIds: string[] = [];
+
+  const allPaperIds = new Set([
+    ...Object.keys(localMap),
+    ...Object.keys(cloudMap),
+  ]);
+
+  for (const paperId of allPaperIds) {
+    if (!paperId || paperId.endsWith("__group")) continue;
+    const local = localMap[paperId];
+    const cloud = cloudMap[paperId];
+    const localTs = Date.parse(local?.updatedAt || "") || 0;
+    const cloudTs = Date.parse(cloud?.updatedAt || "") || 0;
+    const localMeaningful = isQuizAttemptMeaningful(local);
+    const cloudMeaningful = isQuizAttemptMeaningful(cloud);
+
+    if (!local && cloud) {
+      if (cloudMeaningful || cloudTs > 0) {
+        merged[paperId] = cloud;
+        localChanged = true;
+        changedPaperIds.push(paperId);
+      }
+      continue;
+    }
+
+    if (local && !cloud) {
+      if (localMeaningful) {
+        cloudNeedsUpdate = true;
+      }
+      continue;
+    }
+
+    if (!local || !cloud) continue;
+
+    // Both exist
+    if (cloudTs > localTs) {
+      if (!areQuizAttemptsEquivalent(local, cloud) || local.updatedAt !== cloud.updatedAt) {
+        merged[paperId] = cloud;
+        localChanged = true;
+        changedPaperIds.push(paperId);
+      }
+    } else if (localTs > cloudTs) {
+      if (!areQuizAttemptsEquivalent(local, cloud)) {
+        cloudNeedsUpdate = true;
+      }
+    } else {
+      // Equal timestamps (including both 0)
+      if (!localMeaningful && cloudMeaningful) {
+        merged[paperId] = cloud;
+        localChanged = true;
+        changedPaperIds.push(paperId);
+      } else if (localMeaningful && !cloudMeaningful) {
+        cloudNeedsUpdate = true;
+      }
+    }
+  }
+
+  return { merged, localChanged, cloudNeedsUpdate, changedPaperIds };
 }
 
 export function loadAllQuizAttempts(): Record<string, QuizAttempt> {

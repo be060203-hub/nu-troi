@@ -68,6 +68,8 @@ import {
   upsertQuizAttemptRow,
 } from "@/lib/supabaseSync";
 import {
+  QUIZ_ATTEMPTS_HYDRATED_EVENT,
+  areQuizAttemptsEquivalent,
   isQuizAttemptMeaningful,
   loadMemberHighlightColor,
   loadQuizAttempt,
@@ -316,6 +318,7 @@ export function ExamQuizRunner({
   );
   const skipNextGroupSyncRef = useRef(false);
   const skipNextPersonalSyncRef = useRef(true);
+  const dirtyPersonalSyncRef = useRef(false);
   const personalMountedPaperRef = useRef<string>(initialQuiz.examPaperId);
   const personalAttemptRef = useRef<QuizAttempt>(personalAttempt);
   personalAttemptRef.current = personalAttempt;
@@ -326,7 +329,14 @@ export function ExamQuizRunner({
       if (viewMode === "group") {
         setGroupAttempt(updater);
       } else {
-        setPersonalAttempt(updater);
+        dirtyPersonalSyncRef.current = true;
+        setPersonalAttempt((prev) => {
+          const next = typeof updater === "function" ? updater(prev) : updater;
+          return {
+            ...next,
+            updatedAt: new Date().toISOString(),
+          };
+        });
       }
     },
     [viewMode]
@@ -395,6 +405,7 @@ export function ExamQuizRunner({
     isSupabaseReady,
     authUser,
     addClinicQuestion,
+    syncPersonalQuizAttemptsFromCloud,
   } = useStore();
   const isAdmin =
     activeMember?.role === "super_admin" ||
@@ -409,11 +420,39 @@ export function ExamQuizRunner({
     loadMemberHighlightColor(activeMember.id)
   );
 
+  // Live-update open ExamQuizRunner when StoreContext hydrates newer attempts from cloud (PC <-> Phone)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onHydrated = (e: Event) => {
+      const paperIds = (e as CustomEvent<{ paperIds?: string[] }>).detail?.paperIds;
+      if (Array.isArray(paperIds) && !paperIds.includes(quiz.examPaperId)) return;
+      const hydrated = loadQuizAttempt(quiz.examPaperId);
+      const localPersonal = personalAttemptRef.current;
+      const hydratedTs = Date.parse(hydrated.updatedAt || "") || 0;
+      const localTs = Date.parse(localPersonal.updatedAt || "") || 0;
+      const localMeaningful = isQuizAttemptMeaningful(localPersonal);
+      const hydratedMeaningful = isQuizAttemptMeaningful(hydrated);
+
+      if (
+        ((!localMeaningful && hydratedMeaningful && localTs === 0) || hydratedTs > localTs) &&
+        !areQuizAttemptsEquivalent(localPersonal, hydrated)
+      ) {
+        skipNextPersonalSyncRef.current = true;
+        dirtyPersonalSyncRef.current = false;
+        setPersonalAttempt(hydrated);
+      }
+    };
+    window.addEventListener(QUIZ_ATTEMPTS_HYDRATED_EVENT, onHydrated);
+    return () => window.removeEventListener(QUIZ_ATTEMPTS_HYDRATED_EVENT, onHydrated);
+  }, [quiz.examPaperId]);
+
   // Load & subscribe to BOTH personal and shared GROUP attempts in real time
   useEffect(() => {
     if (!isSupabaseReady || !authUser) return;
     const client = getSupabaseClient();
     if (!client) return;
+
+    const memberTrackForCloud = activeMember.track || activeTrack;
 
     let cancelled = false;
     const loadAttemptsFromCloud = async () => {
@@ -430,16 +469,20 @@ export function ExamQuizRunner({
         const localMeaningful = isQuizAttemptMeaningful(localPersonal);
         const cloudMeaningful = isQuizAttemptMeaningful(cloudPersonal);
 
-        if ((!localMeaningful && cloudMeaningful) || cloudTs > localTs) {
+        if (
+          ((!localMeaningful && cloudMeaningful && localTs === 0) || cloudTs > localTs) &&
+          !areQuizAttemptsEquivalent(localPersonal, cloudPersonal)
+        ) {
           skipNextPersonalSyncRef.current = true;
-          saveQuizAttempt(cloudPersonal, { preserveUpdatedAt: true });
+          dirtyPersonalSyncRef.current = false;
+          saveQuizAttempt(cloudPersonal, { preserveUpdatedAt: true, silent: true });
           setPersonalAttempt(cloudPersonal);
         } else if (localMeaningful && localTs > cloudTs) {
           void upsertQuizAttemptRow(client, {
             examPaperId: quiz.examPaperId,
             memberId: authUser.id,
             memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
-            track: activeTrack,
+            track: memberTrackForCloud,
             highlightColor: activeColor,
             selectedAnswers: localPersonal.selectedAnswers || {},
             textHighlights: packAttemptTextHighlightsForCloud(localPersonal),
@@ -453,7 +496,7 @@ export function ExamQuizRunner({
           examPaperId: quiz.examPaperId,
           memberId: authUser.id,
           memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
-          track: activeTrack,
+          track: memberTrackForCloud,
           highlightColor: activeColor,
           selectedAnswers: localPersonal.selectedAnswers || {},
           textHighlights: packAttemptTextHighlightsForCloud(localPersonal),
@@ -480,6 +523,7 @@ export function ExamQuizRunner({
     };
 
     void loadAttemptsFromCloud();
+    void syncPersonalQuizAttemptsFromCloud();
     const unsub = subscribeQuizAttemptsRealtime(client, quiz.examPaperId, () => {
       void loadAttemptsFromCloud();
     });
@@ -488,7 +532,17 @@ export function ExamQuizRunner({
       cancelled = true;
       unsub();
     };
-  }, [isSupabaseReady, authUser, quiz.examPaperId, activeMember.fullName, activeMember.shortName, activeTrack, activeColor]);
+  }, [
+    isSupabaseReady,
+    authUser,
+    quiz.examPaperId,
+    activeMember.fullName,
+    activeMember.shortName,
+    activeMember.track,
+    activeTrack,
+    activeColor,
+    syncPersonalQuizAttemptsFromCloud,
+  ]);
 
   // Auto-sync personal attempt to Supabase whenever the user answers, notes, flags, highlights, or grades
   useEffect(() => {
@@ -500,19 +554,22 @@ export function ExamQuizRunner({
     const client = getSupabaseClient();
     if (!client) return;
 
+    const memberTrackForCloud = activeMember.track || activeTrack;
+
     const timer = setTimeout(() => {
+      dirtyPersonalSyncRef.current = false;
       void upsertQuizAttemptRow(client, {
         examPaperId: quiz.examPaperId,
         memberId: authUser.id,
         memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
-        track: activeTrack,
+        track: memberTrackForCloud,
         highlightColor: activeColor,
         selectedAnswers: personalAttempt.selectedAnswers || {},
         textHighlights: packAttemptTextHighlightsForCloud(personalAttempt),
         notes: personalAttempt.notes || {},
         flaggedQuestionIds: personalAttempt.flaggedQuestionIds || [],
       });
-    }, 450);
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [
@@ -521,6 +578,7 @@ export function ExamQuizRunner({
     quiz.examPaperId,
     activeMember.fullName,
     activeMember.shortName,
+    activeMember.track,
     activeTrack,
     activeColor,
     personalAttempt.selectedAnswers,
@@ -534,6 +592,17 @@ export function ExamQuizRunner({
     personalAttempt.autoReveal,
     personalAttempt.submitted,
   ]);
+
+  // Flush any pending personal attempt sync immediately on unmount (e.g., closing exam right after answering on mobile)
+  useEffect(() => {
+    return () => {
+      if (dirtyPersonalSyncRef.current) {
+        dirtyPersonalSyncRef.current = false;
+        saveQuizAttempt(personalAttemptRef.current, { preserveUpdatedAt: true, silent: true });
+        void syncPersonalQuizAttemptsFromCloud();
+      }
+    };
+  }, [syncPersonalQuizAttemptsFromCloud]);
 
   // Auto-sync shared GROUP attempt to Supabase when editing in "Nhóm" mode
   useEffect(() => {
@@ -707,7 +776,9 @@ export function ExamQuizRunner({
 
   // Sync only when switching to a different examPaperId
   useEffect(() => {
+    if (personalMountedPaperRef.current === initialQuiz.examPaperId) return;
     skipNextPersonalSyncRef.current = true;
+    dirtyPersonalSyncRef.current = false;
     personalMountedPaperRef.current = initialQuiz.examPaperId;
     setQuiz(initialQuiz);
     setPersonalAttempt(loadQuizAttempt(initialQuiz.examPaperId));
@@ -723,11 +794,13 @@ export function ExamQuizRunner({
 
   // Auto-persist personal & group attempts locally
   useEffect(() => {
-    if (personalMountedPaperRef.current === personalAttempt.examPaperId && skipNextPersonalSyncRef.current) {
-      saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true });
+    if (!dirtyPersonalSyncRef.current) {
+      if (personalAttempt.updatedAt || isQuizAttemptMeaningful(personalAttempt)) {
+        saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true, silent: true });
+      }
       return;
     }
-    saveQuizAttempt(personalAttempt);
+    saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true });
   }, [personalAttempt]);
 
   useEffect(() => {

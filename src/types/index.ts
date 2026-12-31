@@ -65,6 +65,8 @@ export interface AccountSyncPayload {
     shareAnyoneWithLink: boolean;
   };
   googleDriveConfigUpdatedAt?: string;
+  quizAttempts?: Record<string, unknown>;
+  quizAttemptsUpdatedAt?: string;
   updatedAt?: string;
 }
 

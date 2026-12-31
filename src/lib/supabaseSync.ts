@@ -1224,6 +1224,50 @@ export async function updateProfileRow(
   throwIfError(error, "updateProfileRow");
 }
 
+export async function fetchProfileSyncPrefs(
+  client: SupabaseClient,
+  userId: string
+): Promise<{ syncPrefs: MemberProfile["syncPrefs"] | null; error: string | null }> {
+  try {
+    const { data, error } = await client
+      .from("profiles")
+      .select("sync_prefs")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) return { syncPrefs: null, error: error.message };
+    return {
+      syncPrefs: normalizeSyncPrefs(
+        (data?.sync_prefs as MemberProfile["syncPrefs"] | undefined) || undefined
+      ),
+      error: null,
+    };
+  } catch (err) {
+    return {
+      syncPrefs: null,
+      error: err instanceof Error ? err.message : "Lỗi tải sync_prefs",
+    };
+  }
+}
+
+export async function updateProfileSyncPrefs(
+  client: SupabaseClient,
+  userId: string,
+  syncPrefs: MemberProfile["syncPrefs"]
+): Promise<{ error: string | null }> {
+  try {
+    const { error } = await client
+      .from("profiles")
+      .update({ sync_prefs: syncPrefs })
+      .eq("id", userId);
+    if (error) return { error: error.message };
+    return { error: null };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Lỗi lưu sync_prefs",
+    };
+  }
+}
+
 export async function deleteProfileRow(
   client: SupabaseClient,
   memberId: string
