@@ -137,22 +137,22 @@
 
 .notion-note-prose h1,
 .ProseMirror h1 {
-  font-size: 1.85rem;
-  margin-top: 2rem;
-  margin-bottom: 0.7rem;
+  font-size: 1.55rem;
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
 }
 
 .notion-note-prose h2,
 .ProseMirror h2 {
-  font-size: 1.48rem;
+  font-size: 1.28rem;
   font-weight: 700;
   color: #0f172a;
   background: transparent;
   border-left: none;
   padding: 0;
   border-radius: 0;
-  margin-top: 2rem;
-  margin-bottom: 0.6rem;
+  margin-top: 1.75rem;
+  margin-bottom: 0.5rem;
 }
 
 .dark .notion-note-prose h2,
@@ -164,13 +164,13 @@
 
 .notion-note-prose h3,
 .ProseMirror h3 {
-  font-size: 1.2rem;
+  font-size: 1.08rem;
   font-weight: 600;
   color: #1e293b;
   border-left: none;
   padding-left: 0;
-  margin-top: 1.5rem;
-  margin-bottom: 0.45rem;
+  margin-top: 1.3rem;
+  margin-bottom: 0.4rem;
 }
 
 .dark .notion-note-prose h3,
@@ -181,11 +181,11 @@
 
 .notion-note-prose h4,
 .ProseMirror h4 {
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   font-weight: 600;
   color: #334155;
-  margin-top: 1.15rem;
-  margin-bottom: 0.35rem;
+  margin-top: 1rem;
+  margin-bottom: 0.3rem;
 }
 
 .dark .notion-note-prose h4,
@@ -195,36 +195,36 @@
 
 .notion-note-prose p,
 .ProseMirror p {
-  line-height: 1.72;
-  margin: 0.48rem 0;
+  line-height: 1.68;
+  margin: 0.4rem 0;
 }
 
 .notion-note-prose ul,
 .ProseMirror ul {
   list-style-type: disc;
-  padding-left: 1.55rem;
-  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+  margin: 0.42rem 0;
 }
 
 .notion-note-prose ol,
 .ProseMirror ol {
   list-style-type: decimal;
-  padding-left: 1.55rem;
-  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+  margin: 0.42rem 0;
 }
 
 .notion-note-prose ul ul,
 .ProseMirror ul ul {
   list-style-type: circle;
-  padding-left: 1.6rem;
-  margin: 0.3rem 0;
+  padding-left: 1.55rem;
+  margin: 0.25rem 0;
 }
 
 .notion-note-prose ul ul ul,
 .ProseMirror ul ul ul {
   list-style-type: square;
-  padding-left: 1.6rem;
-  margin: 0.25rem 0;
+  padding-left: 1.55rem;
+  margin: 0.2rem 0;
 }
 
 .notion-note-prose ol ol,
@@ -233,20 +233,20 @@
 .ProseMirror ol ol,
 .ProseMirror ul ol,
 .ProseMirror ol ul {
-  padding-left: 1.6rem;
-  margin: 0.3rem 0;
+  padding-left: 1.55rem;
+  margin: 0.25rem 0;
 }
 
 .notion-note-prose li,
 .ProseMirror li {
-  margin: 0.4rem 0;
-  line-height: 1.72;
+  margin: 0.34rem 0;
+  line-height: 1.68;
 }
 
 .notion-note-prose li > p,
 .ProseMirror li > p {
-  margin: 0.16rem 0;
-  line-height: 1.72;
+  margin: 0.14rem 0;
+  line-height: 1.68;
 }
 
 /* Paragraph Indentation (aligned with bullet/list nesting levels) */
@@ -303,9 +303,9 @@
 .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
-  margin: 1rem 0;
-  font-size: 0.92rem;
-  line-height: 1.62;
+  margin: 0.9rem 0;
+  font-size: 0.84rem;
+  line-height: 1.58;
   overflow: hidden;
   border-radius: 0.5rem;
 }
@@ -315,7 +315,7 @@
 .ProseMirror th,
 .ProseMirror td {
   border: 1px solid #cbd5e1;
-  padding: 0.6rem 0.85rem;
+  padding: 0.5rem 0.75rem;
   vertical-align: top;
   text-align: left;
 }
