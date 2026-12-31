@@ -370,6 +370,15 @@ function RichNoteRendererInner({
       });
     }
 
+    // Wrap tables in a horizontal scroll container so wide tables never get clipped in split view
+    doc.querySelectorAll("table").forEach((tableEl) => {
+      if (tableEl.parentElement?.classList.contains("note-table-scroll")) return;
+      const wrapper = doc.createElement("div");
+      wrapper.className = "note-table-scroll";
+      tableEl.parentNode?.insertBefore(wrapper, tableEl);
+      wrapper.appendChild(tableEl);
+    });
+
     return doc.body.innerHTML;
   }, [html, sectionId, mounted, highlightQuery]);
 

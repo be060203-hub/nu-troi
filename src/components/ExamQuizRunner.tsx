@@ -61,6 +61,7 @@ import { useStore } from "@/context/StoreContext";
 import { normalizeVN, sanitizeExternalUrl } from "@/lib/utils";
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
 import { RichNoteRenderer } from "@/components/RichNoteRenderer";
+import { InlineSplitNoteEditor } from "@/components/InlineSplitNoteEditor";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
@@ -362,7 +363,9 @@ export function ExamQuizRunner({
   const [selectedNoteTopicId, setSelectedNoteTopicId] = useState<string | null>(null);
   const [noteContentSearch, setNoteContentSearch] = useState("");
   const [noteExpandedSections, setNoteExpandedSections] = useState<Record<string, boolean>>({});
-  const [notePickerOpen, setNotePickerOpen] = useState(true);
+  const [notePickerOpen, setNotePickerOpen] = useState(false);
+  const [noteEditMode, setNoteEditMode] = useState(false);
+  const userPickedNoteManuallyRef = useRef(false);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -404,6 +407,10 @@ export function ExamQuizRunner({
     myTopics,
     getStudyNote,
     getPrivateStudyNote,
+    updateStudyNoteSection,
+    replaceStudyNoteSections,
+    updatePrivateStudyNoteSection,
+    replacePrivateStudyNoteSections,
     isSupabaseReady,
     authUser,
     addClinicQuestion,
@@ -890,17 +897,248 @@ export function ExamQuizRunner({
     activeTrack,
   ]);
 
+  const resolveDefaultNoteTopicId = useCallback((): string | null => {
+    const paper = state.examPapers.find((p) => p.id === quiz.examPaperId);
+    if (paper?.topicId && myTopics.some((t) => t.id === paper.topicId)) {
+      return paper.topicId;
+    }
+
+    const cleanCandidate = (raw: string) =>
+      normalizeVN(raw)
+        .replace(/^(de bai|de thi|de on|de|bai|chuong|phan|on tap)\s*[:.\-]?\s*/g, "")
+        .replace(/^\d+\s*[.)\-:]\s*/g, "")
+        .replace(/\b(y[1-6]|bsnt|ck[12]|20\d{2}|full|moi|cap nhat)\b/g, " ")
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const candidates: string[] = [];
+    if (selectedLesson && selectedLesson !== "all") {
+      candidates.push(selectedLesson);
+    }
+    if (paper?.topicLabel) candidates.push(paper.topicLabel);
+    if (paper?.title) candidates.push(paper.title);
+    if (quiz.title) candidates.push(quiz.title);
+
+    const sectionSubjectMap = new Map(mySections.map((s) => [s.id, s.subjectId]));
+    const targetSubjectId = paper?.subjectId || quiz.subjectId || null;
+
+    let bestId: string | null = null;
+    let bestScore = 0;
+
+    for (const rawCand of candidates) {
+      const cand = cleanCandidate(rawCand);
+      if (!cand) continue;
+      const candTokens = cand.split(" ").filter((w) => w.length >= 2);
+      for (const t of myTopics) {
+        const titleNorm = cleanCandidate(t.title);
+        if (!titleNorm) continue;
+        let score = 0;
+        if (titleNorm === cand) {
+          score = 100;
+        } else if (titleNorm.includes(cand) || cand.includes(titleNorm)) {
+          score = 75;
+        } else if (candTokens.length > 0) {
+          const titleTokens = new Set(titleNorm.split(" ").filter((w) => w.length >= 2));
+          let hits = 0;
+          for (const tk of candTokens) {
+            if (titleTokens.has(tk)) hits++;
+          }
+          const ratio = hits / Math.max(candTokens.length, titleTokens.size);
+          if (hits >= 2 && ratio >= 0.45) {
+            score = Math.round(ratio * 65);
+          }
+        }
+        if (score > 0 && targetSubjectId && sectionSubjectMap.get(t.sectionId) === targetSubjectId) {
+          score += 12;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestId = t.id;
+        }
+      }
+      if (bestScore >= 85) break;
+    }
+
+    return bestId;
+  }, [state.examPapers, quiz.examPaperId, quiz.subjectId, quiz.title, selectedLesson, myTopics, mySections]);
+
+  const toggleNotePanel = useCallback(
+    (forceState?: boolean) => {
+      const nextOpen =
+        typeof forceState === "boolean" ? forceState : !notePanelOpen;
+
+      // Capture currently visible question card + its viewport offset so the exam NEVER jumps on resize
+      const scroller = mainScrollRef.current;
+      let anchorId: string | null = null;
+      let anchorTopDelta = 0;
+      if (scroller) {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const cards = scroller.querySelectorAll<HTMLElement>('article[id^="mcq-card-"]');
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const card of Array.from(cards)) {
+          const rect = card.getBoundingClientRect();
+          if (rect.bottom < scrollerRect.top + 8) continue;
+          const dist = Math.abs(rect.top - scrollerRect.top);
+          if (dist < bestDist) {
+            bestDist = dist;
+            anchorId = card.id;
+            anchorTopDelta = rect.top - scrollerRect.top;
+          }
+          if (rect.top >= scrollerRect.top) break;
+        }
+      }
+
+      if (nextOpen) {
+        if (!userPickedNoteManuallyRef.current || !selectedNoteTopicId) {
+          const defaultTopicId = resolveDefaultNoteTopicId();
+          if (defaultTopicId) {
+            setSelectedNoteTopicId(defaultTopicId);
+            setNotePickerOpen(false);
+            const note =
+              effectiveNoteViewScope === "private" && isAdmin
+                ? getPrivateStudyNote(defaultTopicId, activeTrack)
+                : getStudyNote(defaultTopicId, activeTrack);
+            const expanded: Record<string, boolean> = {};
+            for (const s of note?.sections || []) {
+              expanded[s.id] = true;
+            }
+            setNoteExpandedSections(expanded);
+          } else {
+            setNotePickerOpen(true);
+          }
+        }
+      } else {
+        setNoteEditMode(false);
+      }
+
+      setNotePanelOpen(nextOpen);
+
+      if (anchorId) {
+        const restoreScroll = () => {
+          const sc = mainScrollRef.current;
+          if (!sc || !anchorId) return;
+          const el = document.getElementById(anchorId);
+          if (!el) return;
+          const scRect = sc.getBoundingClientRect();
+          const elRect = el.getBoundingClientRect();
+          const diff = elRect.top - scRect.top - anchorTopDelta;
+          if (Math.abs(diff) > 1) {
+            sc.scrollTop += diff;
+          }
+        };
+        requestAnimationFrame(() => {
+          restoreScroll();
+          requestAnimationFrame(restoreScroll);
+        });
+      }
+    },
+    [
+      notePanelOpen,
+      selectedNoteTopicId,
+      resolveDefaultNoteTopicId,
+      effectiveNoteViewScope,
+      isAdmin,
+      getPrivateStudyNote,
+      getStudyNote,
+      activeTrack,
+    ]
+  );
+
+  // If user switches lesson in a multi-lesson exam while Note Panel is open (and didn't manually pick another topic), follow it
+  useEffect(() => {
+    if (!notePanelOpen || userPickedNoteManuallyRef.current) return;
+    if (!selectedLesson || selectedLesson === "all") return;
+    const matched = resolveDefaultNoteTopicId();
+    if (matched && matched !== selectedNoteTopicId) {
+      setSelectedNoteTopicId(matched);
+      setNotePickerOpen(false);
+      setNoteEditMode(false);
+    }
+  }, [selectedLesson, notePanelOpen, resolveDefaultNoteTopicId, selectedNoteTopicId]);
+
   const handleSelectNoteTopic = (topicId: string) => {
+    userPickedNoteManuallyRef.current = true;
     setSelectedNoteTopicId(topicId);
     setNotePickerOpen(false);
+    setNoteEditMode(false);
     setNoteContentSearch("");
-    const note = getStudyNote(topicId, activeTrack);
+    const note =
+      effectiveNoteViewScope === "private" && isAdmin
+        ? getPrivateStudyNote(topicId, activeTrack)
+        : getStudyNote(topicId, activeTrack);
     const expanded: Record<string, boolean> = {};
     for (const s of note?.sections || []) {
       expanded[s.id] = true;
     }
     setNoteExpandedSections(expanded);
   };
+
+  const handleSaveInlineNoteSection = useCallback(
+    (sectionId: string, sectionTitle: string, nextHtml: string) => {
+      if (!activeNoteTopic) return;
+      if (effectiveNoteViewScope === "private" && isAdmin) {
+        const existing = getPrivateStudyNote(activeNoteTopic.id, activeTrack);
+        if (!existing || existing.sections.length === 0) {
+          replacePrivateStudyNoteSections(activeNoteTopic.id, [
+            {
+              id: sectionId,
+              title: sectionTitle || activeNoteTopic.title,
+              contentHtml: nextHtml,
+              updatedBy: activeMember.id,
+              updatedAt: new Date().toISOString(),
+              revisions: [],
+            },
+          ]);
+        } else {
+          updatePrivateStudyNoteSection(
+            activeNoteTopic.id,
+            sectionId,
+            nextHtml,
+            "Chỉnh sửa nhanh khi làm đề",
+            sectionTitle,
+            { skipRevision: true }
+          );
+        }
+      } else {
+        const existing = getStudyNote(activeNoteTopic.id, activeTrack);
+        if (!existing || existing.sections.length === 0) {
+          replaceStudyNoteSections(activeNoteTopic.id, [
+            {
+              id: sectionId,
+              title: sectionTitle || activeNoteTopic.title,
+              contentHtml: nextHtml,
+              updatedBy: activeMember.id,
+              updatedAt: new Date().toISOString(),
+              revisions: [],
+            },
+          ]);
+        } else {
+          updateStudyNoteSection(
+            activeNoteTopic.id,
+            sectionId,
+            nextHtml,
+            "Chỉnh sửa nhanh khi làm đề",
+            sectionTitle,
+            { skipRevision: true }
+          );
+        }
+      }
+    },
+    [
+      activeNoteTopic,
+      effectiveNoteViewScope,
+      isAdmin,
+      activeTrack,
+      activeMember.id,
+      getPrivateStudyNote,
+      getStudyNote,
+      replacePrivateStudyNoteSections,
+      updatePrivateStudyNoteSection,
+      replaceStudyNoteSections,
+      updateStudyNoteSection,
+    ]
+  );
 
   // Push current state to undo stack before mutating
   const pushUndoSnapshot = useCallback(
@@ -1741,7 +1979,7 @@ export function ExamQuizRunner({
           </button>
           <button
             type="button"
-            onClick={() => setNotePanelOpen((v) => !v)}
+            onClick={() => toggleNotePanel()}
             title="Mở/đóng bài soạn song song"
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
               notePanelOpen
@@ -1875,7 +2113,7 @@ export function ExamQuizRunner({
             {/* Split-Screen Study Note Button */}
             <button
               type="button"
-              onClick={() => setNotePanelOpen((v) => !v)}
+              onClick={() => toggleNotePanel()}
               title="Mở bài soạn song song 2 màn hình để tra cứu khi làm đề"
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                 notePanelOpen
@@ -3341,7 +3579,10 @@ export function ExamQuizRunner({
                   <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 dark:border-sky-300/20 dark:bg-[#0e1b30]">
                     <button
                       type="button"
-                      onClick={() => setNoteViewScope("shared")}
+                      onClick={() => {
+                        setNoteViewScope("shared");
+                        setNoteEditMode(false);
+                      }}
                       className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
                         effectiveNoteViewScope === "shared"
                           ? "bg-indigo-600 text-white"
@@ -3352,7 +3593,10 @@ export function ExamQuizRunner({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNoteViewScope("private")}
+                      onClick={() => {
+                        setNoteViewScope("private");
+                        setNoteEditMode(false);
+                      }}
                       title="Xem bài soạn riêng chỉ cá nhân bạn thấy"
                       className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
                         effectiveNoteViewScope === "private"
@@ -3370,10 +3614,32 @@ export function ExamQuizRunner({
                     </button>
                   </div>
                 )}
+                {activeNoteTopic && !notePickerOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setNoteEditMode((v) => !v)}
+                    title={
+                      noteEditMode
+                        ? "Xong chỉnh sửa, quay lại chế độ đọc"
+                        : "Chỉnh sửa nhanh bài soạn (thêm bớt chữ, highlight...)"
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                      noteEditMode
+                        ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-200 dark:hover:bg-[#223b63]"
+                    }`}
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>{noteEditMode ? "Xong" : "Sửa"}</span>
+                  </button>
+                )}
                 {activeNoteTopic && (
                   <button
                     type="button"
-                    onClick={() => setNotePickerOpen((v) => !v)}
+                    onClick={() => {
+                      setNoteEditMode(false);
+                      setNotePickerOpen((v) => !v);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-400/35 dark:bg-[#192c4a] dark:text-indigo-200 dark:hover:bg-indigo-500/20"
                   >
                     <Search className="h-3 w-3" />
@@ -3404,7 +3670,7 @@ export function ExamQuizRunner({
                 )}
                 <button
                   type="button"
-                  onClick={() => setNotePanelOpen(false)}
+                  onClick={() => toggleNotePanel(false)}
                   title="Đóng tab bài soạn và hiện lại mục lục đề thi"
                   className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:border-sky-300/20 dark:bg-[#192c4a] dark:text-slate-300 dark:hover:bg-[#223b63]"
                 >
@@ -3530,23 +3796,52 @@ export function ExamQuizRunner({
                   </div>
                 )
               ) : !activeStudyNote || activeStudyNote.sections.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Bài &ldquo;{activeNoteTopic.title}&rdquo; chưa có nội dung bài soạn.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setNotePickerOpen(true)}
-                    className="mt-3 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                  >
-                    <Search className="h-3.5 w-3.5" />
-                    Chọn bài khác
-                  </button>
-                </div>
+                noteEditMode ? (
+                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 px-3.5 py-3 dark:border-sky-300/15 dark:bg-[#101e34]/80">
+                    <InlineSplitNoteEditor
+                      key={`new:${activeNoteTopic.id}:${effectiveNoteViewScope}`}
+                      initialHtml=""
+                      placeholder={`Bắt đầu soạn bài "${activeNoteTopic.title}"...`}
+                      onSave={(html) =>
+                        handleSaveInlineNoteSection(
+                          `sec_${Date.now()}`,
+                          activeNoteTopic.title,
+                          html
+                        )
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Bài &ldquo;{activeNoteTopic.title}&rdquo; chưa có nội dung bài soạn
+                      {effectiveNoteViewScope === "private" ? " riêng" : ""}.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNoteEditMode(true)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Soạn ngay
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotePickerOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        Chọn bài khác
+                      </button>
+                    </div>
+                  </div>
+                )
               ) : (
                 <div className="space-y-3">
                   {activeStudyNote.sections
                     .filter((sec) => {
+                      if (noteEditMode) return true;
                       const q = normalizeVN(noteContentSearch.trim());
                       if (!q) return true;
                       const plain = sec.contentHtml.replace(/<[^>]+>/g, " ");
@@ -3595,12 +3890,20 @@ export function ExamQuizRunner({
                           </button>
                           {isExpanded && (
                             <div className="px-3.5 py-3">
-                              {hasBody ? (
+                              {noteEditMode ? (
+                                <InlineSplitNoteEditor
+                                  key={`edit:${activeNoteTopic.id}:${effectiveNoteViewScope}:${sec.id}`}
+                                  initialHtml={sec.contentHtml || ""}
+                                  onSave={(html) =>
+                                    handleSaveInlineNoteSection(sec.id, sec.title, html)
+                                  }
+                                />
+                              ) : hasBody ? (
                                 <RichNoteRenderer
                                   html={sec.contentHtml}
                                   sectionId={sec.id}
                                   highlightQuery={noteContentSearch}
-                                  className={RICH_NOTE_PROSE_CLASS}
+                                  className={`${RICH_NOTE_PROSE_CLASS} split-note-pane`}
                                 />
                               ) : (
                                 <p className="text-xs italic text-slate-400">
