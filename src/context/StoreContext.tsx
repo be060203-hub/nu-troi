@@ -1733,13 +1733,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const myTopics = useMemo(() => {
     const allowedSecIds = new Set(mySections.map((s) => s.id));
     const hiddenSet = new Set(mySyllabusPrefs.hiddenTopicIds);
-    return state.topics
-      .filter(
-        (t) =>
-          allowedSecIds.has(t.sectionId) &&
-          (!t.track || t.track === "both" || t.track === activeTrack) &&
-          !hiddenSet.has(t.id)
-      )
+    const baseTopics = state.topics.filter(
+      (t) =>
+        allowedSecIds.has(t.sectionId) &&
+        (!t.track || t.track === "both" || t.track === activeTrack) &&
+        !hiddenSet.has(t.id)
+    );
+    // Private extra off-syllabus Nội topics strictly for admin npquynh2003@gmail.com
+    const userEmail = authUser?.email?.trim().toLowerCase();
+    const extraPrivateTopics: Topic[] =
+      userEmail === "npquynh2003@gmail.com" &&
+      activeTrack === "noi" &&
+      allowedSecIds.has("sec_noi_nt")
+        ? (
+            [
+              {
+                id: "top_noi_extra_bc_cap_dtd",
+                sectionId: "sec_noi_nt",
+                title: "Biến chứng cấp ĐTĐ (ngoài đề cương)",
+                priority: "medium",
+                track: "noi",
+                sortOrder: 4,
+              },
+              {
+                id: "top_noi_extra_phinh_giap",
+                sectionId: "sec_noi_nt",
+                title: "Phình giáp (ngoài đề cương)",
+                priority: "medium",
+                track: "noi",
+                sortOrder: 5,
+              },
+            ] as Topic[]
+          ).filter(
+            (et) =>
+              !hiddenSet.has(et.id) && !baseTopics.some((bt) => bt.id === et.id)
+          )
+        : [];
+    return [...baseTopics, ...extraPrivateTopics]
       .map((t) => {
         const ov = mySyllabusPrefs.topicOverrides[t.id];
         return ov ? { ...t, ...ov } : t;
@@ -1752,6 +1782,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     mySyllabusPrefs.topicOverrides,
     activeMemberId,
     activeTrack,
+    authUser?.email,
   ]);
 
   const canSeeSyncedItem = useCallback(
@@ -3449,6 +3480,119 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 ...sec,
                 contentHtml: (sec.contentHtml || "").replace(
                   /src="\/notion-san\//g,
+                  `src="${imgPrefix}`
+                ),
+                updatedBy: authUser.id,
+              })),
+            };
+          }
+        }
+        privateStudyNotesRef.current = nextMap;
+        setPrivateStudyNotesByKey(nextMap);
+        writeLocalPrivateStudyNotes(authUser.id, nextMap);
+        try {
+          window.localStorage.setItem(SEED_FLAG, "1");
+        } catch {
+          // ignore storage quota errors
+        }
+        schedulePrivateStudyNotesCloudPush();
+      } catch {
+        // ignore transient fetch error; will retry next load
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudActive, authUser?.id, authUser?.email, schedulePrivateStudyNotesCloudPush]);
+
+  // One-time private Notion NỘI seed strictly for admin npquynh2003@gmail.com
+  useEffect(() => {
+    const email = authUser?.email?.trim().toLowerCase();
+    if (!isCloudActive || !authUser?.id || email !== "npquynh2003@gmail.com") return;
+    const SEED_FLAG = "nu-troi-private-seed-noi-v1";
+    try {
+      if (window.localStorage.getItem(SEED_FLAG) === "1") return;
+    } catch {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const envBase = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(
+          /\/+$/,
+          ""
+        );
+        const inferredBase =
+          envBase ||
+          (typeof window !== "undefined" &&
+          window.location.pathname.startsWith("/nu-troi")
+            ? "/nu-troi"
+            : "");
+        const candidateUrls = Array.from(
+          new Set([
+            `${inferredBase}/private-seeds/npquynh2003-noi.json`,
+            `/nu-troi/private-seeds/npquynh2003-noi.json`,
+            `/private-seeds/npquynh2003-noi.json`,
+          ])
+        );
+        let seedMap: Record<string, PrivateStudyNoteRecord> | null = null;
+        let resolvedBase = inferredBase;
+        for (const url of candidateUrls) {
+          try {
+            const res = await fetch(url, { cache: "no-store" });
+            if (res.ok) {
+              seedMap = (await res.json()) as Record<
+                string,
+                PrivateStudyNoteRecord
+              >;
+              resolvedBase = url.replace(
+                /\/private-seeds\/npquynh2003-noi\.json$/,
+                ""
+              );
+              break;
+            }
+          } catch {
+            // try next candidate URL
+          }
+        }
+        if (!seedMap || typeof seedMap !== "object" || cancelled) return;
+        const imgPrefix =
+          typeof window !== "undefined" && window.location?.origin
+            ? `${window.location.origin}${resolvedBase}/notion-noi/`
+            : `${resolvedBase}/notion-noi/`;
+        const currentLocal = readLocalPrivateStudyNotes(authUser.id);
+        const hasRealContent = (rec?: PrivateStudyNoteRecord) =>
+          Boolean(
+            rec?.sections?.some((s) =>
+              (s.contentHtml || "").replace(/<[^>]+>/g, "").trim().length > 0
+            )
+          );
+        const nextMap: Record<string, PrivateStudyNoteRecord> = {
+          ...currentLocal,
+        };
+        const nowIso = new Date().toISOString();
+        for (const [k, seedRec] of Object.entries(seedMap)) {
+          const existing = nextMap[k];
+          const existingTs = Date.parse(existing?.updatedAt || "") || 0;
+          const seedTs = Date.parse(seedRec?.updatedAt || "") || 0;
+          const hasBrokenImgPath = Boolean(
+            existing?.sections?.some((s) =>
+              (s.contentHtml || "").includes('src="/notion-noi/')
+            )
+          );
+          if (
+            !existing ||
+            !hasRealContent(existing) ||
+            hasBrokenImgPath ||
+            seedTs > existingTs
+          ) {
+            nextMap[k] = {
+              ...seedRec,
+              updatedAt: nowIso,
+              sections: (seedRec.sections || []).map((sec) => ({
+                ...sec,
+                contentHtml: (sec.contentHtml || "").replace(
+                  /src="\/notion-noi\//g,
                   `src="${imgPrefix}`
                 ),
                 updatedBy: authUser.id,
