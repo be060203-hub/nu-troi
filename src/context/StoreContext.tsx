@@ -3365,7 +3365,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const email = authUser?.email?.trim().toLowerCase();
     if (!isCloudActive || !authUser?.id || email !== "be060203@gmail.com") return;
-    const SEED_FLAG = "nu-troi-private-seed-san-y6-v1";
+    const SEED_FLAG = "nu-troi-private-seed-san-y6-v2";
     try {
       if (window.localStorage.getItem(SEED_FLAG) === "1") return;
     } catch {
@@ -3384,22 +3384,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         >;
         if (!seedMap || typeof seedMap !== "object" || cancelled) return;
         const currentLocal = readLocalPrivateStudyNotes(authUser.id);
-        const merged = mergePrivateStudyNoteMaps(currentLocal, seedMap);
-        // Normalize updatedBy to the real authenticated user id on seeded sections
-        const normalizedMerged: Record<string, PrivateStudyNoteRecord> = {};
-        for (const [k, rec] of Object.entries(merged.merged)) {
-          normalizedMerged[k] = {
-            ...rec,
-            sections: (rec.sections || []).map((sec) =>
-              sec.updatedBy === "be060203@gmail.com"
-                ? { ...sec, updatedBy: authUser.id }
-                : sec
-            ),
-          };
+        const hasRealContent = (rec?: PrivateStudyNoteRecord) =>
+          Boolean(
+            rec?.sections?.some((s) =>
+              (s.contentHtml || "").replace(/<[^>]+>/g, "").trim().length > 0
+            )
+          );
+        const nextMap: Record<string, PrivateStudyNoteRecord> = {
+          ...currentLocal,
+        };
+        for (const [k, seedRec] of Object.entries(seedMap)) {
+          const existing = nextMap[k];
+          const existingTs = Date.parse(existing?.updatedAt || "") || 0;
+          const seedTs = Date.parse(seedRec?.updatedAt || "") || 0;
+          if (!existing || !hasRealContent(existing) || seedTs > existingTs) {
+            nextMap[k] = {
+              ...seedRec,
+              updatedAt: new Date().toISOString(),
+              sections: (seedRec.sections || []).map((sec) => ({
+                ...sec,
+                updatedBy: authUser.id,
+              })),
+            };
+          }
         }
-        privateStudyNotesRef.current = normalizedMerged;
-        setPrivateStudyNotesByKey(normalizedMerged);
-        writeLocalPrivateStudyNotes(authUser.id, normalizedMerged);
+        privateStudyNotesRef.current = nextMap;
+        setPrivateStudyNotesByKey(nextMap);
+        writeLocalPrivateStudyNotes(authUser.id, nextMap);
         try {
           window.localStorage.setItem(SEED_FLAG, "1");
         } catch {

@@ -548,6 +548,7 @@ export function StudyNoteWorkspace({
       sessionRevisionIdRef.current = null;
       setLiveHtml(mergedNoteHtml);
       setEditorInitialHtml(mergedNoteHtml);
+      setEditorResetNonce((n) => n + 1);
     }
   }, [mergedNoteHtml]);
 
