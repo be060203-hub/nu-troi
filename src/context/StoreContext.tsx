@@ -3365,7 +3365,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const email = authUser?.email?.trim().toLowerCase();
     if (!isCloudActive || !authUser?.id || email !== "be060203@gmail.com") return;
-    const SEED_FLAG = "nu-troi-private-seed-san-y6-v2";
+    const SEED_FLAG = "nu-troi-private-seed-san-y6-v3";
     try {
       if (window.localStorage.getItem(SEED_FLAG) === "1") return;
     } catch {
@@ -3374,15 +3374,48 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/private-seeds/be060203-san-y6.json", {
-          cache: "no-store",
-        });
-        if (!res.ok || cancelled) return;
-        const seedMap = (await res.json()) as Record<
-          string,
-          PrivateStudyNoteRecord
-        >;
+        const envBase = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(
+          /\/+$/,
+          ""
+        );
+        const inferredBase =
+          envBase ||
+          (typeof window !== "undefined" &&
+          window.location.pathname.startsWith("/nu-troi")
+            ? "/nu-troi"
+            : "");
+        const candidateUrls = Array.from(
+          new Set([
+            `${inferredBase}/private-seeds/be060203-san-y6.json`,
+            `/nu-troi/private-seeds/be060203-san-y6.json`,
+            `/private-seeds/be060203-san-y6.json`,
+          ])
+        );
+        let seedMap: Record<string, PrivateStudyNoteRecord> | null = null;
+        let resolvedBase = inferredBase;
+        for (const url of candidateUrls) {
+          try {
+            const res = await fetch(url, { cache: "no-store" });
+            if (res.ok) {
+              seedMap = (await res.json()) as Record<
+                string,
+                PrivateStudyNoteRecord
+              >;
+              resolvedBase = url.replace(
+                /\/private-seeds\/be060203-san-y6\.json$/,
+                ""
+              );
+              break;
+            }
+          } catch {
+            // try next candidate URL
+          }
+        }
         if (!seedMap || typeof seedMap !== "object" || cancelled) return;
+        const imgPrefix =
+          typeof window !== "undefined" && window.location?.origin
+            ? `${window.location.origin}${resolvedBase}/notion-san/`
+            : `${resolvedBase}/notion-san/`;
         const currentLocal = readLocalPrivateStudyNotes(authUser.id);
         const hasRealContent = (rec?: PrivateStudyNoteRecord) =>
           Boolean(
@@ -3393,16 +3426,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const nextMap: Record<string, PrivateStudyNoteRecord> = {
           ...currentLocal,
         };
+        const nowIso = new Date().toISOString();
         for (const [k, seedRec] of Object.entries(seedMap)) {
           const existing = nextMap[k];
           const existingTs = Date.parse(existing?.updatedAt || "") || 0;
           const seedTs = Date.parse(seedRec?.updatedAt || "") || 0;
-          if (!existing || !hasRealContent(existing) || seedTs > existingTs) {
+          const hasBrokenImgPath = Boolean(
+            existing?.sections?.some((s) =>
+              (s.contentHtml || "").includes('src="/notion-san/')
+            )
+          );
+          if (
+            !existing ||
+            !hasRealContent(existing) ||
+            hasBrokenImgPath ||
+            seedTs > existingTs
+          ) {
             nextMap[k] = {
               ...seedRec,
-              updatedAt: new Date().toISOString(),
+              updatedAt: nowIso,
               sections: (seedRec.sections || []).map((sec) => ({
                 ...sec,
+                contentHtml: (sec.contentHtml || "").replace(
+                  /src="\/notion-san\//g,
+                  `src="${imgPrefix}`
+                ),
                 updatedBy: authUser.id,
               })),
             };
