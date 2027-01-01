@@ -17,6 +17,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
   Highlighter,
   Image as ImageIcon,
   Info,
@@ -90,10 +91,10 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     id: "h1",
-    title: "Tiêu đề lớn (H1)",
-    description: "Đề mục cấp 1 nổi bật",
+    title: "Tiêu đề cấp 1 (H1)",
+    description: "Tiêu đề lớn nhất — hiển thị trong Mục lục",
     category: "Cơ bản",
-    keywords: ["h1", "heading 1", "tieu de lon", "muc lon"],
+    keywords: ["h1", "heading 1", "tieu de lon", "muc lon", "cap 1"],
     icon: Heading1,
     run: (editor) => {
       editor.chain().focus().toggleHeading({ level: 1 }).run();
@@ -101,10 +102,10 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     id: "h2",
-    title: "Tiêu đề vừa (H2)",
+    title: "Tiêu đề cấp 2 (H2)",
     description: "Đề mục cấp 2 cho từng phần",
     category: "Cơ bản",
-    keywords: ["h2", "heading 2", "tieu de vua", "muc 2"],
+    keywords: ["h2", "heading 2", "tieu de vua", "muc 2", "cap 2"],
     icon: Heading2,
     run: (editor) => {
       editor.chain().focus().toggleHeading({ level: 2 }).run();
@@ -112,13 +113,24 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     id: "h3",
-    title: "Tiêu đề nhỏ (H3)",
+    title: "Tiêu đề cấp 3 (H3)",
     description: "Đề mục cấp 3 chi tiết",
     category: "Cơ bản",
-    keywords: ["h3", "heading 3", "tieu de nho", "muc 3"],
+    keywords: ["h3", "heading 3", "tieu de nho", "muc 3", "cap 3"],
     icon: Heading3,
     run: (editor) => {
       editor.chain().focus().toggleHeading({ level: 3 }).run();
+    },
+  },
+  {
+    id: "h4",
+    title: "Tiêu đề cấp 4 (H4)",
+    description: "Đề mục cấp 4 cho tiểu mục",
+    category: "Cơ bản",
+    keywords: ["h4", "heading 4", "tieu de nho nhat", "muc 4", "cap 4"],
+    icon: Heading4,
+    run: (editor) => {
+      editor.chain().focus().toggleHeading({ level: 4 }).run();
     },
   },
   {

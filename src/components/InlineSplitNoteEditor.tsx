@@ -24,14 +24,17 @@ import {
   Highlighter,
   List,
   ListOrdered,
+  Heading1,
   Heading2,
   Heading3,
+  Heading4,
   Undo2,
   Redo2,
   Check,
   Eraser,
 } from "lucide-react";
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
+import { normalizeNoteHtml } from "@/lib/noteImporter";
 
 const HIGHLIGHT_SWATCHES = [
   { label: "Vàng", color: "#FEF08A" },
@@ -95,7 +98,7 @@ export function InlineSplitNoteEditor({
       TaskItem.configure({ nested: true }),
       Placeholder.configure({ placeholder }),
     ],
-    content: initialHtml || "<p></p>",
+    content: initialHtml ? normalizeNoteHtml(initialHtml) : "<p></p>",
     editorProps: {
       attributes: {
         class: `${RICH_NOTE_PROSE_CLASS} split-note-pane min-h-[260px] focus:outline-none`,
@@ -263,8 +266,17 @@ export function InlineSplitNoteEditor({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+            title="Tiêu đề cấp 1 (H1)"
+            className={btnCls(editor.isActive("heading", { level: 1 }))}
+          >
+            <Heading1 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            title="Tiêu đề H2"
+            title="Tiêu đề cấp 2 (H2)"
             className={btnCls(editor.isActive("heading", { level: 2 }))}
           >
             <Heading2 className="h-3.5 w-3.5" />
@@ -273,10 +285,19 @@ export function InlineSplitNoteEditor({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            title="Tiêu đề H3"
+            title="Tiêu đề cấp 3 (H3)"
             className={btnCls(editor.isActive("heading", { level: 3 }))}
           >
             <Heading3 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 4 }).run()}
+            title="Tiêu đề cấp 4 (H4)"
+            className={btnCls(editor.isActive("heading", { level: 4 }))}
+          >
+            <Heading4 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

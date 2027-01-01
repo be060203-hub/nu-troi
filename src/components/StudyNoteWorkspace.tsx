@@ -157,7 +157,7 @@ function mergeSectionsToUnifiedHtml(sections: NoteSection[]): string {
 
     if (needsHeading && rawContent) {
       const firstHeadingMatch = rawContent.match(
-        /^\s*<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/i
+        /^\s*<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/i
       );
       if (firstHeadingMatch) {
         const headingText = stripTags(firstHeadingMatch[2]).toLowerCase();
@@ -168,7 +168,7 @@ function mergeSectionsToUnifiedHtml(sections: NoteSection[]): string {
     }
 
     if (needsHeading) {
-      parts.push(`<h2>${escapeHtml(title)}</h2>`);
+      parts.push(`<h1>${escapeHtml(title)}</h1>`);
     }
     if (rawContent) {
       parts.push(rawContent);
@@ -182,31 +182,30 @@ function mergeSectionsToUnifiedHtml(sections: NoteSection[]): string {
 
 function buildTemplateUnifiedHtml(headings: string[]): string {
   return headings
-    .map((h) => `<h2>${escapeHtml(h)}</h2><p></p>`)
+    .map((h) => `<h1>${escapeHtml(h)}</h1><p></p>`)
     .join("\n");
 }
 
 interface UnifiedHeadingEntry {
   index: number;
   id: string;
-  level: 1 | 2 | 3;
+  level: 1;
   text: string;
 }
 
 function extractUnifiedHeadings(html: string): UnifiedHeadingEntry[] {
   if (!html) return [];
   const items: UnifiedHeadingEntry[] = [];
-  const regex = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  const regex = /<h1\b[^>]*>([\s\S]*?)<\/h1>/gi;
   let match: RegExpExecArray | null;
   let idx = 0;
   while ((match = regex.exec(html)) !== null) {
-    const level = Number(match[1]) as 1 | 2 | 3;
-    const text = stripTags(match[2]);
+    const text = stripTags(match[1]);
     if (text) {
       items.push({
         index: idx,
         id: `unified-h-${idx}`,
-        level,
+        level: 1,
         text,
       });
     }
@@ -689,9 +688,7 @@ export function StudyNoteWorkspace({
       const root = workspaceRef.current;
       if (!root) return;
       const headingEls = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          ".ProseMirror h1, .ProseMirror h2, .ProseMirror h3"
-        )
+        root.querySelectorAll<HTMLElement>(".ProseMirror h1")
       );
       if (headingEls.length === 0) return;
       let currentIdx = 0;
@@ -738,9 +735,7 @@ export function StudyNoteWorkspace({
     const root = workspaceRef.current;
     if (!root) return;
     const headingEls = Array.from(
-      root.querySelectorAll<HTMLElement>(
-        ".ProseMirror h1, .ProseMirror h2, .ProseMirror h3"
-      )
+      root.querySelectorAll<HTMLElement>(".ProseMirror h1")
     );
     const el = headingEls[idx];
     if (!el) return;
@@ -1323,15 +1318,10 @@ export function StudyNoteWorkspace({
                           setTocPinned(false);
                         }}
                         className={cn(
-                          "block w-full truncate rounded-lg px-2 py-1.5 text-left transition",
-                          h.level === 1 && "text-[12px] font-bold",
-                          h.level === 2 && "text-[12px] font-semibold",
-                          h.level === 3 && "pl-5 text-[11px]",
+                          "block w-full truncate rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition",
                           isActive
                             ? "bg-surgical-50 text-surgical-700 dark:bg-sky-500/20 dark:text-sky-200"
-                            : h.level <= 2
-                            ? "text-slate-800 hover:bg-slate-100/90 hover:text-surgical-700 dark:text-slate-100 dark:hover:bg-sky-500/15 dark:hover:text-sky-200"
-                            : "text-slate-500 hover:bg-slate-100 hover:text-surgical-700 dark:text-slate-300/85 dark:hover:bg-sky-500/15 dark:hover:text-sky-200"
+                            : "text-slate-800 hover:bg-slate-100/90 hover:text-surgical-700 dark:text-slate-100 dark:hover:bg-sky-500/15 dark:hover:text-sky-200"
                         )}
                       >
                         {h.text}
@@ -1352,14 +1342,7 @@ export function StudyNoteWorkspace({
             >
               {outlineHeadings.slice(0, 36).map((h) => {
                 const isActive = activeOutlineIdx === h.index;
-                const widthClass =
-                  h.level <= 2
-                    ? isActive
-                      ? "w-5"
-                      : "w-4"
-                    : isActive
-                    ? "w-3.5"
-                    : "w-2.5";
+                const widthClass = isActive ? "w-5" : "w-4";
                 return (
                   <span
                     key={h.id}
@@ -1368,9 +1351,7 @@ export function StudyNoteWorkspace({
                       widthClass,
                       isActive
                         ? "bg-surgical-600 dark:bg-sky-400"
-                        : h.level <= 2
-                        ? "bg-slate-400/75 group-hover:bg-slate-500 dark:bg-slate-400/65 dark:group-hover:bg-slate-300"
-                        : "bg-slate-300/80 group-hover:bg-slate-400 dark:bg-slate-500/55 dark:group-hover:bg-slate-400"
+                        : "bg-slate-400/75 group-hover:bg-slate-500 dark:bg-slate-400/65 dark:group-hover:bg-slate-300"
                     )}
                   />
                 );

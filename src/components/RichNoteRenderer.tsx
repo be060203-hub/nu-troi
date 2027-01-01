@@ -127,7 +127,7 @@ function RichNoteRendererInner({
 
     // 1b. Assign deterministic IDs to headings for Document Outline navigation
     if (sectionId) {
-      doc.querySelectorAll("h1, h2, h3").forEach((heading, idx) => {
+      doc.querySelectorAll("h1, h2, h3, h4").forEach((heading, idx) => {
         heading.setAttribute("id", `sec-${sectionId}-h-${idx}`);
       });
     }

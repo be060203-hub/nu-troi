@@ -117,9 +117,11 @@
 .notion-note-prose h1,
 .notion-note-prose h2,
 .notion-note-prose h3,
+.notion-note-prose h4,
 .ProseMirror h1,
 .ProseMirror h2,
-.ProseMirror h3 {
+.ProseMirror h3,
+.ProseMirror h4 {
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.015em;
@@ -129,30 +131,33 @@
 .dark .notion-note-prose h1,
 .dark .notion-note-prose h2,
 .dark .notion-note-prose h3,
+.dark .notion-note-prose h4,
 .dark .ProseMirror h1,
 .dark .ProseMirror h2,
-.dark .ProseMirror h3 {
+.dark .ProseMirror h3,
+.dark .ProseMirror h4 {
   color: #f8fafc;
 }
 
 .notion-note-prose h1,
 .ProseMirror h1 {
-  font-size: 1.55rem;
+  font-size: 1.5rem;
+  font-weight: 800;
   margin-top: 1.75rem;
   margin-bottom: 0.6rem;
 }
 
 .notion-note-prose h2,
 .ProseMirror h2 {
-  font-size: 1.28rem;
+  font-size: 1.25rem;
   font-weight: 700;
   color: #0f172a;
   background: transparent;
   border-left: none;
   padding: 0;
   border-radius: 0;
-  margin-top: 1.75rem;
-  margin-bottom: 0.5rem;
+  margin-top: 1.45rem;
+  margin-bottom: 0.48rem;
 }
 
 .dark .notion-note-prose h2,
@@ -169,8 +174,8 @@
   color: #1e293b;
   border-left: none;
   padding-left: 0;
-  margin-top: 1.3rem;
-  margin-bottom: 0.4rem;
+  margin-top: 1.15rem;
+  margin-bottom: 0.36rem;
 }
 
 .dark .notion-note-prose h3,
@@ -184,8 +189,8 @@
   font-size: 0.95rem;
   font-weight: 600;
   color: #334155;
-  margin-top: 1rem;
-  margin-bottom: 0.3rem;
+  margin-top: 0.9rem;
+  margin-bottom: 0.28rem;
 }
 
 .dark .notion-note-prose h4,

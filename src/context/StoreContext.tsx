@@ -3396,7 +3396,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const email = authUser?.email?.trim().toLowerCase();
     if (!isCloudActive || !authUser?.id || email !== "be060203@gmail.com") return;
-    const SEED_FLAG = "nu-troi-private-seed-san-y6-v3";
+    const SEED_FLAG = "nu-troi-private-seed-san-y6-v4";
     try {
       if (window.localStorage.getItem(SEED_FLAG) === "1") return;
     } catch {
@@ -3509,7 +3509,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const email = authUser?.email?.trim().toLowerCase();
     if (!isCloudActive || !authUser?.id || email !== "npquynh2003@gmail.com") return;
-    const SEED_FLAG = "nu-troi-private-seed-noi-v2";
+    const SEED_FLAG = "nu-troi-private-seed-noi-v3";
     try {
       if (window.localStorage.getItem(SEED_FLAG) === "1") return;
     } catch {

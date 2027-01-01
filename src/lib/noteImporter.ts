@@ -1651,6 +1651,85 @@ function normalizeWordAndNotionLists(doc: Document) {
     }
   });
 
+  // B2. Merge consecutive <ol> lists split by sibling <ul> sub-lists (e.g. Notion/Markdown exports
+  // producing <ol><li>1</li></ol><ul>...</ul><ol><li>1</li></ol> which resets numbering to 1., 1., 1.)
+  const isPlainUl = (el: Element | null): el is HTMLElement =>
+    Boolean(
+      el &&
+        el.tagName.toUpperCase() === "UL" &&
+        el.getAttribute("data-type") !== "taskList"
+    );
+  const isContinuationOl = (el: Element | null): el is HTMLElement => {
+    if (!el || el.tagName.toUpperCase() !== "OL") return false;
+    const startAttr = el.getAttribute("start");
+    if (startAttr && Number(startAttr) > 1) return false;
+    return true;
+  };
+  const mergeBrokenOrderedListsIn = (container: Element) => {
+    let child = container.firstElementChild;
+    while (child) {
+      if (child.tagName.toUpperCase() === "OL") {
+        const currentOl = child;
+        let mergedAny = false;
+        while (true) {
+          const next = currentOl.nextElementSibling;
+          if (!next) break;
+
+          // Case 1: Directly adjacent <ol> + <ol>
+          if (isContinuationOl(next)) {
+            while (next.firstChild) currentOl.appendChild(next.firstChild);
+            next.remove();
+            mergedAny = true;
+            continue;
+          }
+
+          // Case 2: <ol> followed by one or more <ul> sub-lists and then another <ol>
+          if (isPlainUl(next)) {
+            const interveningUls: HTMLElement[] = [];
+            let probe: Element | null = next;
+            while (isPlainUl(probe)) {
+              interveningUls.push(probe);
+              probe = probe.nextElementSibling;
+            }
+            if (isContinuationOl(probe)) {
+              const lastLi = Array.from(currentOl.children)
+                .reverse()
+                .find((c) => c.tagName.toUpperCase() === "LI");
+              if (lastLi) {
+                for (const ul of interveningUls) {
+                  lastLi.appendChild(ul);
+                }
+              }
+              while (probe.firstChild) currentOl.appendChild(probe.firstChild);
+              probe.remove();
+              mergedAny = true;
+              continue;
+            }
+            // If we already merged earlier items in this <ol> chain, also nest the trailing <ul>
+            // belonging to the final numbered item so all items share identical indentation
+            if (mergedAny) {
+              const lastLi = Array.from(currentOl.children)
+                .reverse()
+                .find((c) => c.tagName.toUpperCase() === "LI");
+              if (lastLi) {
+                for (const ul of interveningUls) {
+                  lastLi.appendChild(ul);
+                }
+              }
+            }
+          }
+          break;
+        }
+      }
+      // Recurse into nested containers (callouts, toggles, columns, table cells, list items)
+      if (child.firstElementChild) {
+        mergeBrokenOrderedListsIn(child);
+      }
+      child = child.nextElementSibling;
+    }
+  };
+  mergeBrokenOrderedListsIn(doc.body);
+
   // C. Convert plain <div> direct children inside non-task <li> into <p> so TipTap keeps exact list hierarchy
   doc.querySelectorAll("li").forEach((li) => {
     if (li.getAttribute("data-type") === "taskItem") return;

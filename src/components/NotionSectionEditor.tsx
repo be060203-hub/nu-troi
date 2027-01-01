@@ -93,8 +93,10 @@ import {
   CornerDownRight,
   CornerUpLeft,
   GripVertical,
+  Heading1,
   Heading2,
   Heading3,
+  Heading4,
   Highlighter,
   ImagePlus,
   Italic,
@@ -2370,12 +2372,15 @@ export function NotionSectionEditor({
         if (
           isMod &&
           event.shiftKey &&
-          (event.key === "1" || event.key === "2" || event.key === "3")
+          (event.key === "1" ||
+            event.key === "2" ||
+            event.key === "3" ||
+            event.key === "4")
         ) {
           const ed = editorRef.current;
           if (ed) {
             event.preventDefault();
-            const level = Number(event.key) as 1 | 2 | 3;
+            const level = Number(event.key) as 1 | 2 | 3 | 4;
             ed.chain().focus().toggleHeading({ level }).run();
             return true;
           }
@@ -4155,7 +4160,15 @@ export function NotionSectionEditor({
   };
 
   const handleTransformBlock = (
-    target: "paragraph" | "h2" | "h3" | "taskList" | "toggle" | "callout"
+    target:
+      | "paragraph"
+      | "h1"
+      | "h2"
+      | "h3"
+      | "h4"
+      | "taskList"
+      | "toggle"
+      | "callout"
   ) => {
     if (!blockHandle) return;
     const node = editor.state.doc.nodeAt(blockHandle.blockPos);
@@ -4165,10 +4178,14 @@ export function NotionSectionEditor({
 
     if (target === "paragraph") {
       editor.chain().focus().setParagraph().run();
+    } else if (target === "h1") {
+      editor.chain().focus().setHeading({ level: 1 }).run();
     } else if (target === "h2") {
       editor.chain().focus().setHeading({ level: 2 }).run();
     } else if (target === "h3") {
       editor.chain().focus().setHeading({ level: 3 }).run();
+    } else if (target === "h4") {
+      editor.chain().focus().setHeading({ level: 4 }).run();
     } else if (target === "taskList") {
       toggleTaskListSafe();
     } else if (target === "toggle") {
@@ -4258,7 +4275,18 @@ export function NotionSectionEditor({
         className="sticky top-[48px] lg:top-[56px] z-30 rounded-t-xl border-b border-slate-200 bg-slate-50/95 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
       >
       <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 overflow-visible px-1.5 sm:px-2.5 py-1 sm:py-1.5">
-        <Tooltip label="Tiêu đề lớn (H2)">
+        <Tooltip label="Tiêu đề cấp 1 (H1)" shortcut="Ctrl+Shift+1">
+          <button
+            type="button"
+            onClick={() =>
+              editor.chain().focus().toggleHeading({ level: 1 }).run()
+            }
+            className={btnClass(editor.isActive("heading", { level: 1 }))}
+          >
+            <Heading1 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Tiêu đề cấp 2 (H2)" shortcut="Ctrl+Shift+2">
           <button
             type="button"
             onClick={() =>
@@ -4269,7 +4297,7 @@ export function NotionSectionEditor({
             <Heading2 className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
-        <Tooltip label="Tiêu đề nhỏ (H3)">
+        <Tooltip label="Tiêu đề cấp 3 (H3)" shortcut="Ctrl+Shift+3">
           <button
             type="button"
             onClick={() =>
@@ -4278,6 +4306,17 @@ export function NotionSectionEditor({
             className={btnClass(editor.isActive("heading", { level: 3 }))}
           >
             <Heading3 className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Tiêu đề cấp 4 (H4)" shortcut="Ctrl+Shift+4">
+          <button
+            type="button"
+            onClick={() =>
+              editor.chain().focus().toggleHeading({ level: 4 }).run()
+            }
+            className={btnClass(editor.isActive("heading", { level: 4 }))}
+          >
+            <Heading4 className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
 
@@ -5585,8 +5624,10 @@ export function NotionSectionEditor({
                       {(
                         [
                           ["paragraph", "Văn bản"],
+                          ["h1", "Tiêu đề H1"],
                           ["h2", "Tiêu đề H2"],
                           ["h3", "Tiêu đề H3"],
+                          ["h4", "Tiêu đề H4"],
                           ["taskList", "Checklist"],
                           ["toggle", "Toggle"],
                           ["callout", "Callout"],
@@ -5831,6 +5872,16 @@ export function NotionSectionEditor({
                 <button
                   type="button"
                   onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 1 }).run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs font-extrabold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Tiêu đề H1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     editor.chain().focus().toggleHeading({ level: 2 }).run();
                     setBubbleTurnOpen(false);
                   }}
@@ -5847,6 +5898,16 @@ export function NotionSectionEditor({
                   className="block w-full rounded-lg px-2.5 py-1 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Tiêu đề H3
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 4 }).run();
+                    setBubbleTurnOpen(false);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Tiêu đề H4
                 </button>
                 <button
                   type="button"
