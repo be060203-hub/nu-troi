@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { RICH_NOTE_PROSE_CLASS } from "@/lib/noteStyles";
 import { normalizeNoteHtml } from "@/lib/noteImporter";
+import { MathInlineExtension, MathBlockExtension } from "@/components/editorExtensions";
 
 const HIGHLIGHT_SWATCHES = [
   { label: "Vàng", color: "#FEF08A" },
@@ -96,6 +97,8 @@ export function InlineSplitNoteEditor({
       TableCell,
       TaskList,
       TaskItem.configure({ nested: true }),
+      MathInlineExtension,
+      MathBlockExtension,
       Placeholder.configure({ placeholder }),
     ],
     content: initialHtml ? normalizeNoteHtml(initialHtml) : "<p></p>",
