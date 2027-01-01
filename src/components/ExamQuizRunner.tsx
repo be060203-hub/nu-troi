@@ -1965,9 +1965,22 @@ export function ExamQuizRunner({
 
   return (
     <div data-quiz-runner-open="true" className="fixed inset-0 z-50 flex flex-col bg-slate-100 text-slate-900 dark:bg-[#0f1c30] dark:text-slate-100">
-      {/* Floating Top-Right Bar when Top Header is Hidden */}
+      {/* Tiny Centered Down-Arrow Pull Tab when Top Header is Hidden (Mobile-first) */}
       {headerHidden && (
-        <div className="fixed right-4 top-3 z-[55] flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur-md dark:border-sky-300/25 dark:bg-[#13233d]/95">
+        <button
+          type="button"
+          onClick={() => setHeaderHidden(false)}
+          title="Hiện lại các thanh trên cùng"
+          aria-label="Hiện lại các thanh trên cùng"
+          className="fixed left-1/2 top-0 z-[56] inline-flex -translate-x-1/2 items-center justify-center rounded-b-xl border-x border-b border-slate-200/90 bg-white/95 px-4 py-0.5 text-slate-600 shadow-md backdrop-blur-md transition hover:bg-sky-50 hover:text-sky-600 dark:border-sky-300/25 dark:bg-[#13233d]/95 dark:text-slate-300 dark:hover:bg-[#1b3052] dark:hover:text-sky-300"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </button>
+      )}
+
+      {/* Floating Top-Right Quick Bar on Desktop when Top Header is Hidden */}
+      {headerHidden && (
+        <div className="fixed right-4 top-3 z-[55] hidden items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur-md dark:border-sky-300/25 dark:bg-[#13233d]/95 sm:flex">
           <button
             type="button"
             onClick={() => setHeaderHidden(false)}
@@ -2036,7 +2049,7 @@ export function ExamQuizRunner({
 
       {/* Compact Sticky Top Header */}
       {!headerHidden && (
-      <header className="border-b border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-sky-300/15 dark:bg-[#13233d] sm:px-4">
+      <header className="relative border-b border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-sky-300/15 dark:bg-[#13233d] sm:px-4">
         <div className={`mx-auto flex flex-wrap items-center justify-between gap-2 ${notePanelOpen ? "max-w-full" : "max-w-6xl"}`}>
           {/* Left: Title + Concise Stats */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -2542,6 +2555,17 @@ export function ExamQuizRunner({
             ))}
           </div>
         </div>
+
+        {/* Small Centered Up-Arrow Pull Tab to Collapse Top Bars */}
+        <button
+          type="button"
+          onClick={() => setHeaderHidden(true)}
+          title="Ẩn các thanh trên cùng để rộng chỗ xem đề"
+          aria-label="Ẩn các thanh trên cùng"
+          className="absolute -bottom-5 left-1/2 z-20 inline-flex -translate-x-1/2 items-center justify-center rounded-b-xl border-x border-b border-slate-200/90 bg-white/95 px-4 py-0.5 text-slate-500 shadow-xs backdrop-blur-sm transition hover:bg-sky-50 hover:text-sky-600 dark:border-sky-300/20 dark:bg-[#13233d]/95 dark:text-slate-300 dark:hover:bg-[#1b3052] dark:hover:text-sky-300"
+        >
+          <ChevronUp className="h-3.5 w-3.5" />
+        </button>
       </header>
       )}
 
@@ -2550,7 +2574,9 @@ export function ExamQuizRunner({
         className={`mx-auto flex w-full flex-1 overflow-hidden ${
           notePanelOpen
             ? "max-w-full flex-col gap-3 px-3 py-3 lg:flex-row"
-            : "max-w-6xl gap-5 px-4 py-4"
+            : headerHidden
+            ? "max-w-6xl gap-5 px-3 pb-3 pt-5 sm:px-4 sm:py-4"
+            : "max-w-6xl gap-5 px-3 pb-4 pt-5 sm:px-4"
         }`}
       >
         {/* Scrollable Question Cards */}

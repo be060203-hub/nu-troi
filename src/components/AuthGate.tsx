@@ -3,8 +3,11 @@
 import React, { useState } from "react";
 import {
   AlertCircle,
-  Copy,
+  ArrowRight,
   Check,
+  Copy,
+  Eye,
+  EyeOff,
   Loader2,
   Lock,
   LogOut,
@@ -28,6 +31,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
@@ -45,7 +49,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
           <p className="text-sm font-semibold">
-            Đang kết nối không gian ôn thi Nụ Trối...
+            Đang kết nối Hắc Long Hội ôn Nụ Trối...
           </p>
         </div>
       </div>
@@ -69,92 +73,109 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     };
 
     return (
-      <div className="flex min-h-screen flex-col">
-        {/* Royal Navy ECG Header */}
-        <header className="ecg-banner relative overflow-hidden border-b border-white/15 px-4 py-5 text-white">
-          <div className="mx-auto flex max-w-md items-center gap-3">
-            <img
-              src={logoHlh.src}
-              alt="Hắc Long Hội"
-              className="h-11 w-11 shrink-0 object-contain invert"
-            />
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-200">
-                ĐHYK PHẠM NGỌC THẠCH · ÔN THI BSNT 2026
-              </p>
-              <div className="mt-0.5 flex items-center gap-2">
-                <h1 className="font-cond text-2xl font-extrabold tracking-tight text-white">
-                  Nụ Trối
-                </h1>
-                <span className="rounded-[3px] bg-crimson-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                  CLINICAL HUB
-                </span>
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-100 px-4 py-8 dark:bg-[#091426]">
+        {/* Ambient Clinical Glow & Subtle Grid */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(35,80,198,0.18),transparent_42%),radial-gradient(circle_at_82%_85%,rgba(14,165,233,0.16),transparent_45%)] dark:bg-[radial-gradient(circle_at_20%_15%,rgba(35,80,198,0.34),transparent_44%),radial-gradient(circle_at_82%_85%,rgba(14,165,233,0.22),transparent_46%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.07]"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
+            backgroundSize: "36px 36px",
+          }}
+        />
+
+        {/* Centered Glass Login Card */}
+        <div className="relative z-10 w-full max-w-[400px] overflow-hidden rounded-3xl border border-slate-200/80 bg-white/90 shadow-2xl shadow-slate-900/10 backdrop-blur-xl dark:border-sky-300/20 dark:bg-[#0f1d34]/85 dark:shadow-black/50">
+          {/* Top Accent Gradient Bar */}
+          <div className="h-1 w-full bg-gradient-to-r from-surgical-700 via-sky-400 to-cyan-400" />
+
+          <div className="p-7 sm:p-8">
+            {/* Brand Header */}
+            <div className="mb-6 flex flex-col items-center text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-surgical-700 to-sky-500 p-2.5 shadow-lg shadow-sky-600/25 ring-1 ring-white/25">
+                <img
+                  src={logoHlh.src}
+                  alt="Hắc Long Hội"
+                  className="h-full w-full object-contain invert"
+                />
               </div>
-            </div>
-          </div>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 1200 28"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-4 w-full opacity-35"
-          >
-            <polyline
-              fill="none"
-              stroke="white"
-              strokeWidth="1.6"
-              points="0,18 220,18 235,18 242,7 250,24 258,3 266,22 273,18 520,18 535,18 542,8 550,23 558,4 566,21 573,18 860,18 875,18 882,7 890,24 898,3 906,22 913,18 1200,18"
-            />
-          </svg>
-        </header>
 
-        <div className="flex flex-1 items-center justify-center px-4 py-10">
-          <div className="glass-card w-full max-w-md p-7">
-            <div className="mb-5">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Đăng nhập thành viên
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Đồng bộ tiến độ, bài soạn Notion &amp; lịch ôn theo từng khối
-              </p>
+              <h1 className="mt-4 font-cond text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                Hắc Long Hội ôn Nụ Trối
+              </h1>
+
+              {/* Minimal ECG Accent Line */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 260 22"
+                className="mt-2.5 h-4 w-48 text-sky-500/75 dark:text-sky-400/70"
+              >
+                <polyline
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points="0,12 96,12 104,12 110,5 117,19 124,2 131,17 137,12 260,12"
+                />
+              </svg>
             </div>
 
+            {/* Clean Login Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Email thành viên
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Email
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="email"
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ten@example.com"
-                    className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-surgical-600 focus:bg-white focus:ring-2 focus:ring-surgical-600/15 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    placeholder="name@example.com"
+                    className="w-full rounded-xl border border-slate-200/90 bg-slate-50/80 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20 dark:border-sky-300/20 dark:bg-[#152642]/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-sky-400 dark:focus:bg-[#152642]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Mật khẩu
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-surgical-600 focus:bg-white focus:ring-2 focus:ring-surgical-600/15 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:focus:bg-slate-900"
+                    className="w-full rounded-xl border border-slate-200/90 bg-slate-50/80 py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20 dark:border-sky-300/20 dark:bg-[#152642]/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-sky-400 dark:focus:bg-[#152642]"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/60 hover:text-slate-700 dark:hover:bg-slate-700/60 dark:hover:text-slate-200"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
                 </div>
               </div>
 
               {errorMsg && (
-                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/40 dark:text-rose-300">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
@@ -163,17 +184,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-surgical-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-surgical-800 disabled:opacity-60"
+                className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-surgical-700 via-surgical-600 to-sky-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {submitting ? "Đang đăng nhập..." : "Đăng nhập"}
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Đang đăng nhập...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Đăng nhập</span>
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                  </>
+                )}
               </button>
             </form>
-
-            <p className="mt-5 rounded-xl bg-slate-100/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
-              Tài khoản thành viên do Quản trị / Trưởng khối cấp trong Cài đặt
-              để bảo mật tài liệu nội bộ.
-            </p>
           </div>
         </div>
       </div>
