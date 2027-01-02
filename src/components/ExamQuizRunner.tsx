@@ -64,12 +64,9 @@ import { RichNoteRenderer } from "@/components/RichNoteRenderer";
 import { InlineSplitNoteEditor } from "@/components/InlineSplitNoteEditor";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
-  fetchExamQuizGroupAttemptFromCloud,
   fetchQuizAttemptsFromCloud,
-  subscribeExamQuizRowRealtime,
   subscribeQuizAttemptsRealtime,
   uploadNoteImage,
-  upsertExamQuizGroupAttempt,
   upsertQuizAttemptRow,
 } from "@/lib/supabaseSync";
 import {
@@ -106,7 +103,6 @@ interface HistorySnapshot {
 const OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D"];
 const ALL_OPTION_KEYS: QuizOptionKey[] = ["A", "B", "C", "D", "E"];
 const MAX_HISTORY = 60;
-const GROUP_ATTEMPT_MEMBER_ID = "__group_shared__";
 
 const HIGHLIGHT_STYLES: Record<
   HighlightColor,
@@ -314,22 +310,9 @@ export function ExamQuizRunner({
   onUpdateQuiz,
 }: ExamQuizRunnerProps) {
   const [quiz, setQuiz] = useState<QuizBankItem>(initialQuiz);
-  const [viewMode, setViewMode] = useState<"personal" | "group">("personal");
   const [personalAttempt, setPersonalAttempt] = useState<QuizAttempt>(() =>
     loadQuizAttempt(initialQuiz.examPaperId)
   );
-  const [groupAttempt, setGroupAttempt] = useState<QuizAttempt>(() =>
-    loadQuizAttempt(`${initialQuiz.examPaperId}__group`)
-  );
-  const skipNextGroupSyncRef = useRef(true);
-  const dirtyGroupSyncRef = useRef(false);
-  const groupAttemptRef = useRef<QuizAttempt>(groupAttempt);
-  groupAttemptRef.current = groupAttempt;
-  const [groupSyncStatus, setGroupSyncStatus] = useState<
-    "idle" | "syncing" | "synced" | "error"
-  >("idle");
-  const [groupSyncError, setGroupSyncError] = useState<string | null>(null);
-  const loadAttemptsFromCloudRef = useRef<(() => Promise<void>) | null>(null);
 
   const skipNextPersonalSyncRef = useRef(true);
   const dirtyPersonalSyncRef = useRef(false);
@@ -337,32 +320,20 @@ export function ExamQuizRunner({
   const personalAttemptRef = useRef<QuizAttempt>(personalAttempt);
   personalAttemptRef.current = personalAttempt;
 
-  const attempt = viewMode === "group" ? groupAttempt : personalAttempt;
+  const attempt = personalAttempt;
   const setAttempt = useCallback(
     (updater: React.SetStateAction<QuizAttempt>) => {
-      if (viewMode === "group") {
-        dirtyGroupSyncRef.current = true;
-        setGroupAttempt((prev) => {
-          const next = typeof updater === "function" ? updater(prev) : updater;
-          return {
-            ...next,
-            examPaperId: prev.examPaperId,
-            updatedAt: new Date().toISOString(),
-          };
-        });
-      } else {
-        dirtyPersonalSyncRef.current = true;
-        setPersonalAttempt((prev) => {
-          const next = typeof updater === "function" ? updater(prev) : updater;
-          return {
-            ...next,
-            examPaperId: prev.examPaperId,
-            updatedAt: new Date().toISOString(),
-          };
-        });
-      }
+      dirtyPersonalSyncRef.current = true;
+      setPersonalAttempt((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        return {
+          ...next,
+          examPaperId: prev.examPaperId,
+          updatedAt: new Date().toISOString(),
+        };
+      });
     },
-    [viewMode]
+    []
   );
 
   // Undo / Redo stacks
@@ -476,55 +447,7 @@ export function ExamQuizRunner({
     return () => window.removeEventListener(QUIZ_ATTEMPTS_HYDRATED_EVENT, onHydrated);
   }, [quiz.examPaperId]);
 
-  // Dual-channel Group attempt writer: writes to BOTH exam_quiz_attempts AND exam_quizzes (_metaGroupAttempt)
-  // so group sync works reliably for every member even if exam_quiz_attempts table/RLS/Realtime isn't active.
-  const pushGroupAttemptToCloud = useCallback(
-    async (attemptToPush: QuizAttempt) => {
-      if (!isSupabaseReady || !authUser) return;
-      const client = getSupabaseClient();
-      if (!client) return;
-
-      const normalized: QuizAttempt = {
-        ...attemptToPush,
-        examPaperId: `${quiz.examPaperId}__group`,
-        updatedAt: attemptToPush.updatedAt || new Date().toISOString(),
-      };
-
-      setGroupSyncStatus("syncing");
-      setGroupSyncError(null);
-
-      const [tableRes, quizRowRes] = await Promise.all([
-        upsertQuizAttemptRow(client, {
-          examPaperId: quiz.examPaperId,
-          memberId: GROUP_ATTEMPT_MEMBER_ID,
-          memberName: "Nhóm",
-          track: activeTrack,
-          highlightColor: "blue",
-          selectedAnswers: normalized.selectedAnswers || {},
-          textHighlights: packAttemptTextHighlightsForCloud(normalized),
-          notes: normalized.notes || {},
-          flaggedQuestionIds: normalized.flaggedQuestionIds || [],
-        }),
-        upsertExamQuizGroupAttempt(
-          client,
-          quiz.examPaperId,
-          normalized,
-          authUser.id
-        ),
-      ]);
-
-      if (!tableRes.error || !quizRowRes.error) {
-        setGroupSyncStatus("synced");
-        setGroupSyncError(null);
-      } else {
-        setGroupSyncStatus("error");
-        setGroupSyncError(quizRowRes.error || tableRes.error);
-      }
-    },
-    [isSupabaseReady, authUser, quiz.examPaperId, activeTrack]
-  );
-
-  // Load & subscribe to BOTH personal (strictly per-account) and shared GROUP attempts in real time
+  // Load & subscribe to personal attempt ONLY (strictly per-account, synced across own devices)
   useEffect(() => {
     if (!isSupabaseReady || !authUser) return;
     const client = getSupabaseClient();
@@ -534,16 +457,15 @@ export function ExamQuizRunner({
 
     let cancelled = false;
     const loadAttemptsFromCloud = async () => {
-      const [attemptsRes, quizGroupRes] = await Promise.all([
-        fetchQuizAttemptsFromCloud(client, quiz.examPaperId),
-        fetchExamQuizGroupAttemptFromCloud(client, quiz.examPaperId),
-      ]);
-      if (cancelled) return;
+      const attemptsRes = await fetchQuizAttemptsFromCloud(
+        client,
+        quiz.examPaperId
+      );
+      if (cancelled || attemptsRes.error) return;
 
-      const rows = attemptsRes.error ? [] : attemptsRes.rows;
-
-      // 1. Personal attempt for this signed-in account ONLY (never shared with other group members)
-      const personalRow = rows.find((r) => r.member_id === authUser.id);
+      const personalRow = attemptsRes.rows.find(
+        (r) => r.member_id === authUser.id
+      );
       const localPersonal = personalAttemptRef.current;
       if (personalRow) {
         const cloudPersonal = unpackAttemptFromCloudRow(personalRow);
@@ -553,18 +475,23 @@ export function ExamQuizRunner({
         const cloudMeaningful = isQuizAttemptMeaningful(cloudPersonal);
 
         if (
-          ((!localMeaningful && cloudMeaningful && localTs === 0) || cloudTs > localTs) &&
+          ((!localMeaningful && cloudMeaningful && localTs === 0) ||
+            cloudTs > localTs) &&
           !areQuizAttemptsEquivalent(localPersonal, cloudPersonal)
         ) {
           skipNextPersonalSyncRef.current = true;
           dirtyPersonalSyncRef.current = false;
-          saveQuizAttempt(cloudPersonal, { preserveUpdatedAt: true, silent: true });
+          saveQuizAttempt(cloudPersonal, {
+            preserveUpdatedAt: true,
+            silent: true,
+          });
           setPersonalAttempt(cloudPersonal);
         } else if (localMeaningful && localTs > cloudTs) {
           void upsertQuizAttemptRow(client, {
             examPaperId: quiz.examPaperId,
             memberId: authUser.id,
-            memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
+            memberName:
+              activeMember.fullName || activeMember.shortName || "Thành viên",
             track: memberTrackForCloud,
             highlightColor: activeColor,
             selectedAnswers: localPersonal.selectedAnswers || {},
@@ -578,7 +505,8 @@ export function ExamQuizRunner({
         void upsertQuizAttemptRow(client, {
           examPaperId: quiz.examPaperId,
           memberId: authUser.id,
-          memberName: activeMember.fullName || activeMember.shortName || "Thành viên",
+          memberName:
+            activeMember.fullName || activeMember.shortName || "Thành viên",
           track: memberTrackForCloud,
           highlightColor: activeColor,
           selectedAnswers: localPersonal.selectedAnswers || {},
@@ -587,75 +515,8 @@ export function ExamQuizRunner({
           flaggedQuestionIds: localPersonal.flaggedQuestionIds || [],
         });
       }
-
-      // 2. Shared GROUP attempt (used in "Nhóm" mode — synced across all members in the group)
-      const sharedRow = rows.find((r) => r.member_id === GROUP_ATTEMPT_MEMBER_ID);
-      const tableGroup: QuizAttempt | null = sharedRow
-        ? unpackAttemptFromCloudRow({
-            ...sharedRow,
-            exam_paper_id: `${quiz.examPaperId}__group`,
-          })
-        : null;
-      const quizRowGroup: QuizAttempt | null = quizGroupRes.error
-        ? null
-        : quizGroupRes.attempt;
-
-      // Pick the freshest cloud group attempt between the two cloud channels
-      const tableGroupTs = Date.parse(tableGroup?.updatedAt || "") || 0;
-      const quizRowGroupTs = Date.parse(quizRowGroup?.updatedAt || "") || 0;
-      const cloudGroup: QuizAttempt | null =
-        tableGroup && quizRowGroup
-          ? tableGroupTs >= quizRowGroupTs
-            ? tableGroup
-            : quizRowGroup
-          : tableGroup || quizRowGroup;
-
-      const localGroup = groupAttemptRef.current;
-      const localGroupTs = Date.parse(localGroup.updatedAt || "") || 0;
-      const cloudGroupTs = Date.parse(cloudGroup?.updatedAt || "") || 0;
-      const localGroupMeaningful = isQuizAttemptMeaningful(localGroup);
-      const cloudGroupMeaningful = isQuizAttemptMeaningful(cloudGroup);
-
-      if (cloudGroup) {
-        const cloudIsNewer =
-          (!localGroupMeaningful && cloudGroupMeaningful && localGroupTs === 0) ||
-          cloudGroupTs > localGroupTs;
-        const localIsNewer =
-          localGroupTs > cloudGroupTs ||
-          (localGroupTs === cloudGroupTs &&
-            localGroupMeaningful &&
-            !cloudGroupMeaningful);
-
-        if (cloudIsNewer) {
-          if (
-            !areQuizAttemptsEquivalent(localGroup, cloudGroup) ||
-            localGroup.updatedAt !== cloudGroup.updatedAt
-          ) {
-            skipNextGroupSyncRef.current = true;
-            dirtyGroupSyncRef.current = false;
-            saveQuizAttempt(cloudGroup, { preserveUpdatedAt: true, silent: true });
-            setGroupAttempt(cloudGroup);
-          }
-          setGroupSyncStatus("synced");
-          setGroupSyncError(null);
-        } else if (localIsNewer && !areQuizAttemptsEquivalent(localGroup, cloudGroup)) {
-          dirtyGroupSyncRef.current = false;
-          void pushGroupAttemptToCloud(localGroup);
-        } else {
-          setGroupSyncStatus("synced");
-          setGroupSyncError(null);
-        }
-      } else if (localGroupMeaningful) {
-        // Cloud has no group attempt yet, but this member already has local group work -> push immediately!
-        dirtyGroupSyncRef.current = false;
-        void pushGroupAttemptToCloud(localGroup);
-      } else if (!attemptsRes.error || !quizGroupRes.error) {
-        setGroupSyncStatus("synced");
-        setGroupSyncError(null);
-      }
     };
 
-    loadAttemptsFromCloudRef.current = loadAttemptsFromCloud;
     void loadAttemptsFromCloud();
     void syncPersonalQuizAttemptsFromCloud();
     const unsubAttempts = subscribeQuizAttemptsRealtime(
@@ -665,19 +526,10 @@ export function ExamQuizRunner({
         void loadAttemptsFromCloud();
       }
     );
-    const unsubQuizRow = subscribeExamQuizRowRealtime(
-      client,
-      quiz.examPaperId,
-      () => {
-        void loadAttemptsFromCloud();
-      }
-    );
 
     return () => {
       cancelled = true;
-      loadAttemptsFromCloudRef.current = null;
       unsubAttempts();
-      unsubQuizRow();
     };
   }, [
     isSupabaseReady,
@@ -689,7 +541,6 @@ export function ExamQuizRunner({
     activeTrack,
     activeColor,
     syncPersonalQuizAttemptsFromCloud,
-    pushGroupAttemptToCloud,
   ]);
 
   // Auto-sync personal attempt to Supabase whenever the user answers, notes, flags, highlights, or grades
@@ -741,7 +592,7 @@ export function ExamQuizRunner({
     personalAttempt.submitted,
   ]);
 
-  // Flush any pending personal or group attempt sync immediately on unmount / tab hide
+  // Flush any pending personal attempt sync immediately on unmount / tab hide
   useEffect(() => {
     const flushDirty = () => {
       if (dirtyPersonalSyncRef.current) {
@@ -751,14 +602,6 @@ export function ExamQuizRunner({
           silent: true,
         });
         void syncPersonalQuizAttemptsFromCloud();
-      }
-      if (dirtyGroupSyncRef.current) {
-        dirtyGroupSyncRef.current = false;
-        saveQuizAttempt(groupAttemptRef.current, {
-          preserveUpdatedAt: true,
-          silent: true,
-        });
-        void pushGroupAttemptToCloud(groupAttemptRef.current);
       }
     };
     const onVisibility = () => {
@@ -773,64 +616,7 @@ export function ExamQuizRunner({
       document.removeEventListener("visibilitychange", onVisibility);
       flushDirty();
     };
-  }, [syncPersonalQuizAttemptsFromCloud, pushGroupAttemptToCloud]);
-
-  // Auto-sync shared GROUP attempt to Supabase when editing in "Nhóm" mode
-  useEffect(() => {
-    if (viewMode !== "group" || !isSupabaseReady || !authUser) return;
-    if (skipNextGroupSyncRef.current) {
-      skipNextGroupSyncRef.current = false;
-      return;
-    }
-    if (!dirtyGroupSyncRef.current) return;
-
-    const timer = setTimeout(() => {
-      dirtyGroupSyncRef.current = false;
-      void pushGroupAttemptToCloud(groupAttemptRef.current);
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [
-    viewMode,
-    isSupabaseReady,
-    authUser,
-    quiz.examPaperId,
-    pushGroupAttemptToCloud,
-    groupAttempt.selectedAnswers,
-    groupAttempt.notes,
-    groupAttempt.textHighlights,
-    groupAttempt.flaggedQuestionIds,
-    groupAttempt.gradedQuestionIds,
-    groupAttempt.revealedQuestionIds,
-    groupAttempt.struckOptions,
-    groupAttempt.mode,
-    groupAttempt.autoReveal,
-    groupAttempt.submitted,
-  ]);
-
-  // When in "Nhóm" mode, refresh immediately on switch/focus/visibility and run a 6s safety-net poll
-  // so every member stays in sync even if a browser drops its Realtime WebSocket.
-  useEffect(() => {
-    if (viewMode !== "group" || !isSupabaseReady || !authUser) return;
-    void loadAttemptsFromCloudRef.current?.();
-    const onResume = () => {
-      if (document.visibilityState === "visible") {
-        void loadAttemptsFromCloudRef.current?.();
-      }
-    };
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !dirtyGroupSyncRef.current) {
-        void loadAttemptsFromCloudRef.current?.();
-      }
-    }, 6000);
-    window.addEventListener("focus", onResume);
-    document.addEventListener("visibilitychange", onResume);
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", onResume);
-      document.removeEventListener("visibilitychange", onResume);
-    };
-  }, [viewMode, isSupabaseReady, authUser, quiz.examPaperId]);
+  }, [syncPersonalQuizAttemptsFromCloud]);
 
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -971,12 +757,9 @@ export function ExamQuizRunner({
     if (personalMountedPaperRef.current === initialQuiz.examPaperId) return;
     skipNextPersonalSyncRef.current = true;
     dirtyPersonalSyncRef.current = false;
-    skipNextGroupSyncRef.current = true;
-    dirtyGroupSyncRef.current = false;
     personalMountedPaperRef.current = initialQuiz.examPaperId;
     setQuiz(initialQuiz);
     setPersonalAttempt(loadQuizAttempt(initialQuiz.examPaperId));
-    setGroupAttempt(loadQuizAttempt(`${initialQuiz.examPaperId}__group`));
     setUndoStack([]);
     setRedoStack([]);
     setEditingId(null);
@@ -986,7 +769,7 @@ export function ExamQuizRunner({
     setSelectedLesson("all");
   }, [initialQuiz.examPaperId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-persist personal & group attempts locally
+  // Auto-persist personal attempt locally
   useEffect(() => {
     if (!dirtyPersonalSyncRef.current) {
       if (personalAttempt.updatedAt || isQuizAttemptMeaningful(personalAttempt)) {
@@ -996,12 +779,6 @@ export function ExamQuizRunner({
     }
     saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true });
   }, [personalAttempt]);
-
-  useEffect(() => {
-    if (groupAttempt.updatedAt || isQuizAttemptMeaningful(groupAttempt)) {
-      saveQuizAttempt(groupAttempt, { preserveUpdatedAt: true, silent: true });
-    }
-  }, [groupAttempt]);
 
   // Searchable topics for side-by-side Study Note panel
   const searchableNoteTopics = useMemo(() => {
@@ -2142,8 +1919,7 @@ export function ExamQuizRunner({
       topicId: null,
       subjectId: askClinicModal.subjectId || null,
       question: askClinicModal.questionText.trim(),
-      targetLecturer:
-        askClinicModal.targetLecturer.trim() || "Giảng viên lâm sàng",
+      targetLecturer: askClinicModal.targetLecturer.trim(),
       assignedTo: askClinicModal.assignedTo || null,
     });
     setAskClinicModal(null);
@@ -2265,51 +2041,6 @@ export function ExamQuizRunner({
 
           {/* Right: Logically Grouped Actions */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Personal vs Group Mode Toggle */}
-            <div
-              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold dark:border-sky-300/20 dark:bg-[#0f1e36]"
-              title="Cá nhân: bài làm riêng của bạn · Nhóm: đồng bộ trực tiếp cả nhóm khi họp sửa đề"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (viewMode !== "personal") {
-                    setViewMode("personal");
-                    setUndoStack([]);
-                    setRedoStack([]);
-                    showToast("Chế độ Cá nhân (chỉ mình bạn thấy)");
-                  }
-                }}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                  viewMode === "personal"
-                    ? "bg-white text-slate-900 shadow-2xs dark:bg-sky-600 dark:text-white"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                }`}
-              >
-                <User className="h-3 w-3" />
-                <span>Cá nhân</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (viewMode !== "group") {
-                    setViewMode("group");
-                    setUndoStack([]);
-                    setRedoStack([]);
-                    showToast("Chế độ Nhóm (cả nhóm cùng thấy & sửa đề)");
-                  }
-                }}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                  viewMode === "group"
-                    ? "bg-indigo-600 text-white shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                }`}
-              >
-                <Users className="h-3 w-3" />
-                <span>Nhóm</span>
-              </button>
-            </div>
-
             {/* Split-Screen Study Note Button */}
             <button
               type="button"
@@ -2708,47 +2439,6 @@ export function ExamQuizRunner({
                 </div>
               )}
             </div>
-
-            {viewMode === "group" && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (dirtyGroupSyncRef.current) {
-                    dirtyGroupSyncRef.current = false;
-                    void pushGroupAttemptToCloud(groupAttemptRef.current);
-                  } else {
-                    void loadAttemptsFromCloudRef.current?.();
-                  }
-                }}
-                title={
-                  groupSyncError
-                    ? `Lỗi đồng bộ nhóm: ${groupSyncError}. Bấm để thử lại.`
-                    : "Chế độ Nhóm: đáp án, ghi chú, gắn cờ và chấm điểm được đồng bộ cho cả nhóm. Bấm để cập nhật ngay."
-                }
-                className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
-                  groupSyncStatus === "error"
-                    ? "bg-rose-100 text-rose-700 hover:bg-rose-200 dark:bg-rose-500/20 dark:text-rose-200"
-                    : groupSyncStatus === "syncing"
-                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-200"
-                    : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-200"
-                }`}
-              >
-                {groupSyncStatus === "syncing" ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : groupSyncStatus === "error" ? (
-                  <AlertTriangle className="h-3 w-3" />
-                ) : (
-                  <Users className="h-3 w-3" />
-                )}
-                <span>
-                  {groupSyncStatus === "syncing"
-                    ? "Đang đồng bộ nhóm..."
-                    : groupSyncStatus === "error"
-                    ? "Lỗi đồng bộ nhóm · Thử lại"
-                    : "Đã đồng bộ nhóm"}
-                </span>
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
@@ -3348,9 +3038,7 @@ export function ExamQuizRunner({
                                 isGradedWrong && isMarked
                               );
                               const myStyle =
-                                viewMode === "group"
-                                  ? HIGHLIGHT_STYLES.blue
-                                  : HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
+                                HIGHLIGHT_STYLES[activeColor] || HIGHLIGHT_STYLES.yellow;
                               const rowHighlightClass = isCorrectOpt
                                 ? "bg-emerald-50/95 border-l-4 border-emerald-500 dark:bg-emerald-500/20 dark:border-emerald-400"
                                 : isWrongPickedOpt
@@ -4437,24 +4125,7 @@ export function ExamQuizRunner({
             </div>
 
             <form onSubmit={handleSubmitAskClinic} className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                    Hỏi ai / Ở đâu
-                  </label>
-                  <input
-                    type="text"
-                    value={askClinicModal.targetLecturer}
-                    onChange={(e) =>
-                      setAskClinicModal({
-                        ...askClinicModal,
-                        targetLecturer: e.target.value,
-                      })
-                    }
-                    placeholder="VD: Thầy Khoa · BV 115"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
                     Phân công người hỏi
@@ -4500,6 +4171,24 @@ export function ExamQuizRunner({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Vấn đề cần hỏi
+                </label>
+                <input
+                  type="text"
+                  value={askClinicModal.targetLecturer}
+                  onChange={(e) =>
+                    setAskClinicModal({
+                      ...askClinicModal,
+                      targetLecturer: e.target.value,
+                    })
+                  }
+                  placeholder="VD: Phân vân giữa B và D, chưa rõ tiêu chuẩn chẩn đoán..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
               </div>
 
               <div>

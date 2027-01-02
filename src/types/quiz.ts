@@ -39,7 +39,6 @@ export interface QuizBankItem {
   subjectId: string | null;
   sourceDocUrl?: string;
   sourceExams?: QuizSourceExam[];
-  groupAttempt?: QuizAttempt;
   importedAt: string;
   questions: QuizQuestion[];
 }

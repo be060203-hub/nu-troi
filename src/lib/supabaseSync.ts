@@ -33,7 +33,6 @@ import type {
   WorkspaceSettings,
 } from "@/types";
 import { normalizeSyllabusPrefs, normalizeSyncPrefs } from "@/lib/utils";
-import { normalizeCloudQuizAttempt, type QuizAttempt } from "@/types/quiz";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1518,114 +1517,6 @@ export async function deleteExamQuizRow(
   } catch {
     // Ignore
   }
-}
-
-export async function fetchExamQuizGroupAttemptFromCloud(
-  client: SupabaseClient,
-  examPaperId: string
-): Promise<{ attempt: QuizAttempt | null; error: string | null }> {
-  try {
-    const { data, error } = await client
-      .from("exam_quizzes")
-      .select("questions, updated_at")
-      .eq("exam_paper_id", examPaperId)
-      .maybeSingle();
-    if (error) return { attempt: null, error: error.message };
-    const questions = Array.isArray(data?.questions) ? data.questions : [];
-    const first = questions[0] as { _metaGroupAttempt?: unknown } | undefined;
-    if (!first || !first._metaGroupAttempt) {
-      return { attempt: null, error: null };
-    }
-    const normalized = normalizeCloudQuizAttempt(
-      first._metaGroupAttempt,
-      `${examPaperId}__group`
-    );
-    return { attempt: normalized, error: null };
-  } catch (err) {
-    return {
-      attempt: null,
-      error: err instanceof Error ? err.message : "Lỗi tải bài làm nhóm từ đề thi",
-    };
-  }
-}
-
-export async function upsertExamQuizGroupAttempt(
-  client: SupabaseClient,
-  examPaperId: string,
-  groupAttempt: QuizAttempt,
-  updatedBy?: string | null
-): Promise<{ error: string | null }> {
-  try {
-    const { data, error: fetchErr } = await client
-      .from("exam_quizzes")
-      .select("questions")
-      .eq("exam_paper_id", examPaperId)
-      .maybeSingle();
-    if (fetchErr) return { error: fetchErr.message };
-    if (!data || !Array.isArray(data.questions) || data.questions.length === 0) {
-      return { error: "Không tìm thấy đề thi trên Cloud để lưu bài làm nhóm" };
-    }
-
-    const cleanAttempt: QuizAttempt = {
-      ...groupAttempt,
-      examPaperId: `${examPaperId}__group`,
-      updatedAt: groupAttempt.updatedAt || new Date().toISOString(),
-    };
-
-    const nextQuestions = data.questions.map((q: unknown, idx: number) => {
-      if (idx !== 0 || !q || typeof q !== "object") return q;
-      return {
-        ...(q as Record<string, unknown>),
-        _metaGroupAttempt: cleanAttempt,
-      };
-    });
-
-    const { error: updateErr } = await client
-      .from("exam_quizzes")
-      .update({
-        questions: nextQuestions,
-        updated_by: safeUuid(updatedBy),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("exam_paper_id", examPaperId);
-
-    if (updateErr) return { error: updateErr.message };
-    return { error: null };
-  } catch (err) {
-    return {
-      error: err instanceof Error ? err.message : "Lỗi lưu bài làm nhóm lên Cloud",
-    };
-  }
-}
-
-export function subscribeExamQuizRowRealtime(
-  client: SupabaseClient,
-  examPaperId: string,
-  onChange: () => void
-): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const trigger = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(onChange, 250);
-  };
-  const channel = client
-    .channel(`exam-quiz-row-${examPaperId}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "exam_quizzes",
-        filter: `exam_paper_id=eq.${examPaperId}`,
-      },
-      trigger
-    )
-    .subscribe();
-
-  return () => {
-    if (timer) clearTimeout(timer);
-    void client.removeChannel(channel);
-  };
 }
 
 export interface CloudQuizAttemptRow {
