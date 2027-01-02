@@ -1155,6 +1155,9 @@ export async function updateClinicQuestionRow(
   client: SupabaseClient,
   id: string,
   patch: {
+    question?: string;
+    topicId?: string | null;
+    subjectId?: string | null;
     status?: "pending" | "resolved";
     answer?: string;
     resolvedAt?: string | null;
@@ -1164,6 +1167,15 @@ export async function updateClinicQuestionRow(
   }
 ): Promise<void> {
   const payload: Record<string, unknown> = {};
+  if (patch.question !== undefined) {
+    payload.question = patch.question;
+  }
+  if (patch.topicId !== undefined) {
+    payload.topic_id = patch.topicId || null;
+  }
+  if (patch.subjectId !== undefined) {
+    payload.subject_id = patch.subjectId || null;
+  }
   if (patch.status !== undefined) {
     payload.status = patch.status;
   }

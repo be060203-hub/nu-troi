@@ -485,6 +485,17 @@ export interface StoreContextValue {
     targetLecturer: string;
     assignedTo?: string | null;
   }) => void;
+  updateClinicQuestion: (
+    id: string,
+    patch: {
+      topicId?: string | null;
+      subjectId?: string | null;
+      question?: string;
+      targetLecturer?: string;
+      assignedTo?: string | null;
+      answer?: string;
+    }
+  ) => void;
   updateClinicQuestionAssignee: (id: string, assignedTo: string | null) => void;
   resolveClinicQuestion: (id: string, answer: string) => void;
   reopenClinicQuestion: (id: string) => void;
@@ -3254,6 +3265,71 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [activeMemberId, activeTrack, persistToCloud]
   );
 
+  const updateClinicQuestion = useCallback(
+    (
+      id: string,
+      patch: {
+        topicId?: string | null;
+        subjectId?: string | null;
+        question?: string;
+        targetLecturer?: string;
+        assignedTo?: string | null;
+        answer?: string;
+      }
+    ) => {
+      const target = stateRef.current.clinicQuestions.find((q) => q.id === id);
+      if (!target) return;
+      const nextQuestion =
+        patch.question !== undefined ? patch.question.trim() : target.question;
+      if (!nextQuestion) return;
+      const nextTargetLecturer =
+        patch.targetLecturer !== undefined
+          ? patch.targetLecturer.trim() || "Giảng viên lâm sàng"
+          : target.targetLecturer;
+      const nextAssignedTo =
+        patch.assignedTo !== undefined
+          ? patch.assignedTo?.trim() || null
+          : target.assignedTo ?? null;
+      const nextTopicId =
+        patch.topicId !== undefined ? patch.topicId || null : target.topicId;
+      const nextSubjectId =
+        patch.subjectId !== undefined
+          ? patch.subjectId || null
+          : target.subjectId;
+      const nextAnswer =
+        patch.answer !== undefined ? patch.answer.trim() : target.answer;
+
+      setUserState((prev) => ({
+        ...prev,
+        clinicQuestions: prev.clinicQuestions.map((q) =>
+          q.id === id
+            ? {
+                ...q,
+                question: nextQuestion,
+                targetLecturer: nextTargetLecturer,
+                assignedTo: nextAssignedTo,
+                topicId: nextTopicId,
+                subjectId: nextSubjectId,
+                answer: nextAnswer,
+              }
+            : q
+        ),
+      }));
+      void persistToCloud((client) =>
+        updateClinicQuestionRow(client, id, {
+          question: nextQuestion,
+          topicId: nextTopicId,
+          subjectId: nextSubjectId,
+          targetLecturer: nextTargetLecturer,
+          assignedTo: nextAssignedTo,
+          answer: patch.answer !== undefined ? nextAnswer : undefined,
+          track: target.track || activeTrack,
+        })
+      );
+    },
+    [activeTrack, persistToCloud]
+  );
+
   const updateClinicQuestionAssignee = useCallback(
     (id: string, assignedTo: string | null) => {
       const target = stateRef.current.clinicQuestions.find((q) => q.id === id);
@@ -4577,6 +4653,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateTimelineEvent,
     deleteTimelineEvent,
     addClinicQuestion,
+    updateClinicQuestion,
     updateClinicQuestionAssignee,
     resolveClinicQuestion,
     reopenClinicQuestion,
