@@ -46,17 +46,21 @@ import {
   ACCOUNT_DATA_CHANGED_EVENT,
   ACCOUNT_DATA_HYDRATED_EVENT,
   QUIZ_ATTEMPTS_HYDRATED_EVENT,
+  areQuizAttemptsEquivalent,
   deleteQuizBankItem,
   isQuizAttemptMeaningful,
   loadAllMemberHighlightColors,
   loadAllQuizAttempts,
   loadMemberHighlightColor,
+  loadQuizAttempt,
   loadQuizBank,
   mergeQuizAttemptMaps,
+  normalizeCloudQuizAttempt,
   normalizeCloudQuizAttemptMap,
   packAttemptTextHighlightsForCloud,
   saveAllMemberHighlightColors,
   saveAllQuizAttempts,
+  saveQuizAttempt,
   saveQuizBankItem,
   unpackAttemptFromCloudRow,
   type QuizAttempt,
@@ -2098,11 +2102,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (delayMs > 0) {
         await new Promise((r) => setTimeout(r, delayMs));
       }
+      const localGroupKey = `${item.examPaperId}__group`;
+      const localGroup = loadQuizAttempt(localGroupKey);
+      const itemGroup = item.groupAttempt;
+      const localGroupTs = Date.parse(localGroup?.updatedAt || "") || 0;
+      const itemGroupTs = Date.parse(itemGroup?.updatedAt || "") || 0;
+      const effectiveGroupAttempt =
+        localGroupTs > itemGroupTs
+          ? localGroup
+          : itemGroup || (isQuizAttemptMeaningful(localGroup) ? localGroup : undefined);
+
+      const hasSourceMeta = Boolean(item.sourceExams && item.sourceExams.length > 0);
+      const hasGroupMeta = Boolean(
+        effectiveGroupAttempt &&
+          (isQuizAttemptMeaningful(effectiveGroupAttempt) || effectiveGroupAttempt.updatedAt)
+      );
+
       const cloudQuestions =
-        item.sourceExams && item.sourceExams.length > 0 && item.questions.length > 0
+        item.questions.length > 0 && (hasSourceMeta || hasGroupMeta)
           ? item.questions.map((q, idx) =>
               idx === 0
-                ? { ...q, _metaSourceExams: item.sourceExams }
+                ? {
+                    ...q,
+                    ...(hasSourceMeta ? { _metaSourceExams: item.sourceExams } : {}),
+                    ...(hasGroupMeta ? { _metaGroupAttempt: effectiveGroupAttempt } : {}),
+                  }
                 : q
             )
           : item.questions;
@@ -2169,21 +2193,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!localItem || cloudTime > localTime) {
         let extractedSourceExams: QuizSourceExam[] | undefined =
           localItem?.sourceExams;
+        let extractedGroupAttempt: QuizAttempt | undefined =
+          localItem?.groupAttempt;
         const cleanedQuestions: QuizQuestion[] = Array.isArray(row.questions)
-          ? (row.questions as Array<QuizQuestion & { _metaSourceExams?: QuizSourceExam[] }>).map(
-              (q, idx) => {
-                if (idx === 0 && Array.isArray(q._metaSourceExams)) {
-                  extractedSourceExams = q._metaSourceExams;
+          ? (
+              row.questions as Array<
+                QuizQuestion & {
+                  _metaSourceExams?: QuizSourceExam[];
+                  _metaGroupAttempt?: unknown;
                 }
-                if ("_metaSourceExams" in q) {
-                  const copy = { ...q };
-                  delete copy._metaSourceExams;
-                  return copy;
-                }
-                return q;
+              >
+            ).map((q, idx) => {
+              if (idx === 0 && Array.isArray(q._metaSourceExams)) {
+                extractedSourceExams = q._metaSourceExams;
               }
-            )
+              if (idx === 0 && q._metaGroupAttempt) {
+                const norm = normalizeCloudQuizAttempt(
+                  q._metaGroupAttempt,
+                  `${row.exam_paper_id}__group`
+                );
+                if (norm) {
+                  extractedGroupAttempt = norm;
+                }
+              }
+              if ("_metaSourceExams" in q || "_metaGroupAttempt" in q) {
+                const copy = { ...q };
+                delete copy._metaSourceExams;
+                delete copy._metaGroupAttempt;
+                return copy;
+              }
+              return q;
+            })
           : [];
+
+        if (extractedGroupAttempt) {
+          const groupKey = `${row.exam_paper_id}__group`;
+          const localGroup = loadQuizAttempt(groupKey);
+          const localGroupTs = Date.parse(localGroup.updatedAt || "") || 0;
+          const cloudGroupTs = Date.parse(extractedGroupAttempt.updatedAt || "") || 0;
+          const localGroupMeaningful = isQuizAttemptMeaningful(localGroup);
+          const cloudGroupMeaningful = isQuizAttemptMeaningful(extractedGroupAttempt);
+          if (
+            ((!localGroupMeaningful && cloudGroupMeaningful && localGroupTs === 0) ||
+              cloudGroupTs > localGroupTs) &&
+            !areQuizAttemptsEquivalent(localGroup, extractedGroupAttempt)
+          ) {
+            saveQuizAttempt(extractedGroupAttempt, {
+              preserveUpdatedAt: true,
+              silent: true,
+            });
+          }
+        }
 
         const item: QuizBankItem = {
           examPaperId: row.exam_paper_id,
@@ -2192,6 +2252,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...(extractedSourceExams && extractedSourceExams.length > 0
             ? { sourceExams: extractedSourceExams }
             : {}),
+          ...(extractedGroupAttempt ? { groupAttempt: extractedGroupAttempt } : {}),
           importedAt: row.updated_at || new Date().toISOString(),
           questions: cleanedQuestions,
         };
