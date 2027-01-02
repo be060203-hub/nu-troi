@@ -91,6 +91,12 @@ import {
 } from "@/lib/utils";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  deleteCachedStudyNote,
+  getAllCachedStudyNotes,
+  putCachedStudyNote,
+  putCachedStudyNotes,
+} from "@/lib/studyNoteCache";
+import {
   createInvitedMemberAccount,
   deleteClinicQuestionRow,
   deleteExamPaperRow,
@@ -105,8 +111,16 @@ import {
   deleteTopicResourceRow,
   deleteTopicRow,
   fetchAllMemberQuizAttemptsFromCloud,
-  fetchExamQuizzesFromCloud,
+  fetchExamQuizMetaFromCloud,
+  fetchExamQuizzesByIds,
+  fetchProfileAccountSyncDomain,
+  fetchProfileAccountSyncMeta,
+  fetchProfileQuizAttemptsOnly,
   fetchProfileSyncPrefs,
+  fetchSingleExamQuizById,
+  fetchSingleStudyNoteById,
+  fetchSingleTableFromSupabase,
+  fetchStudyNotesDelta,
   fetchWorkspaceFromSupabase,
   insertClinicQuestionRow,
   insertExamPaperRows,
@@ -115,6 +129,8 @@ import {
   insertSprintRow,
   insertTopicRow,
   insertTopicRows,
+  isRecentLocalQuizAttemptWrite,
+  mapStudyNoteRow,
   seedWorkspaceToSupabase,
   subscribeMemberQuizAttemptsRealtime,
   subscribeOnlinePresence,
@@ -137,6 +153,8 @@ import {
   upsertStudyNoteRow,
   upsertTimelineEventRow,
   upsertTopicResourceRow,
+  type CloudExamQuizRow,
+  type RealtimeTableChange,
 } from "@/lib/supabaseSync";
 
 const STORAGE_KEY = "nu-troi-store-v5";
@@ -364,7 +382,10 @@ export interface StoreContextValue {
   accountDataVersion: number;
   onlinePresence: Record<string, MemberPresenceSummary>;
   syncQuizBankFromCloud: () => Promise<void>;
-  syncPersonalQuizAttemptsFromCloud: () => Promise<void>;
+  syncPersonalQuizAttemptsFromCloud: (options?: {
+    includeProfileFallback?: boolean;
+    force?: boolean;
+  }) => Promise<void>;
   saveQuizToBank: (item: QuizBankItem, delayMs?: number) => void;
   removeQuizFromBank: (examPaperId: string) => void;
   updateMySyllabusSubjects: (subjectIds: string[]) => void;
@@ -570,6 +591,46 @@ export interface StoreContextValue {
   resetDemoData: () => void;
 }
 
+function parseCloudExamQuizRow(
+  row: CloudExamQuizRow,
+  existingItem?: QuizBankItem
+): QuizBankItem {
+  let extractedSourceExams: QuizSourceExam[] | undefined =
+    existingItem?.sourceExams;
+  const cleanedQuestions: QuizQuestion[] = Array.isArray(row.questions)
+    ? (
+        row.questions as Array<
+          QuizQuestion & {
+            _metaSourceExams?: QuizSourceExam[];
+            _metaGroupAttempt?: unknown;
+          }
+        >
+      ).map((q, idx) => {
+        if (idx === 0 && Array.isArray(q._metaSourceExams)) {
+          extractedSourceExams = q._metaSourceExams;
+        }
+        if ("_metaSourceExams" in q || "_metaGroupAttempt" in q) {
+          const copy = { ...q };
+          delete copy._metaSourceExams;
+          delete copy._metaGroupAttempt;
+          return copy;
+        }
+        return q;
+      })
+    : [];
+
+  return {
+    examPaperId: row.exam_paper_id,
+    title: row.title,
+    subjectId: row.subject_id,
+    ...(extractedSourceExams && extractedSourceExams.length > 0
+      ? { sourceExams: extractedSourceExams }
+      : {}),
+    importedAt: row.updated_at || new Date().toISOString(),
+    questions: cleanedQuestions,
+  };
+}
+
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -635,6 +696,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const privateStudyNotesRef = useRef<Record<string, PrivateStudyNoteRecord>>({});
   privateStudyNotesRef.current = privateStudyNotesByKey;
   const privateNotesPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedStudyNoteTracksRef = useRef<Set<StudyTrack>>(new Set());
+  const trackOverrideRef = useRef<StudyTrack | null>(null);
+  const visibleExamPapersRef = useRef<ExamPaper[]>([]);
+  const rawQuizBankRef = useRef<Record<string, QuizBankItem>>({});
+  const cachedFullSyncPrefsRef = useRef<MemberSyncPrefs | null>(null);
+  const localTableWriteAtRef = useRef<Map<string, number>>(new Map());
+  const lastQuizAttemptSyncAtRef = useRef<number>(0);
+  const lastResumeSyncAtRef = useRef<number>(0);
+  const tabHiddenAtRef = useRef<number>(0);
+  const privateNotesDirtyRef = useRef<boolean>(false);
+  const accountSyncDirtyRef = useRef<boolean>(false);
+  const flushPrivateNotesPushRef = useRef<(() => Promise<void>) | null>(null);
+  const flushAccountSyncPushRef = useRef<(() => Promise<void>) | null>(null);
+  const hydrateAccountSyncRef = useRef<(() => Promise<void>) | null>(null);
   const [onlinePresence, setOnlinePresence] = useState<
     Record<string, MemberPresenceSummary>
   >({});
@@ -645,6 +720,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const isCloudActive =
     isSupabaseReady && !localPreviewMode && Boolean(authUser) && !profileMissing;
+
+  // Reset per-account cached sync_prefs whenever the authenticated user changes
+  useEffect(() => {
+    cachedFullSyncPrefsRef.current = null;
+    loadedStudyNoteTracksRef.current.clear();
+  }, [authUser?.id]);
+
+  const markLocalTableWrite = useCallback((table: string) => {
+    localTableWriteAtRef.current.set(table, Date.now());
+  }, []);
+
+  const readBaseFullSyncPrefs = useCallback(
+    async (
+      client: SupabaseClient,
+      userId: string
+    ): Promise<MemberSyncPrefs | null> => {
+      if (cachedFullSyncPrefsRef.current) {
+        return cachedFullSyncPrefsRef.current;
+      }
+      const res = await fetchProfileSyncPrefs(client, userId);
+      if (!res.error && res.syncPrefs) {
+        cachedFullSyncPrefsRef.current = res.syncPrefs;
+        return res.syncPrefs;
+      }
+      return null;
+    },
+    []
+  );
 
   // Hydrate theme + localStorage (Local Demo or Local Preview mode)
   useEffect(() => {
@@ -817,18 +920,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSyncStatus("syncing");
     setSyncError(null);
     try {
-      const cloud = await fetchWorkspaceFromSupabase(client);
+      let effectiveTrackOverride = trackOverrideRef.current;
+      if (!effectiveTrackOverride && typeof window !== "undefined") {
+        try {
+          const savedTrack = localStorage.getItem(ACTIVE_TRACK_KEY);
+          if (savedTrack === "ngoai" || savedTrack === "noi" || savedTrack === "y5") {
+            effectiveTrackOverride = savedTrack;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const cachedStudyNotes = await getAllCachedStudyNotes();
+      const cloud = await fetchWorkspaceFromSupabase(client, {
+        currentUserId: authUser.id,
+        trackOverride: effectiveTrackOverride,
+        cachedStudyNotes,
+      });
+      if (cloud.fetchedStudyNotes.length > 0) {
+        void putCachedStudyNotes(cloud.fetchedStudyNotes);
+      }
+      loadedStudyNoteTracksRef.current = new Set([cloud.loadedStudyNoteTrack]);
       const missing = !cloud.members.some((m) => m.id === authUser.id);
       setProfileMissing(missing);
       setIsCloudEmpty(cloud.isEmpty);
 
       if (!missing) {
         if (cloud.isEmpty) {
-          setState((prev) => ({
-            ...prev,
-            members: cloud.members.length > 0 ? cloud.members : prev.members,
-            progress: cloud.progress,
-          }));
+          setState((prev) => {
+            const prevSyncPrefs = prev.members.find((m) => m.id === authUser.id)?.syncPrefs;
+            const nextMembers = (cloud.members.length > 0 ? cloud.members : prev.members).map(
+              (m) => (m.id === authUser.id && !m.syncPrefs && prevSyncPrefs ? { ...m, syncPrefs: prevSyncPrefs } : m)
+            );
+            return {
+              ...prev,
+              members: nextMembers,
+              progress: cloud.progress,
+            };
+          });
         } else {
           const ngoaiSectionsToDelete = cloud.sections.filter((s) =>
             REMOVED_NGOAI_Y6_SECTION_IDS.has(s.id)
@@ -899,23 +1028,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? [...cleanedCloudTopics, ...missingY5Topics]
               : cleanedCloudTopics;
 
-          setState((prev) => ({
-            members: cloud.members,
-            subjects: mergedCloudSubjects,
-            sections: mergedCloudSections,
-            topics: mergedCloudTopics,
-            progress: cloud.progress,
-            resources: cloud.resources,
-            topicResources: cloud.topicResources,
-            phases: cloud.phases,
-            sprints: cloud.sprints,
-            sessions: cleanedCloudSessions,
-            clinicQuestions: cloud.clinicQuestions,
-            examPapers: cloud.examPapers,
-            timelineEvents: cloud.timelineEvents,
-            studyNotes: cloud.studyNotes,
-            settings: cloud.settings ?? prev.settings,
-          }));
+          setState((prev) => {
+            const prevSyncPrefs = prev.members.find((m) => m.id === authUser.id)?.syncPrefs;
+            const nextMembers = cloud.members.map((m) =>
+              m.id === authUser.id && !m.syncPrefs && prevSyncPrefs
+                ? { ...m, syncPrefs: prevSyncPrefs }
+                : m
+            );
+            return {
+              members: nextMembers,
+              subjects: mergedCloudSubjects,
+              sections: mergedCloudSections,
+              topics: mergedCloudTopics,
+              progress: cloud.progress,
+              resources: cloud.resources,
+              topicResources: cloud.topicResources,
+              phases: cloud.phases,
+              sprints: cloud.sprints,
+              sessions: cleanedCloudSessions,
+              clinicQuestions: cloud.clinicQuestions,
+              examPapers: cloud.examPapers,
+              timelineEvents: cloud.timelineEvents,
+              studyNotes: cloud.studyNotes,
+              settings: cloud.settings ?? prev.settings,
+            };
+          });
 
           // Auto-sync missing Y5 subjects, default sections & topics to Supabase once per session
           if (
@@ -1007,6 +1144,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             })();
           }
         }
+        void hydrateAccountSyncRef.current?.();
       }
       setSyncStatus("synced");
     } catch (err) {
@@ -1015,188 +1153,163 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isSupabaseReady, localPreviewMode, authUser]);
 
-  // Initial cloud fetch & Realtime subscription
+  // Initial cloud fetch (Realtime subscription & on-demand track study_notes loader live below activeTrack)
   useEffect(() => {
     if (!isSupabaseReady || localPreviewMode || !authUser) return;
     void refreshCloudState();
   }, [isSupabaseReady, localPreviewMode, authUser, refreshCloudState]);
 
-  useEffect(() => {
-    if (!isCloudActive) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-
-    return subscribeWorkspaceRealtime(client, () => {
-      void refreshCloudState();
-    });
-  }, [isCloudActive, refreshCloudState]);
-
-  // Bidirectional sync of personal in-progress & completed exam attempts across devices
-  // Uses BOTH profiles.sync_prefs.accountSync.quizAttempts (guaranteed on all accounts/tracks)
-  // AND exam_quiz_attempts table (best-effort per-exam Realtime channel).
+  // Bidirectional sync of personal in-progress & completed exam attempts across devices.
+  // Primary store: exam_quiz_attempts (per-exam rows). Fallback store: profiles.sync_prefs.accountSync.quizAttempts
+  // is only read on login or when the table errors, and only written if table upsert fails.
   const syncAttemptsBusyRef = useRef(false);
   const syncAttemptsPendingRef = useRef(false);
-  const syncPersonalQuizAttemptsFromCloud = useCallback(async () => {
-    if (!isCloudActive || !authUser) return;
-    if (syncAttemptsBusyRef.current) {
-      syncAttemptsPendingRef.current = true;
-      return;
-    }
-    const client = getSupabaseClient();
-    if (!client) return;
-    syncAttemptsBusyRef.current = true;
-    try {
-      const [profileRes, tableRes] = await Promise.all([
-        fetchProfileSyncPrefs(client, authUser.id),
-        fetchAllMemberQuizAttemptsFromCloud(client, authUser.id),
-      ]);
-
-      const profileAttempts = normalizeCloudQuizAttemptMap(
-        profileRes.syncPrefs?.accountSync?.quizAttempts
-      );
-
-      const tableAttempts: Record<string, QuizAttempt> = {};
-      if (!tableRes.error) {
-        for (const row of tableRes.rows) {
-          if (!row.exam_paper_id || row.exam_paper_id.endsWith("__group")) continue;
-          tableAttempts[row.exam_paper_id] = unpackAttemptFromCloudRow(row);
-        }
+  const schedulePrivateNotesPushRef = useRef<(() => void) | null>(null);
+  const syncPersonalQuizAttemptsFromCloud = useCallback(
+    async (options?: { includeProfileFallback?: boolean; force?: boolean }) => {
+      if (!isCloudActive || !authUser) return;
+      if (!options?.force && Date.now() - lastQuizAttemptSyncAtRef.current < 10_000) {
+        return;
       }
-
-      // Combine both cloud sources (newest updatedAt per examPaperId wins)
-      const combinedCloudMerge = mergeQuizAttemptMaps(profileAttempts, tableAttempts);
-      const combinedCloud = combinedCloudMerge.merged;
-
-      // Merge combined cloud with local attempts
-      const localMap = loadAllQuizAttempts();
-      const { merged, localChanged, cloudNeedsUpdate, changedPaperIds } =
-        mergeQuizAttemptMaps(localMap, combinedCloud);
-
-      if (localChanged) {
-        saveAllQuizAttempts(merged);
-        setQuizAttemptsVersion((v) => v + 1);
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT, {
-              detail: { paperIds: changedPaperIds },
-            })
-          );
-        }
+      if (syncAttemptsBusyRef.current) {
+        syncAttemptsPendingRef.current = true;
+        return;
       }
+      const client = getSupabaseClient();
+      if (!client) return;
+      syncAttemptsBusyRef.current = true;
+      try {
+        const tableRes = await fetchAllMemberQuizAttemptsFromCloud(
+          client,
+          authUser.id
+        );
+        const shouldReadProfileFallback =
+          Boolean(options?.includeProfileFallback) || Boolean(tableRes.error);
+        const profileAttemptsRes = shouldReadProfileFallback
+          ? await fetchProfileQuizAttemptsOnly(client, authUser.id)
+          : { data: null, error: null };
 
-      // Keep profiles.sync_prefs.accountSync.quizAttempts updated whenever local or table had newer entries
-      const profileNeedsUpdate =
-        !profileRes.error &&
-        (cloudNeedsUpdate || combinedCloudMerge.localChanged);
+        const profileAttempts = shouldReadProfileFallback
+          ? normalizeCloudQuizAttemptMap(profileAttemptsRes.data)
+          : {};
 
-      if (profileNeedsUpdate && profileRes.syncPrefs) {
-        const cleanForCloud: Record<string, QuizAttempt> = {};
-        for (const [paperId, att] of Object.entries(merged)) {
-          if (!paperId || paperId.endsWith("__group")) continue;
-          // Persist meaningful attempts AND explicit resets (updatedAt > 0) so resets propagate across devices
-          if (isQuizAttemptMeaningful(att) || Boolean(att.updatedAt)) {
-            cleanForCloud[paperId] = att;
+        const tableAttempts: Record<string, QuizAttempt> = {};
+        if (!tableRes.error) {
+          for (const row of tableRes.rows) {
+            if (!row.exam_paper_id || row.exam_paper_id.endsWith("__group")) continue;
+            tableAttempts[row.exam_paper_id] = unpackAttemptFromCloudRow(row);
           }
         }
-        const nowIso = new Date().toISOString();
-        const existingAccountSync = profileRes.syncPrefs.accountSync || {};
-        const nextSyncPrefs: MemberSyncPrefs = {
-          ...normalizeSyncPrefs(profileRes.syncPrefs),
-          accountSync: {
-            ...existingAccountSync,
-            quizAttempts: cleanForCloud,
-            quizAttemptsUpdatedAt: nowIso,
-            updatedAt: nowIso,
-          },
-        };
-        await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
-      }
 
-      // Best-effort mirror to exam_quiz_attempts table (if table exists & RLS allows)
-      if (!tableRes.error) {
-        const tableSyncCheck = mergeQuizAttemptMaps(tableAttempts, merged);
-        if (tableSyncCheck.localChanged && tableSyncCheck.changedPaperIds.length > 0) {
-          const myProfile = state.members.find((m) => m.id === authUser.id);
-          const memberName =
-            myProfile?.fullName || myProfile?.shortName || authUser.email || "Thành viên";
-          const memberTrack = myProfile?.track || "ngoai";
-          const memberColor = loadMemberHighlightColor(authUser.id);
+        // Combine cloud sources (newest updatedAt per examPaperId wins)
+        const combinedCloudMerge = mergeQuizAttemptMaps(profileAttempts, tableAttempts);
+        const combinedCloud = combinedCloudMerge.merged;
 
-          for (const paperId of tableSyncCheck.changedPaperIds) {
-            const attempt = merged[paperId];
-            if (!attempt) continue;
-            await upsertQuizAttemptRow(client, {
-              examPaperId: attempt.examPaperId,
-              memberId: authUser.id,
-              memberName,
-              track: memberTrack,
-              highlightColor: memberColor,
-              selectedAnswers: attempt.selectedAnswers || {},
-              textHighlights: packAttemptTextHighlightsForCloud(attempt),
-              notes: attempt.notes || {},
-              flaggedQuestionIds: attempt.flaggedQuestionIds || [],
-            });
+        // Merge combined cloud with local attempts
+        const localMap = loadAllQuizAttempts();
+        const { merged, localChanged, cloudNeedsUpdate, changedPaperIds } =
+          mergeQuizAttemptMaps(localMap, combinedCloud);
+
+        if (localChanged) {
+          saveAllQuizAttempts(merged);
+          setQuizAttemptsVersion((v) => v + 1);
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT, {
+                detail: { paperIds: changedPaperIds },
+              })
+            );
           }
         }
+
+        let anyTableUpsertFailed = Boolean(tableRes.error);
+
+        // Mirror changes to exam_quiz_attempts table
+        if (!tableRes.error) {
+          const tableSyncCheck = mergeQuizAttemptMaps(tableAttempts, merged);
+          if (tableSyncCheck.localChanged && tableSyncCheck.changedPaperIds.length > 0) {
+            const myProfile = stateRef.current.members.find((m) => m.id === authUser.id);
+            const memberName =
+              myProfile?.fullName || myProfile?.shortName || authUser.email || "Thành viên";
+            const memberTrack = myProfile?.track || "ngoai";
+            const memberColor = loadMemberHighlightColor(authUser.id);
+
+            for (const paperId of tableSyncCheck.changedPaperIds) {
+              const attempt = merged[paperId];
+              if (!attempt) continue;
+              const upRes = await upsertQuizAttemptRow(client, {
+                examPaperId: attempt.examPaperId,
+                memberId: authUser.id,
+                memberName,
+                track: memberTrack,
+                highlightColor: memberColor,
+                selectedAnswers: attempt.selectedAnswers || {},
+                textHighlights: packAttemptTextHighlightsForCloud(attempt),
+                notes: attempt.notes || {},
+                flaggedQuestionIds: attempt.flaggedQuestionIds || [],
+              });
+              if (upRes.error) {
+                anyTableUpsertFailed = true;
+              }
+            }
+          }
+        }
+
+        // Only write quizAttempts into profiles.sync_prefs as fallback when exam_quiz_attempts fails
+        if (anyTableUpsertFailed && (cloudNeedsUpdate || combinedCloudMerge.localChanged)) {
+          const basePrefs = await readBaseFullSyncPrefs(client, authUser.id);
+          if (basePrefs) {
+            const cleanForCloud: Record<string, QuizAttempt> = {};
+            for (const [paperId, att] of Object.entries(merged)) {
+              if (!paperId || paperId.endsWith("__group")) continue;
+              if (isQuizAttemptMeaningful(att) || Boolean(att.updatedAt)) {
+                cleanForCloud[paperId] = att;
+              }
+            }
+            const nowIso = new Date().toISOString();
+            const existingAccountSync = basePrefs.accountSync || {};
+            const nextSyncPrefs: MemberSyncPrefs = {
+              ...normalizeSyncPrefs(basePrefs),
+              accountSync: {
+                ...existingAccountSync,
+                quizAttempts: cleanForCloud,
+                quizAttemptsUpdatedAt: nowIso,
+                updatedAt: nowIso,
+              },
+            };
+            const saveRes = await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
+            if (!saveRes.error) {
+              cachedFullSyncPrefsRef.current = nextSyncPrefs;
+            }
+          }
+        }
+        lastQuizAttemptSyncAtRef.current = Date.now();
+      } catch {
+        // ignore transient sync errors
+      } finally {
+        syncAttemptsBusyRef.current = false;
+        if (syncAttemptsPendingRef.current) {
+          syncAttemptsPendingRef.current = false;
+          void syncPersonalQuizAttemptsFromCloud({ force: true });
+        }
       }
-    } catch {
-      // ignore transient sync errors
-    } finally {
-      syncAttemptsBusyRef.current = false;
-      if (syncAttemptsPendingRef.current) {
-        syncAttemptsPendingRef.current = false;
-        void syncPersonalQuizAttemptsFromCloud();
-      }
-    }
-  }, [isCloudActive, authUser, state.members]);
+    },
+    [isCloudActive, authUser, readBaseFullSyncPrefs]
+  );
 
   useEffect(() => {
     if (!isCloudActive || !authUser) return;
-    void syncPersonalQuizAttemptsFromCloud();
+    void syncPersonalQuizAttemptsFromCloud({ includeProfileFallback: true, force: true });
     const client = getSupabaseClient();
     if (!client) return;
     return subscribeMemberQuizAttemptsRealtime(client, authUser.id, () => {
-      void syncPersonalQuizAttemptsFromCloud();
+      if (isRecentLocalQuizAttemptWrite()) return;
+      void syncPersonalQuizAttemptsFromCloud({ force: true });
     });
   }, [isCloudActive, authUser, syncPersonalQuizAttemptsFromCloud]);
 
-  // Refresh cloud state & personal exam attempts when returning to tab / switching devices
-  // plus a lightweight 15s safety-net poll while visible (handles mobile browsers dropping WebSockets)
-  useEffect(() => {
-    if (!isCloudActive || !authUser || typeof window === "undefined") return;
-    let lastFocusSyncAt = 0;
-    const handleResume = () => {
-      if (document.visibilityState === "hidden") {
-        // Flush any local quiz progress right before mobile app/tab goes to background
-        void syncPersonalQuizAttemptsFromCloud();
-        return;
-      }
-      const now = Date.now();
-      if (now - lastFocusSyncAt < 2000) return;
-      lastFocusSyncAt = now;
-      void refreshCloudState();
-      void syncPersonalQuizAttemptsFromCloud();
-    };
-    const handlePageHide = () => {
-      void syncPersonalQuizAttemptsFromCloud();
-    };
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void syncPersonalQuizAttemptsFromCloud();
-      }
-    }, 15000);
-    window.addEventListener("focus", handleResume);
-    window.addEventListener("pagehide", handlePageHide);
-    document.addEventListener("visibilitychange", handleResume);
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", handleResume);
-      window.removeEventListener("pagehide", handlePageHide);
-      document.removeEventListener("visibilitychange", handleResume);
-    };
-  }, [isCloudActive, authUser, refreshCloudState, syncPersonalQuizAttemptsFromCloud]);
-
-  // Bidirectional sync of per-account local data (roadmap, customOrders, highlight colors, Google Drive config) via profiles.sync_prefs.accountSync
+  // Bidirectional sync of per-account local data (roadmap, customOrders, highlight colors, Google Drive config)
+  // via profiles.sync_prefs.accountSync using cached base syncPrefs + metadata timestamps.
   const accountSyncPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAppliedAccountSyncRef = useRef<string>("");
 
@@ -1220,72 +1333,89 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const flushLocalAccountDataToCloud = useCallback(async () => {
+    if (accountSyncPushTimerRef.current) {
+      clearTimeout(accountSyncPushTimerRef.current);
+      accountSyncPushTimerRef.current = null;
+    }
+    if (!accountSyncDirtyRef.current || !isCloudActive || !authUser) return;
+    accountSyncDirtyRef.current = false;
+
+    const client = getSupabaseClient();
+    if (!client) return;
+    const myProfile = stateRef.current.members.find((m) => m.id === authUser.id);
+    if (!myProfile) return;
+
+    const meta = readLocalAccountSyncMeta();
+    const nowIso = new Date().toISOString();
+    const latestPrefs = await readBaseFullSyncPrefs(client, authUser.id);
+    const baseSyncPrefs = latestPrefs || normalizeSyncPrefs(myProfile.syncPrefs);
+    const existingSync = baseSyncPrefs.accountSync || {};
+    const nextAccountSync: AccountSyncPayload = {
+      ...existingSync,
+      updatedAt: nowIso,
+    };
+
+    try {
+      const rawRoadmap = localStorage.getItem(ROADMAP_STORAGE_KEY);
+      if (rawRoadmap) {
+        nextAccountSync.roadmap = JSON.parse(rawRoadmap);
+        nextAccountSync.roadmapUpdatedAt = meta.roadmapUpdatedAt || nowIso;
+      }
+    } catch {
+      // ignore
+    }
+
+    const orders = loadAllCustomOrders();
+    if (Object.keys(orders).length > 0) {
+      nextAccountSync.customOrders = orders;
+      nextAccountSync.customOrdersUpdatedAt = meta.customOrdersUpdatedAt || nowIso;
+    }
+
+    const colors = loadAllMemberHighlightColors();
+    if (Object.keys(colors).length > 0) {
+      nextAccountSync.memberHighlightColors = colors;
+      nextAccountSync.memberHighlightColorsUpdatedAt =
+        meta.memberHighlightColorsUpdatedAt || nowIso;
+    }
+
+    if (hasStoredGoogleDriveConfig()) {
+      nextAccountSync.googleDriveConfig = loadGoogleDriveConfig();
+      nextAccountSync.googleDriveConfigUpdatedAt =
+        meta.googleDriveConfigUpdatedAt || nowIso;
+    }
+
+    const nextSyncPrefs: MemberSyncPrefs = {
+      ...baseSyncPrefs,
+      accountSync: nextAccountSync,
+    };
+
+    try {
+      lastAppliedAccountSyncRef.current = nextAccountSync.updatedAt || nowIso;
+      const saveRes = await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
+      if (!saveRes.error) {
+        cachedFullSyncPrefsRef.current = nextSyncPrefs;
+        writeLocalAccountSyncMeta({ ...meta, updatedAt: nowIso });
+      } else {
+        accountSyncDirtyRef.current = true;
+      }
+    } catch {
+      accountSyncDirtyRef.current = true;
+    }
+  }, [isCloudActive, authUser, readLocalAccountSyncMeta, writeLocalAccountSyncMeta, readBaseFullSyncPrefs]);
+
+  flushAccountSyncPushRef.current = flushLocalAccountDataToCloud;
+
   const pushLocalAccountDataToCloud = useCallback(() => {
     if (!isCloudActive || !authUser) return;
+    accountSyncDirtyRef.current = true;
     if (accountSyncPushTimerRef.current) {
       clearTimeout(accountSyncPushTimerRef.current);
     }
-    accountSyncPushTimerRef.current = setTimeout(async () => {
-      const client = getSupabaseClient();
-      if (!client) return;
-      const myProfile = state.members.find((m) => m.id === authUser.id);
-      if (!myProfile) return;
-
-      const meta = readLocalAccountSyncMeta();
-      const nowIso = new Date().toISOString();
-      const latestProfileRes = await fetchProfileSyncPrefs(client, authUser.id);
-      const baseSyncPrefs =
-        !latestProfileRes.error && latestProfileRes.syncPrefs
-          ? latestProfileRes.syncPrefs
-          : normalizeSyncPrefs(myProfile.syncPrefs);
-      const existingSync = baseSyncPrefs.accountSync || {};
-      const nextAccountSync: AccountSyncPayload = {
-        ...existingSync,
-        updatedAt: nowIso,
-      };
-
-      try {
-        const rawRoadmap = localStorage.getItem(ROADMAP_STORAGE_KEY);
-        if (rawRoadmap) {
-          nextAccountSync.roadmap = JSON.parse(rawRoadmap);
-          nextAccountSync.roadmapUpdatedAt = meta.roadmapUpdatedAt || nowIso;
-        }
-      } catch {
-        // ignore
-      }
-
-      const orders = loadAllCustomOrders();
-      if (Object.keys(orders).length > 0) {
-        nextAccountSync.customOrders = orders;
-        nextAccountSync.customOrdersUpdatedAt = meta.customOrdersUpdatedAt || nowIso;
-      }
-
-      const colors = loadAllMemberHighlightColors();
-      if (Object.keys(colors).length > 0) {
-        nextAccountSync.memberHighlightColors = colors;
-        nextAccountSync.memberHighlightColorsUpdatedAt =
-          meta.memberHighlightColorsUpdatedAt || nowIso;
-      }
-
-      if (hasStoredGoogleDriveConfig()) {
-        nextAccountSync.googleDriveConfig = loadGoogleDriveConfig();
-        nextAccountSync.googleDriveConfigUpdatedAt =
-          meta.googleDriveConfigUpdatedAt || nowIso;
-      }
-
-      const nextSyncPrefs: MemberSyncPrefs = {
-        ...baseSyncPrefs,
-        accountSync: nextAccountSync,
-      };
-
-      try {
-        lastAppliedAccountSyncRef.current = nextAccountSync.updatedAt || nowIso;
-        await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
-      } catch {
-        // ignore transient sync error
-      }
-    }, 900);
-  }, [isCloudActive, authUser, state.members, readLocalAccountSyncMeta]);
+    accountSyncPushTimerRef.current = setTimeout(() => {
+      void flushLocalAccountDataToCloud();
+    }, 1800);
+  }, [isCloudActive, authUser, flushLocalAccountDataToCloud]);
 
   // Listen for local account-data changes from RoadmapPanel, sortOrder, highlight colors, Google Drive config, and quizAttempts
   const quizAttemptPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1298,8 +1428,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           clearTimeout(quizAttemptPushTimerRef.current);
         }
         quizAttemptPushTimerRef.current = setTimeout(() => {
-          void syncPersonalQuizAttemptsFromCloud();
-        }, 350);
+          void syncPersonalQuizAttemptsFromCloud({ force: true });
+        }, 1500);
         return;
       }
       const meta = readLocalAccountSyncMeta();
@@ -1330,194 +1460,294 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     syncPersonalQuizAttemptsFromCloud,
   ]);
 
-  // Hydrate local storage when cloud profile's syncPrefs.accountSync is newer, or push local-only data up
-  useEffect(() => {
-    if (!isCloudActive || !authUser || typeof window === "undefined") return;
-    const myProfile = state.members.find((m) => m.id === authUser.id);
-    if (!myProfile) return;
-    const cloudSync = myProfile.syncPrefs?.accountSync;
-    const cloudStamp = cloudSync?.updatedAt || "";
+  // Lightweight (~150B) metadata check for accountSync domains; only downloads a domain's JSON when cloud timestamp is newer
+  const hydrateAccountSyncBusyRef = useRef(false);
+  const hydrateAccountSyncFromCloudMeta = useCallback(async () => {
+    if (!isSupabaseReady || localPreviewMode || !authUser || typeof window === "undefined") return;
+    if (hydrateAccountSyncBusyRef.current) return;
+    const client = getSupabaseClient();
+    if (!client) return;
 
-    const meta = readLocalAccountSyncMeta();
-    let hydratedAny = false;
-    let needsPush = false;
-    const hydratedDomains: string[] = [];
+    hydrateAccountSyncBusyRef.current = true;
+    try {
+      const { meta: cloudMeta, error } = await fetchProfileAccountSyncMeta(
+        client,
+        authUser.id
+      );
+      if (error || !cloudMeta) return;
 
-    // 1. Roadmap
-    const localRoadmapRaw = localStorage.getItem(ROADMAP_STORAGE_KEY);
-    const localRoadmapTs = Date.parse(meta.roadmapUpdatedAt || "") || 0;
-    const cloudRoadmapTs = Date.parse(cloudSync?.roadmapUpdatedAt || "") || 0;
-    if (
-      cloudSync?.roadmap &&
-      (!localRoadmapRaw || cloudRoadmapTs > localRoadmapTs)
-    ) {
-      try {
-        localStorage.setItem(ROADMAP_STORAGE_KEY, JSON.stringify(cloudSync.roadmap));
-        meta.roadmapUpdatedAt = cloudSync.roadmapUpdatedAt || new Date().toISOString();
-        hydratedAny = true;
-        hydratedDomains.push("roadmap");
-      } catch {
-        // ignore
+      // Update top-level syncPrefs flags on current member without clobbering cached full syncPrefs
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) =>
+          m.id === authUser.id
+            ? {
+                ...m,
+                syncPrefs: {
+                  ...cloudMeta.syncPrefsFlags,
+                  ...(m.syncPrefs?.accountSync
+                    ? { accountSync: m.syncPrefs.accountSync }
+                    : {}),
+                },
+              }
+            : m
+        ),
+      }));
+
+      const cloudStamp = cloudMeta.updatedAt || "";
+      if (cloudStamp && cloudStamp !== lastAppliedAccountSyncRef.current) {
+        cachedFullSyncPrefsRef.current = null;
       }
-    } else if (localRoadmapRaw && (!cloudSync?.roadmap || localRoadmapTs > cloudRoadmapTs)) {
-      needsPush = true;
-    }
 
-    // 2. Custom orders
-    const localOrders = loadAllCustomOrders();
-    const hasLocalOrders = Object.keys(localOrders).length > 0;
-    const localOrdersTs = Date.parse(meta.customOrdersUpdatedAt || "") || 0;
-    const cloudOrdersTs = Date.parse(cloudSync?.customOrdersUpdatedAt || "") || 0;
-    if (
-      cloudSync?.customOrders &&
-      Object.keys(cloudSync.customOrders).length > 0 &&
-      (!hasLocalOrders || cloudOrdersTs > localOrdersTs)
-    ) {
-      saveAllCustomOrders(cloudSync.customOrders, true);
-      meta.customOrdersUpdatedAt =
-        cloudSync.customOrdersUpdatedAt || new Date().toISOString();
-      hydratedAny = true;
-      hydratedDomains.push("customOrders");
-    } else if (
-      hasLocalOrders &&
-      (!cloudSync?.customOrders || localOrdersTs > cloudOrdersTs)
-    ) {
-      needsPush = true;
-    }
+      const meta = readLocalAccountSyncMeta();
+      let hydratedAny = false;
+      let needsPush = false;
+      const hydratedDomains: string[] = [];
 
-    // 3. Member highlight colors
-    const localColors = loadAllMemberHighlightColors();
-    const hasLocalColors = Object.keys(localColors).length > 0;
-    const localColorsTs = Date.parse(meta.memberHighlightColorsUpdatedAt || "") || 0;
-    const cloudColorsTs =
-      Date.parse(cloudSync?.memberHighlightColorsUpdatedAt || "") || 0;
-    if (
-      cloudSync?.memberHighlightColors &&
-      Object.keys(cloudSync.memberHighlightColors).length > 0 &&
-      (!hasLocalColors || cloudColorsTs > localColorsTs)
-    ) {
-      saveAllMemberHighlightColors(cloudSync.memberHighlightColors, true);
-      meta.memberHighlightColorsUpdatedAt =
-        cloudSync.memberHighlightColorsUpdatedAt || new Date().toISOString();
-      hydratedAny = true;
-      hydratedDomains.push("memberHighlightColors");
-    } else if (
-      hasLocalColors &&
-      (!cloudSync?.memberHighlightColors || localColorsTs > cloudColorsTs)
-    ) {
-      needsPush = true;
-    }
+      // 1. Roadmap
+      const localRoadmapRaw = localStorage.getItem(ROADMAP_STORAGE_KEY);
+      const localRoadmapTs = Date.parse(meta.roadmapUpdatedAt || "") || 0;
+      const cloudRoadmapTs = Date.parse(cloudMeta.roadmapUpdatedAt || "") || 0;
+      if (
+        cloudMeta.roadmapUpdatedAt &&
+        (!localRoadmapRaw || cloudRoadmapTs > localRoadmapTs)
+      ) {
+        const res = await fetchProfileAccountSyncDomain<unknown>(
+          client,
+          authUser.id,
+          "roadmap"
+        );
+        if (!res.error && res.data !== null) {
+          try {
+            localStorage.setItem(ROADMAP_STORAGE_KEY, JSON.stringify(res.data));
+            meta.roadmapUpdatedAt =
+              cloudMeta.roadmapUpdatedAt || new Date().toISOString();
+            hydratedAny = true;
+            hydratedDomains.push("roadmap");
+          } catch {
+            // ignore
+          }
+        }
+      } else if (
+        localRoadmapRaw &&
+        (!cloudMeta.roadmapUpdatedAt || localRoadmapTs > cloudRoadmapTs)
+      ) {
+        needsPush = true;
+      }
 
-    // 4. Google Drive config
-    const hasLocalDrive = hasStoredGoogleDriveConfig();
-    const localDriveTs = Date.parse(meta.googleDriveConfigUpdatedAt || "") || 0;
-    const cloudDriveTs =
-      Date.parse(cloudSync?.googleDriveConfigUpdatedAt || "") || 0;
-    if (
-      cloudSync?.googleDriveConfig &&
-      (!hasLocalDrive || cloudDriveTs > localDriveTs)
-    ) {
-      applySyncedGoogleDriveConfig(cloudSync.googleDriveConfig);
-      meta.googleDriveConfigUpdatedAt =
-        cloudSync.googleDriveConfigUpdatedAt || new Date().toISOString();
-      hydratedAny = true;
-      hydratedDomains.push("googleDriveConfig");
-    } else if (
-      hasLocalDrive &&
-      (!cloudSync?.googleDriveConfig || localDriveTs > cloudDriveTs)
-    ) {
-      needsPush = true;
-    }
+      // 2. Custom orders
+      const localOrders = loadAllCustomOrders();
+      const hasLocalOrders = Object.keys(localOrders).length > 0;
+      const localOrdersTs = Date.parse(meta.customOrdersUpdatedAt || "") || 0;
+      const cloudOrdersTs =
+        Date.parse(cloudMeta.customOrdersUpdatedAt || "") || 0;
+      if (
+        cloudMeta.customOrdersUpdatedAt &&
+        (!hasLocalOrders || cloudOrdersTs > localOrdersTs)
+      ) {
+        const res = await fetchProfileAccountSyncDomain<Record<string, string[]>>(
+          client,
+          authUser.id,
+          "customOrders"
+        );
+        if (!res.error && res.data && Object.keys(res.data).length > 0) {
+          saveAllCustomOrders(res.data, true);
+          meta.customOrdersUpdatedAt =
+            cloudMeta.customOrdersUpdatedAt || new Date().toISOString();
+          hydratedAny = true;
+          hydratedDomains.push("customOrders");
+        }
+      } else if (
+        hasLocalOrders &&
+        (!cloudMeta.customOrdersUpdatedAt || localOrdersTs > cloudOrdersTs)
+      ) {
+        needsPush = true;
+      }
 
-    // 5. Personal exam quiz attempts (realtime hydration via profiles.sync_prefs.accountSync)
-    if (cloudSync?.quizAttempts && typeof cloudSync.quizAttempts === "object") {
-      const cloudAttemptsMap = normalizeCloudQuizAttemptMap(cloudSync.quizAttempts);
-      const localAttemptsMap = loadAllQuizAttempts();
-      const mergedRes = mergeQuizAttemptMaps(localAttemptsMap, cloudAttemptsMap);
-      if (mergedRes.localChanged) {
-        saveAllQuizAttempts(mergedRes.merged);
-        setQuizAttemptsVersion((v) => v + 1);
+      // 3. Member highlight colors
+      const localColors = loadAllMemberHighlightColors();
+      const hasLocalColors = Object.keys(localColors).length > 0;
+      const localColorsTs =
+        Date.parse(meta.memberHighlightColorsUpdatedAt || "") || 0;
+      const cloudColorsTs =
+        Date.parse(cloudMeta.memberHighlightColorsUpdatedAt || "") || 0;
+      if (
+        cloudMeta.memberHighlightColorsUpdatedAt &&
+        (!hasLocalColors || cloudColorsTs > localColorsTs)
+      ) {
+        const res = await fetchProfileAccountSyncDomain<Record<string, string>>(
+          client,
+          authUser.id,
+          "memberHighlightColors"
+        );
+        if (!res.error && res.data && Object.keys(res.data).length > 0) {
+          saveAllMemberHighlightColors(res.data, true);
+          meta.memberHighlightColorsUpdatedAt =
+            cloudMeta.memberHighlightColorsUpdatedAt || new Date().toISOString();
+          hydratedAny = true;
+          hydratedDomains.push("memberHighlightColors");
+        }
+      } else if (
+        hasLocalColors &&
+        (!cloudMeta.memberHighlightColorsUpdatedAt ||
+          localColorsTs > cloudColorsTs)
+      ) {
+        needsPush = true;
+      }
+
+      // 4. Google Drive config
+      const hasLocalDrive = hasStoredGoogleDriveConfig();
+      const localDriveTs =
+        Date.parse(meta.googleDriveConfigUpdatedAt || "") || 0;
+      const cloudDriveTs =
+        Date.parse(cloudMeta.googleDriveConfigUpdatedAt || "") || 0;
+      if (
+        cloudMeta.googleDriveConfigUpdatedAt &&
+        (!hasLocalDrive || cloudDriveTs > localDriveTs)
+      ) {
+        const res = await fetchProfileAccountSyncDomain<
+          NonNullable<AccountSyncPayload["googleDriveConfig"]>
+        >(client, authUser.id, "googleDriveConfig");
+        if (!res.error && res.data) {
+          applySyncedGoogleDriveConfig(res.data);
+          meta.googleDriveConfigUpdatedAt =
+            cloudMeta.googleDriveConfigUpdatedAt || new Date().toISOString();
+          hydratedAny = true;
+          hydratedDomains.push("googleDriveConfig");
+        }
+      } else if (
+        hasLocalDrive &&
+        (!cloudMeta.googleDriveConfigUpdatedAt || localDriveTs > cloudDriveTs)
+      ) {
+        needsPush = true;
+      }
+
+      // 5. Admin-only private study notes (only fetch ~1MB JSON when cloud timestamp is newer or local cache empty)
+      const localPrivateMap = readLocalPrivateStudyNotes(authUser.id);
+      const localPrivateTs =
+        Date.parse(meta.privateStudyNotesUpdatedAt || "") || 0;
+      const cloudPrivateTs =
+        Date.parse(cloudMeta.privateStudyNotesUpdatedAt || "") || 0;
+      if (
+        cloudPrivateTs > 0 &&
+        (!meta.privateStudyNotesUpdatedAt ||
+          cloudPrivateTs > localPrivateTs ||
+          Object.keys(localPrivateMap).length === 0)
+      ) {
+        const res = await fetchProfileAccountSyncDomain<
+          Record<string, PrivateStudyNoteRecord>
+        >(client, authUser.id, "privateStudyNotes");
+        if (!res.error && res.data && typeof res.data === "object") {
+          const privateMerge = mergePrivateStudyNoteMaps(
+            readLocalPrivateStudyNotes(authUser.id),
+            res.data
+          );
+          if (privateMerge.localChanged) {
+            writeLocalPrivateStudyNotes(authUser.id, privateMerge.merged);
+            setPrivateStudyNotesByKey(privateMerge.merged);
+          } else if (
+            Object.keys(privateMerge.merged).length !==
+            Object.keys(privateStudyNotesRef.current).length
+          ) {
+            setPrivateStudyNotesByKey(privateMerge.merged);
+          }
+          if (cloudMeta.privateStudyNotesUpdatedAt) {
+            meta.privateStudyNotesUpdatedAt = cloudMeta.privateStudyNotesUpdatedAt;
+            writeLocalAccountSyncMeta(meta);
+          }
+          if (privateMerge.cloudNeedsUpdate) {
+            schedulePrivateNotesPushRef.current?.();
+          }
+        }
+      } else if (cloudPrivateTs === 0 && Object.keys(localPrivateMap).length > 0) {
+        schedulePrivateNotesPushRef.current?.();
+      }
+
+      if (hydratedAny) {
+        writeLocalAccountSyncMeta(meta);
+        lastAppliedAccountSyncRef.current = cloudStamp;
+        setAccountDataVersion((v) => v + 1);
         window.dispatchEvent(
-          new CustomEvent(QUIZ_ATTEMPTS_HYDRATED_EVENT, {
-            detail: { paperIds: mergedRes.changedPaperIds },
+          new CustomEvent(ACCOUNT_DATA_HYDRATED_EVENT, {
+            detail: { domains: hydratedDomains },
           })
         );
+      } else if (needsPush && (!cloudStamp || cloudStamp !== lastAppliedAccountSyncRef.current)) {
+        pushLocalAccountDataToCloud();
       }
-    }
-
-    // 6. Admin-only private study notes (per-account, synced across PC & Phone via profiles.sync_prefs.accountSync)
-    const localPrivateMap = readLocalPrivateStudyNotes(authUser.id);
-    const cloudPrivateMap =
-      cloudSync?.privateStudyNotes && typeof cloudSync.privateStudyNotes === "object"
-        ? (cloudSync.privateStudyNotes as Record<string, PrivateStudyNoteRecord>)
-        : {};
-    const privateMerge = mergePrivateStudyNoteMaps(localPrivateMap, cloudPrivateMap);
-    if (privateMerge.localChanged) {
-      writeLocalPrivateStudyNotes(authUser.id, privateMerge.merged);
-      setPrivateStudyNotesByKey(privateMerge.merged);
-    } else if (
-      Object.keys(privateMerge.merged).length !==
-      Object.keys(privateStudyNotesRef.current).length
-    ) {
-      setPrivateStudyNotesByKey(privateMerge.merged);
-    }
-    if (privateMerge.cloudNeedsUpdate) {
-      const client = getSupabaseClient();
-      if (client) {
-        void (async () => {
-          const latestRes = await fetchProfileSyncPrefs(client, authUser.id);
-          if (latestRes.error || !latestRes.syncPrefs) return;
-          const latestCloudMap =
-            (latestRes.syncPrefs.accountSync?.privateStudyNotes as
-              | Record<string, PrivateStudyNoteRecord>
-              | undefined) || {};
-          const finalMerge = mergePrivateStudyNoteMaps(
-            readLocalPrivateStudyNotes(authUser.id),
-            latestCloudMap
-          );
-          const nowIso = new Date().toISOString();
-          await updateProfileSyncPrefs(client, authUser.id, {
-            ...normalizeSyncPrefs(latestRes.syncPrefs),
-            accountSync: {
-              ...(latestRes.syncPrefs.accountSync || {}),
-              privateStudyNotes: finalMerge.merged,
-              privateStudyNotesUpdatedAt: nowIso,
-              updatedAt: nowIso,
-            },
-          });
-        })();
-      }
-    }
-
-    if (hydratedAny) {
-      writeLocalAccountSyncMeta(meta);
-      lastAppliedAccountSyncRef.current = cloudStamp;
-      setAccountDataVersion((v) => v + 1);
-      window.dispatchEvent(
-        new CustomEvent(ACCOUNT_DATA_HYDRATED_EVENT, {
-          detail: { domains: hydratedDomains },
-        })
-      );
-    } else if (needsPush && cloudStamp !== lastAppliedAccountSyncRef.current) {
-      pushLocalAccountDataToCloud();
+    } finally {
+      hydrateAccountSyncBusyRef.current = false;
     }
   }, [
-    isCloudActive,
+    isSupabaseReady,
+    localPreviewMode,
     authUser,
-    state.members,
     readLocalAccountSyncMeta,
     writeLocalAccountSyncMeta,
     pushLocalAccountDataToCloud,
   ]);
 
+  hydrateAccountSyncRef.current = hydrateAccountSyncFromCloudMeta;
+
+  // On tab hide/pagehide: flush dirty writes only.
+  // On tab resume/focus: throttle to 60s, check lightweight attempts & ~150B meta;
+  // only do a full delta refresh if the tab was hidden >= 10 minutes.
+  useEffect(() => {
+    if (!isCloudActive || !authUser || typeof window === "undefined") return;
+    const handleResume = () => {
+      if (document.visibilityState === "hidden") {
+        tabHiddenAtRef.current = Date.now();
+        void flushPrivateNotesPushRef.current?.();
+        void flushAccountSyncPushRef.current?.();
+        return;
+      }
+      const hiddenDuration =
+        tabHiddenAtRef.current > 0 ? Date.now() - tabHiddenAtRef.current : 0;
+      tabHiddenAtRef.current = 0;
+      const now = Date.now();
+      if (now - lastResumeSyncAtRef.current < 60_000) return;
+      lastResumeSyncAtRef.current = now;
+      void syncPersonalQuizAttemptsFromCloud({ force: true });
+      void hydrateAccountSyncFromCloudMeta();
+      if (hiddenDuration >= 600_000) {
+        void refreshCloudState();
+      }
+    };
+    const handlePageHide = () => {
+      tabHiddenAtRef.current = Date.now();
+      void flushPrivateNotesPushRef.current?.();
+      void flushAccountSyncPushRef.current?.();
+    };
+    window.addEventListener("focus", handleResume);
+    window.addEventListener("pagehide", handlePageHide);
+    document.addEventListener("visibilitychange", handleResume);
+    return () => {
+      window.removeEventListener("focus", handleResume);
+      window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
+  }, [
+    isCloudActive,
+    authUser,
+    refreshCloudState,
+    syncPersonalQuizAttemptsFromCloud,
+    hydrateAccountSyncFromCloudMeta,
+  ]);
+
   const persistToCloud = useCallback(
-    async (fn: (client: SupabaseClient, userId: string) => Promise<void>) => {
+    async (
+      fn: (client: SupabaseClient, userId: string) => Promise<void>,
+      tables?: string[]
+    ) => {
       if (!isCloudActive || !authUser) return;
       const client = getSupabaseClient();
       if (!client) return;
       setSyncStatus("syncing");
       setSyncError(null);
       try {
+        if (tables && tables.length > 0) {
+          for (const t of tables) markLocalTableWrite(t);
+        }
         await fn(client, authUser.id);
         setSyncStatus("synced");
       } catch (err) {
@@ -1527,7 +1757,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [isCloudActive, authUser]
+    [isCloudActive, authUser, markLocalTableWrite]
   );
 
   const activeMemberId = useMemo(() => {
@@ -1684,6 +1914,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         activeMember?.track === "noi" ? "noi" : "ngoai";
       if (track === "y5" && !canManageTrackMembers) return;
       if (!isSuperAdmin && track !== "y5" && track !== memberTrack) return;
+      trackOverrideRef.current = track;
       setTrackOverride(track);
       try {
         localStorage.setItem(ACTIVE_TRACK_KEY, track);
@@ -1693,6 +1924,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [isSuperAdmin, canManageTrackMembers, activeMember?.track]
   );
+
+  trackOverrideRef.current = trackOverride;
+
+  // On-demand delta loader for study_notes when switching to a track not yet loaded in this session
+  useEffect(() => {
+    if (!isCloudActive) return;
+    if (loadedStudyNoteTracksRef.current.has(activeTrack)) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    let cancelled = false;
+    loadedStudyNoteTracksRef.current.add(activeTrack);
+    void (async () => {
+      try {
+        const cached = await getAllCachedStudyNotes();
+        const { notes, fetchedNotes } = await fetchStudyNotesDelta(
+          client,
+          activeTrack,
+          cached
+        );
+        if (fetchedNotes.length > 0) {
+          void putCachedStudyNotes(fetchedNotes);
+        }
+        if (cancelled) return;
+        setState((prev) => ({
+          ...prev,
+          studyNotes: [
+            ...prev.studyNotes.filter((n) => n.track !== activeTrack),
+            ...notes,
+          ],
+        }));
+      } catch {
+        loadedStudyNoteTracksRef.current.delete(activeTrack);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudActive, activeTrack]);
 
   const trackMembers = useMemo(
     () =>
@@ -1825,6 +2096,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ),
     [state.examPapers, activeTrack]
   );
+  visibleExamPapersRef.current = visibleExamPapers;
 
   const visibleTimelineEvents = useMemo(() => {
     const noteAssigneeByTopic = new Map<string, string | null>();
@@ -2080,6 +2352,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // Unified Quiz Bank state & Cloud sync (strictly isolated per active track)
   const [rawQuizBank, setRawQuizBank] = useState<Record<string, QuizBankItem>>({});
+  rawQuizBankRef.current = rawQuizBank;
   const [quizSyncing, setQuizSyncing] = useState(false);
   const [quizSyncError, setQuizSyncError] = useState<string | null>(null);
 
@@ -2109,6 +2382,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             )
           : item.questions;
 
+      markLocalTableWrite("exam_quizzes");
       let res = await upsertExamQuizRow(client, {
         examPaperId: item.examPaperId,
         track: activeTrack,
@@ -2119,6 +2393,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       if (res.error && res.error.toLowerCase().includes("foreign key")) {
         await new Promise((r) => setTimeout(r, 700));
+        markLocalTableWrite("exam_quizzes");
         res = await upsertExamQuizRow(client, {
           examPaperId: item.examPaperId,
           track: activeTrack,
@@ -2134,7 +2409,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setQuizSyncError(null);
       }
     },
-    [isCloudActive, activeTrack, activeMemberId]
+    [isCloudActive, activeTrack, activeMemberId, markLocalTableWrite]
   );
 
   const syncQuizBankFromCloud = useCallback(async () => {
@@ -2146,7 +2421,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!client) return;
 
     setQuizSyncing(true);
-    const { rows, error } = await fetchExamQuizzesFromCloud(client);
+    const { rows: metaRows, error } = await fetchExamQuizMetaFromCloud(client);
     if (error) {
       setQuizSyncError(error);
       setQuizSyncing(false);
@@ -2154,69 +2429,51 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
 
     setQuizSyncError(null);
-    const visiblePaperIds = new Set(visibleExamPapers.map((p) => p.id));
-    const trackRows = rows.filter(
+    const visiblePaperIds = new Set(visibleExamPapersRef.current.map((p) => p.id));
+    const trackMetaRows = metaRows.filter(
       (r) => r.track === activeTrack || visiblePaperIds.has(r.exam_paper_id)
     );
-    const cloudMap = new Map(trackRows.map((r) => [r.exam_paper_id, r]));
+    const cloudMetaIds = new Set(trackMetaRows.map((r) => r.exam_paper_id));
     let merged = { ...local };
 
-    for (const row of trackRows) {
+    const staleIds: string[] = [];
+    for (const row of trackMetaRows) {
       const cloudTime = row.updated_at ? Date.parse(row.updated_at) : 0;
       const localItem = merged[row.exam_paper_id];
       const localTime = localItem?.importedAt
         ? Date.parse(localItem.importedAt)
         : 0;
+      if (
+        !localItem ||
+        cloudTime > localTime ||
+        (localItem.questions?.length || 0) === 0
+      ) {
+        staleIds.push(row.exam_paper_id);
+      }
+    }
 
-      if (!localItem || cloudTime > localTime) {
-        let extractedSourceExams: QuizSourceExam[] | undefined =
-          localItem?.sourceExams;
-        const cleanedQuestions: QuizQuestion[] = Array.isArray(row.questions)
-          ? (
-              row.questions as Array<
-                QuizQuestion & {
-                  _metaSourceExams?: QuizSourceExam[];
-                  _metaGroupAttempt?: unknown;
-                }
-              >
-            ).map((q, idx) => {
-              if (idx === 0 && Array.isArray(q._metaSourceExams)) {
-                extractedSourceExams = q._metaSourceExams;
-              }
-              if ("_metaSourceExams" in q || "_metaGroupAttempt" in q) {
-                const copy = { ...q };
-                delete copy._metaSourceExams;
-                delete copy._metaGroupAttempt;
-                return copy;
-              }
-              return q;
-            })
-          : [];
-
-        const item: QuizBankItem = {
-          examPaperId: row.exam_paper_id,
-          title: row.title,
-          subjectId: row.subject_id,
-          ...(extractedSourceExams && extractedSourceExams.length > 0
-            ? { sourceExams: extractedSourceExams }
-            : {}),
-          importedAt: row.updated_at || new Date().toISOString(),
-          questions: cleanedQuestions,
-        };
-        merged = saveQuizBankItem(item);
+    if (staleIds.length > 0) {
+      const detailRes = await fetchExamQuizzesByIds(client, staleIds);
+      if (detailRes.error) {
+        setQuizSyncError(detailRes.error);
+      } else {
+        for (const row of detailRes.rows) {
+          const item = parseCloudExamQuizRow(row, merged[row.exam_paper_id]);
+          merged = saveQuizBankItem(item);
+        }
       }
     }
 
     for (const item of Object.values(local)) {
       if (!visiblePaperIds.has(item.examPaperId)) continue;
-      if (!cloudMap.has(item.examPaperId) && item.questions.length > 0) {
+      if (!cloudMetaIds.has(item.examPaperId) && item.questions.length > 0) {
         await syncQuizToCloud(item);
       }
     }
 
     setRawQuizBank(merged);
     setQuizSyncing(false);
-  }, [isCloudActive, activeTrack, visibleExamPapers, syncQuizToCloud]);
+  }, [isCloudActive, activeTrack, syncQuizToCloud]);
 
   useEffect(() => {
     void syncQuizBankFromCloud();
@@ -2238,12 +2495,205 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (isCloudActive) {
         const client = getSupabaseClient();
         if (client) {
+          markLocalTableWrite("exam_quizzes");
           void deleteExamQuizRow(client, examPaperId);
         }
       }
     },
-    [isCloudActive]
+    [isCloudActive, markLocalTableWrite]
   );
+
+  // Incremental, track-filtered, payload-aware Realtime listener (never subscribes to profiles)
+  useEffect(() => {
+    if (!isCloudActive || !authUser?.id) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const currentUserId = authUser.id;
+    const isSelfEcho = (c: RealtimeTableChange): boolean => {
+      const lastWrite = localTableWriteAtRef.current.get(c.table) || 0;
+      if (Date.now() - lastWrite > 3500) return false;
+      if (c.eventType === "DELETE") {
+        return Date.now() - lastWrite < 2000;
+      }
+      const row = c.newRow;
+      switch (c.table) {
+        case "study_notes":
+        case "exam_quizzes":
+          return row?.updated_by === currentUserId;
+        case "user_topic_progress":
+          return row?.user_id === currentUserId;
+        case "clinic_questions":
+          return row?.asked_by === currentUserId;
+        case "resources":
+        case "exam_papers":
+        case "timeline_events":
+          return row?.created_by === currentUserId;
+        case "topics":
+        case "sections":
+          return row?.owner_id === currentUserId;
+        default:
+          return Date.now() - lastWrite < 2000;
+      }
+    };
+
+    return subscribeWorkspaceRealtime(
+      client,
+      { currentUserId, activeTrack },
+      (changes) => {
+        const relevant = changes.filter((c) => !isSelfEcho(c));
+        if (relevant.length === 0) return;
+
+        const otherTables = new Set<string>();
+        for (const c of relevant) {
+          if (c.table === "study_notes") {
+            if (c.eventType === "DELETE") {
+              const delId = c.oldRow?.id ? String(c.oldRow.id) : "";
+              if (!delId) continue;
+              setState((prev) => ({
+                ...prev,
+                studyNotes: prev.studyNotes.filter((n) => n.id !== delId),
+              }));
+              void deleteCachedStudyNote(delId);
+            } else {
+              const noteId = c.newRow?.id ? String(c.newRow.id) : "";
+              if (!noteId) continue;
+              if (c.newRow && Array.isArray(c.newRow.sections)) {
+                const mapped = mapStudyNoteRow(c.newRow);
+                setState((prev) => {
+                  const exists = prev.studyNotes.some(
+                    (n) =>
+                      n.id === mapped.id ||
+                      (n.topicId === mapped.topicId && n.track === mapped.track)
+                  );
+                  return {
+                    ...prev,
+                    studyNotes: exists
+                      ? prev.studyNotes.map((n) =>
+                          n.id === mapped.id ||
+                          (n.topicId === mapped.topicId && n.track === mapped.track)
+                            ? mapped
+                            : n
+                        )
+                      : [mapped, ...prev.studyNotes],
+                  };
+                });
+                void putCachedStudyNote(mapped);
+              } else {
+                void fetchSingleStudyNoteById(client, noteId)
+                  .then((mapped) => {
+                    if (!mapped) return;
+                    setState((prev) => {
+                      const exists = prev.studyNotes.some(
+                        (n) =>
+                          n.id === mapped.id ||
+                          (n.topicId === mapped.topicId && n.track === mapped.track)
+                      );
+                      return {
+                        ...prev,
+                        studyNotes: exists
+                          ? prev.studyNotes.map((n) =>
+                              n.id === mapped.id ||
+                              (n.topicId === mapped.topicId && n.track === mapped.track)
+                                ? mapped
+                                : n
+                            )
+                          : [mapped, ...prev.studyNotes],
+                      };
+                    });
+                    void putCachedStudyNote(mapped);
+                  })
+                  .catch(() => {
+                    // ignore transient fetch error
+                  });
+              }
+            }
+          } else if (c.table === "exam_quizzes") {
+            if (c.eventType === "DELETE") {
+              const paperId = c.oldRow?.exam_paper_id
+                ? String(c.oldRow.exam_paper_id)
+                : "";
+              if (!paperId) continue;
+              const next = deleteQuizBankItem(paperId);
+              setRawQuizBank(next);
+            } else {
+              const paperId = c.newRow?.exam_paper_id
+                ? String(c.newRow.exam_paper_id)
+                : "";
+              if (!paperId) continue;
+              if (c.newRow && Array.isArray(c.newRow.questions)) {
+                const item = parseCloudExamQuizRow(
+                  c.newRow as unknown as CloudExamQuizRow,
+                  rawQuizBankRef.current[paperId]
+                );
+                const next = saveQuizBankItem(item);
+                setRawQuizBank(next);
+              } else {
+                void fetchSingleExamQuizById(client, paperId)
+                  .then(({ row }) => {
+                    if (!row) return;
+                    const item = parseCloudExamQuizRow(
+                      row,
+                      rawQuizBankRef.current[paperId]
+                    );
+                    const next = saveQuizBankItem(item);
+                    setRawQuizBank(next);
+                  })
+                  .catch(() => {
+                    // ignore transient fetch error
+                  });
+              }
+            }
+          } else {
+            otherTables.add(c.table);
+          }
+        }
+
+        for (const table of otherTables) {
+          void fetchSingleTableFromSupabase(client, table, { currentUserId })
+            .then((patch) => {
+              if (Object.keys(patch).length === 0) return;
+              setState((prev) => {
+                const next = { ...prev };
+                if (patch.sections) {
+                  next.sections = patch.sections.filter(
+                    (s) => !REMOVED_NGOAI_Y6_SECTION_IDS.has(s.id)
+                  );
+                }
+                if (patch.topics) {
+                  next.topics = patch.topics
+                    .filter((t) => !REMOVED_NGOAI_Y6_TOPIC_IDS.has(t.id))
+                    .map((t) => ({
+                      ...t,
+                      title: stripLeadingTopicNumber(t.title),
+                    }));
+                }
+                if (patch.progress) next.progress = patch.progress;
+                if (patch.resources) next.resources = patch.resources;
+                if (patch.topicResources) next.topicResources = patch.topicResources;
+                if (patch.phases) next.phases = patch.phases;
+                if (patch.sprints) next.sprints = patch.sprints;
+                if (patch.sessions) {
+                  next.sessions = patch.sessions.filter(
+                    (s) => !LEGACY_SEED_SESSION_IDS.has(s.id)
+                  );
+                }
+                if (patch.clinicQuestions) next.clinicQuestions = patch.clinicQuestions;
+                if (patch.examPapers) next.examPapers = patch.examPapers;
+                if (patch.timelineEvents) next.timelineEvents = patch.timelineEvents;
+                if (patch.settings !== undefined && patch.settings !== null) {
+                  next.settings = patch.settings;
+                }
+                return next;
+              });
+            })
+            .catch(() => {
+              // ignore transient single-table fetch error
+            });
+        }
+      }
+    );
+  }, [isCloudActive, authUser?.id, activeTrack]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<{ error: string | null }> => {
@@ -2403,7 +2853,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...curr, progress: nextProgress };
       });
 
-      void persistToCloud((client) => upsertProgressRow(client, updated));
+      void persistToCloud((client) => upsertProgressRow(client, updated), ["user_topic_progress"]);
     },
     [activeMemberId, persistToCloud]
   );
@@ -2465,7 +2915,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...curr, progress: nextProgress };
       });
 
-      void persistToCloud((client) => upsertProgressRow(client, updated));
+      void persistToCloud((client) => upsertProgressRow(client, updated), ["user_topic_progress"]);
     },
     [activeMemberId, persistToCloud]
   );
@@ -2501,7 +2951,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...curr, progress: nextProgress };
       });
 
-      void persistToCloud((client) => upsertProgressRow(client, updated));
+      void persistToCloud((client) => upsertProgressRow(client, updated), ["user_topic_progress"]);
     },
     [activeMemberId, persistToCloud]
   );
@@ -2512,7 +2962,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         members: prev.members.map((m) => (m.id === member.id ? member : m)),
       }));
-      void persistToCloud((client) => updateProfileRow(client, member));
+      void persistToCloud((client) =>
+        updateProfileRow(client, member, { includeSyncPrefs: false })
+      );
     },
     [persistToCloud]
   );
@@ -2555,9 +3007,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (memberId: string, prefs: MemberSyncPrefs) => {
       const target = stateRef.current.members.find((m) => m.id === memberId);
       if (!target) return;
-      updateMemberProfile({ ...target, syncPrefs: prefs });
+      const optimisticPrefs: MemberSyncPrefs = {
+        ...normalizeSyncPrefs(prefs),
+        ...(prefs.accountSync ?? target.syncPrefs?.accountSync
+          ? { accountSync: prefs.accountSync ?? target.syncPrefs?.accountSync }
+          : {}),
+      };
+      const nextTarget: MemberProfile = { ...target, syncPrefs: optimisticPrefs };
+      setUserState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => (m.id === memberId ? nextTarget : m)),
+      }));
+      void persistToCloud(async (client) => {
+        const isSelf = authUser?.id === memberId;
+        const basePrefs = isSelf
+          ? await readBaseFullSyncPrefs(client, memberId)
+          : (await fetchProfileSyncPrefs(client, memberId)).syncPrefs;
+        const existingAccountSync =
+          basePrefs?.accountSync ?? target.syncPrefs?.accountSync;
+        const mergedPrefs: MemberSyncPrefs = {
+          ...normalizeSyncPrefs(prefs),
+          ...(existingAccountSync ? { accountSync: existingAccountSync } : {}),
+        };
+        if (prefs.accountSync) {
+          mergedPrefs.accountSync = prefs.accountSync;
+        }
+        await updateProfileRow(
+          client,
+          { ...target, syncPrefs: mergedPrefs },
+          { includeSyncPrefs: true }
+        );
+        if (isSelf) {
+          cachedFullSyncPrefsRef.current = mergedPrefs;
+        }
+      });
     },
-    [updateMemberProfile]
+    [authUser?.id, persistToCloud, readBaseFullSyncPrefs]
   );
 
   const addTopic = useCallback(
@@ -2585,7 +3070,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         topics: [...prev.topics, newTopic],
       }));
-      void persistToCloud((client) => insertTopicRow(client, newTopic));
+      void persistToCloud((client) => insertTopicRow(client, newTopic), ["topics"]);
       return newTopic;
     },
     [activeMemberId, activeTrack, persistToCloud]
@@ -2615,7 +3100,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           t.id === topicId ? { ...t, ...patch } : t
         ),
       }));
-      void persistToCloud((client) => updateTopicRow(client, topicId, patch));
+      void persistToCloud((client) => updateTopicRow(client, topicId, patch), ["topics"]);
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -2640,7 +3125,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         topics: [...prev.topics, ...newTopics],
       }));
-      void persistToCloud((client) => insertTopicRows(client, newTopics));
+      void persistToCloud((client) => insertTopicRows(client, newTopics), ["topics"]);
       return newTopics.length;
     },
     [activeMemberId, activeTrack, persistToCloud]
@@ -2654,8 +3139,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           t.id === topicId ? { ...t, sprintId } : t
         ),
       }));
-      void persistToCloud((client) =>
-        updateTopicSprintRow(client, topicId, sprintId)
+      void persistToCloud(
+        (client) => updateTopicSprintRow(client, topicId, sprintId),
+        ["topics"]
       );
     },
     [persistToCloud]
@@ -2683,12 +3169,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               )
             : prev.timelineEvents,
       }));
-      void persistToCloud(async (client) => {
-        await deleteTopicRow(client, topicId);
-        for (const evId of linkedEventIds) {
-          await deleteTimelineEventRow(client, evId);
-        }
-      });
+      void persistToCloud(
+        async (client) => {
+          await deleteTopicRow(client, topicId);
+          for (const evId of linkedEventIds) {
+            await deleteTimelineEventRow(client, evId);
+          }
+        },
+        linkedEventIds.length > 0 ? ["topics", "timeline_events"] : ["topics"]
+      );
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -2710,7 +3199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         sections: [...prev.sections, newSection],
       }));
-      void persistToCloud((client) => insertSectionRow(client, newSection));
+      void persistToCloud((client) => insertSectionRow(client, newSection), ["sections"]);
       return newSection;
     },
     [activeMemberId, activeTrack, persistToCloud]
@@ -2731,8 +3220,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           s.id === sectionId ? { ...s, name: trimmed } : s
         ),
       }));
-      void persistToCloud((client) =>
-        updateSectionRow(client, sectionId, trimmed)
+      void persistToCloud(
+        (client) => updateSectionRow(client, sectionId, trimmed),
+        ["sections"]
       );
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
@@ -2759,7 +3249,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           (tr) => !removedTopicIds.has(tr.topicId)
         ),
       }));
-      void persistToCloud((client) => deleteSectionRow(client, sectionId));
+      void persistToCloud((client) => deleteSectionRow(client, sectionId), ["sections"]);
     },
     [activeMemberId, persistToCloud, updateMemberProfile]
   );
@@ -2799,14 +3289,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         resources: [newRes, ...prev.resources],
         topicResources: [...prev.topicResources, ...links],
       }));
-      void persistToCloud(async (client, userId) => {
-        await insertResourceRow(client, newRes, userId);
-        if (links.length > 0) {
-          await Promise.all(
-            links.map((l) => upsertTopicResourceRow(client, l))
-          );
-        }
-      });
+      void persistToCloud(
+        async (client, userId) => {
+          await insertResourceRow(client, newRes, userId);
+          if (links.length > 0) {
+            await Promise.all(
+              links.map((l) => upsertTopicResourceRow(client, l))
+            );
+          }
+        },
+        links.length > 0 ? ["resources", "topic_resources"] : ["resources"]
+      );
       return newRes;
     },
     [activeMemberId, activeTrack, persistToCloud]
@@ -2836,8 +3329,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ],
         };
       });
-      void persistToCloud((client) =>
-        upsertTopicResourceRow(client, { topicId, resourceId, pageHint })
+      void persistToCloud(
+        (client) => upsertTopicResourceRow(client, { topicId, resourceId, pageHint }),
+        ["topic_resources"]
       );
     },
     [persistToCloud]
@@ -2851,8 +3345,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           (tr) => !(tr.topicId === topicId && tr.resourceId === resourceId)
         ),
       }));
-      void persistToCloud((client) =>
-        deleteTopicResourceRow(client, topicId, resourceId)
+      void persistToCloud(
+        (client) => deleteTopicResourceRow(client, topicId, resourceId),
+        ["topic_resources"]
       );
     },
     [persistToCloud]
@@ -2866,7 +3361,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           r.id === resource.id ? resource : r
         ),
       }));
-      void persistToCloud((client) => updateResourceRow(client, resource));
+      void persistToCloud((client) => updateResourceRow(client, resource), ["resources"]);
     },
     [persistToCloud]
   );
@@ -2880,7 +3375,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           (tr) => tr.resourceId !== resourceId
         ),
       }));
-      void persistToCloud((client) => deleteResourceRow(client, resourceId));
+      void persistToCloud((client) => deleteResourceRow(client, resourceId), ["resources"]);
     },
     [persistToCloud]
   );
@@ -2898,7 +3393,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         sortOrder: maxOrder + 1,
       };
       setUserState((prev) => ({ ...prev, phases: [...prev.phases, newPhase] }));
-      void persistToCloud((client) => upsertPhaseRow(client, newPhase));
+      void persistToCloud((client) => upsertPhaseRow(client, newPhase), ["study_phases"]);
       return newPhase;
     },
     [activeTrack, persistToCloud]
@@ -2910,7 +3405,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         phases: prev.phases.map((p) => (p.id === phase.id ? phase : p)),
       }));
-      void persistToCloud((client) => upsertPhaseRow(client, phase));
+      void persistToCloud((client) => upsertPhaseRow(client, phase), ["study_phases"]);
     },
     [persistToCloud]
   );
@@ -2935,7 +3430,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : t
         ),
       }));
-      void persistToCloud((client) => deletePhaseRow(client, phaseId));
+      void persistToCloud((client) => deletePhaseRow(client, phaseId), ["study_phases"]);
     },
     [persistToCloud]
   );
@@ -2948,7 +3443,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         track: input.track || activeTrack,
       };
       setUserState((prev) => ({ ...prev, sprints: [...prev.sprints, sprint] }));
-      void persistToCloud((client) => insertSprintRow(client, sprint));
+      void persistToCloud((client) => insertSprintRow(client, sprint), ["weekly_sprints"]);
       return sprint;
     },
     [activeTrack, persistToCloud]
@@ -2960,7 +3455,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         sprints: prev.sprints.map((s) => (s.id === sprint.id ? sprint : s)),
       }));
-      void persistToCloud((client) => updateSprintRow(client, sprint));
+      void persistToCloud((client) => updateSprintRow(client, sprint), ["weekly_sprints"]);
     },
     [persistToCloud]
   );
@@ -2975,7 +3470,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           t.sprintId === sprintId ? { ...t, sprintId: null } : t
         ),
       }));
-      void persistToCloud((client) => deleteSprintRow(client, sprintId));
+      void persistToCloud((client) => deleteSprintRow(client, sprintId), ["weekly_sprints"]);
     },
     [persistToCloud]
   );
@@ -3004,8 +3499,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         return { ...prev, sessions: [...prev.sessions, resolved] };
       });
-      void persistToCloud((client, userId) =>
-        upsertSessionRow(client, resolved, userId)
+      void persistToCloud(
+        (client, userId) => upsertSessionRow(client, resolved, userId),
+        ["group_sessions"]
       );
     },
     [persistToCloud]
@@ -3017,7 +3513,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         sessions: prev.sessions.filter((s) => s.id !== sessionId),
       }));
-      void persistToCloud((client) => deleteSessionRow(client, sessionId));
+      void persistToCloud((client) => deleteSessionRow(client, sessionId), ["group_sessions"]);
     },
     [persistToCloud]
   );
@@ -3037,8 +3533,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         examPapers: [newPaper, ...prev.examPapers],
       }));
-      void persistToCloud((client, userId) =>
-        upsertExamPaperRow(client, newPaper, userId)
+      void persistToCloud(
+        (client, userId) => upsertExamPaperRow(client, newPaper, userId),
+        ["exam_papers"]
       );
       return newPaper;
     },
@@ -3072,8 +3569,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         examPapers: [...newPapers, ...prev.examPapers],
       }));
-      void persistToCloud((client, userId) =>
-        insertExamPaperRows(client, newPapers, userId)
+      void persistToCloud(
+        (client, userId) => insertExamPaperRows(client, newPapers, userId),
+        ["exam_papers"]
       );
       return newPapers.length;
     },
@@ -3088,8 +3586,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           p.id === paper.id ? paper : p
         ),
       }));
-      void persistToCloud((client, userId) =>
-        upsertExamPaperRow(client, paper, userId)
+      void persistToCloud(
+        (client, userId) => upsertExamPaperRow(client, paper, userId),
+        ["exam_papers"]
       );
     },
     [persistToCloud]
@@ -3115,12 +3614,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               )
             : prev.timelineEvents,
       }));
-      void persistToCloud(async (client) => {
-        await deleteExamPaperRow(client, id);
-        for (const evId of linkedEventIds) {
-          await deleteTimelineEventRow(client, evId);
-        }
-      });
+      void persistToCloud(
+        async (client) => {
+          await deleteExamPaperRow(client, id);
+          for (const evId of linkedEventIds) {
+            await deleteTimelineEventRow(client, evId);
+          }
+        },
+        linkedEventIds.length > 0 ? ["exam_papers", "timeline_events"] : ["exam_papers"]
+      );
     },
     [persistToCloud]
   );
@@ -3177,16 +3679,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      void persistToCloud(async (client, userId) => {
-        if (hasOwnedLegacy) {
-          await deleteTimelineEventRow(client, legacyId);
-        }
-        if (linkedEvent) {
-          await upsertTimelineEventRow(client, linkedEvent, userId);
-        } else {
-          await deleteTimelineEventRow(client, evId);
-        }
-      });
+      void persistToCloud(
+        async (client, userId) => {
+          if (hasOwnedLegacy) {
+            await deleteTimelineEventRow(client, legacyId);
+          }
+          if (linkedEvent) {
+            await upsertTimelineEventRow(client, linkedEvent, userId);
+          } else {
+            await deleteTimelineEventRow(client, evId);
+          }
+        },
+        ["timeline_events"]
+      );
     },
     [activeMemberId, activeTrack, persistToCloud]
   );
@@ -3203,8 +3708,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         timelineEvents: [...prev.timelineEvents, newEvent],
       }));
-      void persistToCloud((client, userId) =>
-        upsertTimelineEventRow(client, newEvent, userId)
+      void persistToCloud(
+        (client, userId) => upsertTimelineEventRow(client, newEvent, userId),
+        ["timeline_events"]
       );
       return newEvent;
     },
@@ -3222,8 +3728,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : [...prev.timelineEvents, event],
         };
       });
-      void persistToCloud((client, userId) =>
-        upsertTimelineEventRow(client, event, userId)
+      void persistToCloud(
+        (client, userId) => upsertTimelineEventRow(client, event, userId),
+        ["timeline_events"]
       );
     },
     [persistToCloud]
@@ -3235,7 +3742,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         timelineEvents: prev.timelineEvents.filter((e) => e.id !== id),
       }));
-      void persistToCloud((client) => deleteTimelineEventRow(client, id));
+      void persistToCloud((client) => deleteTimelineEventRow(client, id), ["timeline_events"]);
     },
     [persistToCloud]
   );
@@ -3266,8 +3773,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         clinicQuestions: [newQ, ...prev.clinicQuestions],
       }));
-      void persistToCloud((client, userId) =>
-        insertClinicQuestionRow(client, newQ, userId)
+      void persistToCloud(
+        (client, userId) => insertClinicQuestionRow(client, newQ, userId),
+        ["clinic_questions"]
       );
     },
     [activeMemberId, activeTrack, persistToCloud]
@@ -3332,7 +3840,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           assignedTo: nextAssignedTo,
           answer: patch.answer !== undefined ? nextAnswer : undefined,
           track: target.track || activeTrack,
-        })
+        }),
+        ["clinic_questions"]
       );
     },
     [activeTrack, persistToCloud]
@@ -3354,7 +3863,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           targetLecturer: target.targetLecturer,
           assignedTo: cleanAssignee,
           track: target.track || activeTrack,
-        })
+        }),
+        ["clinic_questions"]
       );
     },
     [activeTrack, persistToCloud]
@@ -3382,7 +3892,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           status: "resolved",
           answer: trimmed,
           resolvedAt,
-        })
+        }),
+        ["clinic_questions"]
       );
     },
     [persistToCloud]
@@ -3400,7 +3911,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateClinicQuestionRow(client, id, {
           status: "pending",
           resolvedAt: null,
-        })
+        }),
+        ["clinic_questions"]
       );
     },
     [persistToCloud]
@@ -3412,7 +3924,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         clinicQuestions: prev.clinicQuestions.filter((q) => q.id !== id),
       }));
-      void persistToCloud((client) => deleteClinicQuestionRow(client, id));
+      void persistToCloud((client) => deleteClinicQuestionRow(client, id), ["clinic_questions"]);
     },
     [persistToCloud]
   );
@@ -3437,44 +3949,81 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setPrivateStudyNotesByKey(readLocalPrivateStudyNotes(memberId));
   }, [authUser?.id, activeMemberId]);
 
+  const flushPrivateStudyNotesToCloud = useCallback(async () => {
+    if (privateNotesPushTimerRef.current) {
+      clearTimeout(privateNotesPushTimerRef.current);
+      privateNotesPushTimerRef.current = null;
+    }
+    if (!privateNotesDirtyRef.current || !isCloudActive || !authUser) return;
+    privateNotesDirtyRef.current = false;
+    const client = getSupabaseClient();
+    if (!client) return;
+    try {
+      const basePrefs = await readBaseFullSyncPrefs(client, authUser.id);
+      if (!basePrefs) {
+        privateNotesDirtyRef.current = true;
+        return;
+      }
+      const latestCloudMap =
+        (basePrefs.accountSync?.privateStudyNotes as
+          | Record<string, PrivateStudyNoteRecord>
+          | undefined) || {};
+      const finalMerge = mergePrivateStudyNoteMaps(
+        readLocalPrivateStudyNotes(authUser.id),
+        latestCloudMap
+      );
+      if (finalMerge.localChanged) {
+        writeLocalPrivateStudyNotes(authUser.id, finalMerge.merged);
+        setPrivateStudyNotesByKey(finalMerge.merged);
+      }
+      const nowIso = new Date().toISOString();
+      const nextSyncPrefs: MemberSyncPrefs = {
+        ...normalizeSyncPrefs(basePrefs),
+        accountSync: {
+          ...(basePrefs.accountSync || {}),
+          privateStudyNotes: finalMerge.merged,
+          privateStudyNotesUpdatedAt: nowIso,
+          updatedAt: nowIso,
+        },
+      };
+      const saveRes = await updateProfileSyncPrefs(client, authUser.id, nextSyncPrefs);
+      if (!saveRes.error) {
+        cachedFullSyncPrefsRef.current = nextSyncPrefs;
+        lastAppliedAccountSyncRef.current = nowIso;
+        const meta = readLocalAccountSyncMeta();
+        writeLocalAccountSyncMeta({
+          ...meta,
+          privateStudyNotesUpdatedAt: nowIso,
+          updatedAt: nowIso,
+        });
+      } else {
+        privateNotesDirtyRef.current = true;
+      }
+    } catch {
+      privateNotesDirtyRef.current = true;
+    }
+  }, [
+    isCloudActive,
+    authUser,
+    readBaseFullSyncPrefs,
+    readLocalAccountSyncMeta,
+    writeLocalAccountSyncMeta,
+  ]);
+
+  flushPrivateNotesPushRef.current = flushPrivateStudyNotesToCloud;
+
   const schedulePrivateStudyNotesCloudPush = useCallback(() => {
     if (!isCloudActive || !authUser) return;
+    privateNotesDirtyRef.current = true;
     if (privateNotesPushTimerRef.current) {
       clearTimeout(privateNotesPushTimerRef.current);
     }
-    privateNotesPushTimerRef.current = setTimeout(async () => {
-      const client = getSupabaseClient();
-      if (!client) return;
-      try {
-        const latestRes = await fetchProfileSyncPrefs(client, authUser.id);
-        if (latestRes.error || !latestRes.syncPrefs) return;
-        const latestCloudMap =
-          (latestRes.syncPrefs.accountSync?.privateStudyNotes as
-            | Record<string, PrivateStudyNoteRecord>
-            | undefined) || {};
-        const finalMerge = mergePrivateStudyNoteMaps(
-          readLocalPrivateStudyNotes(authUser.id),
-          latestCloudMap
-        );
-        if (finalMerge.localChanged) {
-          writeLocalPrivateStudyNotes(authUser.id, finalMerge.merged);
-          setPrivateStudyNotesByKey(finalMerge.merged);
-        }
-        const nowIso = new Date().toISOString();
-        await updateProfileSyncPrefs(client, authUser.id, {
-          ...normalizeSyncPrefs(latestRes.syncPrefs),
-          accountSync: {
-            ...(latestRes.syncPrefs.accountSync || {}),
-            privateStudyNotes: finalMerge.merged,
-            privateStudyNotesUpdatedAt: nowIso,
-            updatedAt: nowIso,
-          },
-        });
-      } catch {
-        // ignore transient sync error
-      }
-    }, 450);
-  }, [isCloudActive, authUser]);
+    privateNotesPushTimerRef.current = setTimeout(() => {
+      void flushPrivateStudyNotesToCloud();
+    }, 3500);
+  }, [isCloudActive, authUser, flushPrivateStudyNotesToCloud]);
+
+  schedulePrivateNotesPushRef.current = schedulePrivateStudyNotesCloudPush;
 
   // One-time private Notion Sản Y6 seed strictly for admin be060203@gmail.com
   useEffect(() => {
@@ -3824,7 +4373,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 previousHtml: prevHtml,
               },
               ...existingRevs,
-            ].slice(0, 30);
+            ].slice(0, 5);
           }
         }
 
@@ -3877,11 +4426,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         return { ...prev, studyNotes: [note, ...prev.studyNotes] };
       });
+      void putCachedStudyNote(note);
+      markLocalTableWrite("study_notes");
       void persistToCloud((client, userId) =>
         upsertStudyNoteRow(client, note, userId)
       );
     },
-    [persistToCloud]
+    [persistToCloud, markLocalTableWrite]
   );
 
   const createInitialStudyNote = useCallback(
@@ -3985,7 +4536,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 previousHtml: prevHtml,
               },
               ...existingRevs,
-            ].slice(0, 25);
+            ].slice(0, 5);
           }
         }
 
@@ -4234,19 +4785,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      void persistToCloud(async (client, userId) => {
-        for (const oldId of legacyEventIds) {
-          await deleteTimelineEventRow(client, oldId);
-        }
-        if (linkedEvent) {
-          await upsertTimelineEventRow(client, linkedEvent, userId);
-        } else {
-          await deleteTimelineEventRow(client, sharedId);
-        }
-        for (const paper of updatedPapers) {
-          await upsertExamPaperRow(client, paper, userId);
-        }
-      });
+      void persistToCloud(
+        async (client, userId) => {
+          for (const oldId of legacyEventIds) {
+            await deleteTimelineEventRow(client, oldId);
+          }
+          if (linkedEvent) {
+            await upsertTimelineEventRow(client, linkedEvent, userId);
+          } else {
+            await deleteTimelineEventRow(client, sharedId);
+          }
+          for (const paper of updatedPapers) {
+            await upsertExamPaperRow(client, paper, userId);
+          }
+        },
+        updatedPapers.length > 0 ? ["timeline_events", "exam_papers"] : ["timeline_events"]
+      );
     },
     [activeMemberId, activeTrack, persistToCloud]
   );
@@ -4355,7 +4909,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback(
     (settings: WorkspaceSettings) => {
       setUserState((prev) => ({ ...prev, settings }));
-      void persistToCloud((client) => upsertSettingsRow(client, settings));
+      void persistToCloud((client) => upsertSettingsRow(client, settings), ["workspace_settings"]);
     },
     [persistToCloud]
   );
@@ -4395,6 +4949,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void persistToCloud(async (client, userId) => {
         // Timeline events
         if (prev.timelineEvents !== next.timelineEvents) {
+          markLocalTableWrite("timeline_events");
           const prevMap = new Map(prev.timelineEvents.map((e) => [e.id, e]));
           const nextMap = new Map(next.timelineEvents.map((e) => [e.id, e]));
           for (const [id, ev] of nextMap) {
@@ -4410,6 +4965,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Resources
         if (prev.resources !== next.resources) {
+          markLocalTableWrite("resources");
           const prevMap = new Map(prev.resources.map((r) => [r.id, r]));
           const nextMap = new Map(next.resources.map((r) => [r.id, r]));
           for (const [id, res] of nextMap) {
@@ -4427,6 +4983,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Topic-resource links
         if (prev.topicResources !== next.topicResources) {
+          markLocalTableWrite("topic_resources");
           const key = (tr: { topicId: string; resourceId: string }) =>
             `${tr.topicId}::${tr.resourceId}`;
           const prevMap = new Map(prev.topicResources.map((tr) => [key(tr), tr]));
@@ -4444,6 +5001,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Exam papers
         if (prev.examPapers !== next.examPapers) {
+          markLocalTableWrite("exam_papers");
           const prevMap = new Map(prev.examPapers.map((ep) => [ep.id, ep]));
           const nextMap = new Map(next.examPapers.map((ep) => [ep.id, ep]));
           for (const [id, ep] of nextMap) {
@@ -4459,6 +5017,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Phases
         if (prev.phases !== next.phases) {
+          markLocalTableWrite("study_phases");
           const prevMap = new Map(prev.phases.map((ph) => [ph.id, ph]));
           const nextMap = new Map(next.phases.map((ph) => [ph.id, ph]));
           for (const [id, ph] of nextMap) {
@@ -4474,6 +5033,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Topics
         if (prev.topics !== next.topics) {
+          markLocalTableWrite("topics");
           const prevMap = new Map(prev.topics.map((t) => [t.id, t]));
           const nextMap = new Map(next.topics.map((t) => [t.id, t]));
           for (const [id, t] of nextMap) {
@@ -4498,6 +5058,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Sections
         if (prev.sections !== next.sections) {
+          markLocalTableWrite("sections");
           const prevMap = new Map(prev.sections.map((s) => [s.id, s]));
           const nextMap = new Map(next.sections.map((s) => [s.id, s]));
           for (const [id, s] of nextMap) {
@@ -4515,6 +5076,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Progress
         if (prev.progress !== next.progress) {
+          markLocalTableWrite("user_topic_progress");
           const pKey = (r: UserTopicProgress) => `${r.userId}::${r.topicId}`;
           const prevMap = new Map(prev.progress.map((r) => [pKey(r), r]));
           for (const row of next.progress) {
@@ -4525,11 +5087,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Settings
         if (prev.settings !== next.settings) {
+          markLocalTableWrite("workspace_settings");
           await upsertSettingsRow(client, next.settings);
         }
       });
     },
-    [persistToCloud]
+    [persistToCloud, markLocalTableWrite]
   );
 
   const undoLastAction = useCallback(() => {

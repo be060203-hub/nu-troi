@@ -65,6 +65,7 @@ import { InlineSplitNoteEditor } from "@/components/InlineSplitNoteEditor";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   fetchQuizAttemptsFromCloud,
+  isRecentLocalQuizAttemptWrite,
   subscribeQuizAttemptsRealtime,
   uploadNoteImage,
   upsertQuizAttemptRow,
@@ -453,13 +454,15 @@ export function ExamQuizRunner({
     const client = getSupabaseClient();
     if (!client) return;
 
-    const memberTrackForCloud = activeMember.track || activeTrack;
+    const memberTrackForCloud: "noi" | "ngoai" =
+      (activeMember.track || activeTrack) === "noi" ? "noi" : "ngoai";
 
     let cancelled = false;
     const loadAttemptsFromCloud = async () => {
       const attemptsRes = await fetchQuizAttemptsFromCloud(
         client,
-        quiz.examPaperId
+        quiz.examPaperId,
+        authUser.id
       );
       if (cancelled || attemptsRes.error) return;
 
@@ -518,11 +521,11 @@ export function ExamQuizRunner({
     };
 
     void loadAttemptsFromCloud();
-    void syncPersonalQuizAttemptsFromCloud();
     const unsubAttempts = subscribeQuizAttemptsRealtime(
       client,
       quiz.examPaperId,
       () => {
+        if (isRecentLocalQuizAttemptWrite(quiz.examPaperId)) return;
         void loadAttemptsFromCloud();
       }
     );
@@ -540,8 +543,26 @@ export function ExamQuizRunner({
     activeMember.track,
     activeTrack,
     activeColor,
-    syncPersonalQuizAttemptsFromCloud,
   ]);
+
+  const flushCtxRef = useRef({
+    isSupabaseReady,
+    authUser,
+    examPaperId: quiz.examPaperId,
+    activeMember,
+    activeTrack,
+    activeColor,
+    syncPersonalQuizAttemptsFromCloud,
+  });
+  flushCtxRef.current = {
+    isSupabaseReady,
+    authUser,
+    examPaperId: quiz.examPaperId,
+    activeMember,
+    activeTrack,
+    activeColor,
+    syncPersonalQuizAttemptsFromCloud,
+  };
 
   // Auto-sync personal attempt to Supabase whenever the user answers, notes, flags, highlights, or grades
   useEffect(() => {
@@ -553,7 +574,8 @@ export function ExamQuizRunner({
     const client = getSupabaseClient();
     if (!client) return;
 
-    const memberTrackForCloud = activeMember.track || activeTrack;
+    const memberTrackForCloud: "noi" | "ngoai" =
+      (activeMember.track || activeTrack) === "noi" ? "noi" : "ngoai";
 
     const timer = setTimeout(() => {
       dirtyPersonalSyncRef.current = false;
@@ -567,8 +589,15 @@ export function ExamQuizRunner({
         textHighlights: packAttemptTextHighlightsForCloud(personalAttempt),
         notes: personalAttempt.notes || {},
         flaggedQuestionIds: personalAttempt.flaggedQuestionIds || [],
+      }).then((res) => {
+        if (res.error) {
+          void syncPersonalQuizAttemptsFromCloud({
+            includeProfileFallback: true,
+            force: true,
+          });
+        }
       });
-    }, 350);
+    }, 1500);
 
     return () => clearTimeout(timer);
   }, [
@@ -580,6 +609,7 @@ export function ExamQuizRunner({
     activeMember.track,
     activeTrack,
     activeColor,
+    syncPersonalQuizAttemptsFromCloud,
     personalAttempt.selectedAnswers,
     personalAttempt.notes,
     personalAttempt.textHighlights,
@@ -595,14 +625,40 @@ export function ExamQuizRunner({
   // Flush any pending personal attempt sync immediately on unmount / tab hide
   useEffect(() => {
     const flushDirty = () => {
-      if (dirtyPersonalSyncRef.current) {
-        dirtyPersonalSyncRef.current = false;
-        saveQuizAttempt(personalAttemptRef.current, {
-          preserveUpdatedAt: true,
-          silent: true,
-        });
-        void syncPersonalQuizAttemptsFromCloud();
-      }
+      if (!dirtyPersonalSyncRef.current) return;
+      dirtyPersonalSyncRef.current = false;
+      const latestAttempt = personalAttemptRef.current;
+      saveQuizAttempt(latestAttempt, {
+        preserveUpdatedAt: true,
+        silent: true,
+      });
+      const ctx = flushCtxRef.current;
+      if (!ctx.isSupabaseReady || !ctx.authUser) return;
+      const client = getSupabaseClient();
+      if (!client) return;
+      const clampedTrack: "noi" | "ngoai" =
+        (ctx.activeMember.track || ctx.activeTrack) === "noi" ? "noi" : "ngoai";
+      void upsertQuizAttemptRow(client, {
+        examPaperId: ctx.examPaperId,
+        memberId: ctx.authUser.id,
+        memberName:
+          ctx.activeMember.fullName ||
+          ctx.activeMember.shortName ||
+          "Thành viên",
+        track: clampedTrack,
+        highlightColor: ctx.activeColor,
+        selectedAnswers: latestAttempt.selectedAnswers || {},
+        textHighlights: packAttemptTextHighlightsForCloud(latestAttempt),
+        notes: latestAttempt.notes || {},
+        flaggedQuestionIds: latestAttempt.flaggedQuestionIds || [],
+      }).then((res) => {
+        if (res.error) {
+          void ctx.syncPersonalQuizAttemptsFromCloud({
+            includeProfileFallback: true,
+            force: true,
+          });
+        }
+      });
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
@@ -616,7 +672,7 @@ export function ExamQuizRunner({
       document.removeEventListener("visibilitychange", onVisibility);
       flushDirty();
     };
-  }, [syncPersonalQuizAttemptsFromCloud]);
+  }, []);
 
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -777,7 +833,7 @@ export function ExamQuizRunner({
       }
       return;
     }
-    saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true });
+    saveQuizAttempt(personalAttempt, { preserveUpdatedAt: true, silent: true });
   }, [personalAttempt]);
 
   // Searchable topics for side-by-side Study Note panel
@@ -1126,7 +1182,7 @@ export function ExamQuizRunner({
       setQuiz(last.quiz);
       setAttempt(last.attempt);
       saveQuizBankItem(last.quiz);
-      saveQuizAttempt(last.attempt);
+      saveQuizAttempt(last.attempt, { silent: true });
       onUpdateQuiz?.(last.quiz);
       setEditingId(null);
       setEditDraft(null);
@@ -1144,7 +1200,7 @@ export function ExamQuizRunner({
       setQuiz(nextSnap.quiz);
       setAttempt(nextSnap.attempt);
       saveQuizBankItem(nextSnap.quiz);
-      saveQuizAttempt(nextSnap.attempt);
+      saveQuizAttempt(nextSnap.attempt, { silent: true });
       onUpdateQuiz?.(nextSnap.quiz);
       setEditingId(null);
       setEditDraft(null);

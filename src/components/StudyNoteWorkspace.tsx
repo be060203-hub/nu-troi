@@ -468,7 +468,7 @@ export function StudyNoteWorkspace({
           nextRevisions = [
             revEntry,
             ...existingRevs.filter((r) => r.id !== revId),
-          ].slice(0, 30);
+          ].slice(0, 5);
         }
 
         const unifiedSection: NoteSection = {
@@ -658,7 +658,7 @@ export function StudyNoteWorkspace({
       }
       autoSaveTimerRef.current = setTimeout(() => {
         persistUnifiedHtml(html, { badge: "autosaved" });
-      }, 1500);
+      }, 2500);
     },
     [persistUnifiedHtml]
   );
